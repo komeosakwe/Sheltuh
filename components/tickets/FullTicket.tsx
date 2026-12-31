@@ -68,6 +68,11 @@ interface ActiveTicketProps extends FullTicketBase {
   /** Its place in the order ("1 of 2"), shown after the ticket type when the order has more than one. */
   ticketNumber?: number;
   ticketCount?: number;
+  /**
+   * The ticket pages: the QR is also a button ("Show ticket") that opens the ticket full screen for the door (Latte's
+   * 1201 frames have no Show ticket button of their own). Left out (the full-screen ticket itself), a plain QR.
+   */
+  onShowFull?: () => void;
 }
 
 /** A ticket on offer that the viewer hasn't accepted (the Accept page): a placeholder where the QR goes. No code is given to it. */
@@ -226,7 +231,7 @@ function Banner({ title, detail }: { title: string; detail?: string }) {
  * One full ticket, as Latte's "UI / Ticket · 1201" draws it: cream paper (radius 16 at the top, 8 at the toothed
  * foot; 16 in on phones, 24 from 448px wide) with the orange two-dot mark at its top edge, right over the event's
  * square photo; the date and time and the full address (IBM Plex Mono 14); a dotted perforation with a V-notch cut
- * into each side; the QR (no centre ü, no white border: the paper is its quiet zone); one centred Mono 12 line with
+ * into each side; the QR (no centre Ü, no white border: the paper is its quiet zone); one centred Mono 12 line with
  * the holder and ticket type and, in orange, the backup code; a dashed rule; the event's title in Bootzy, orange,
  * centred; "Find your place, find your people." on the right; and a row of 16 x 8 teeth cut out of the foot. The
  * notches and teeth are cut-outs: drawn in the colour of whatever the ticket sits on (`--ticket-cut`,
@@ -273,6 +278,7 @@ export default function FullTicket(props: FullTicketProps) {
       ? `${props.ticketNumber} of ${props.ticketCount}`
       : null;
   const active = state === "active";
+  const showFull = props.state === undefined || props.state === "active" ? props.onShowFull : undefined;
   const hasQr = active && TICKET_CODE_PATTERN.test(code);
   const checkedIn = active && Boolean(checkedInAt);
   const Heading = `h${headingLevel ?? 2}` as const;
@@ -291,7 +297,7 @@ export default function FullTicket(props: FullTicketProps) {
       >
         {props.state === "waiting" && <Banner title={`Waiting for ${to || "them"} to accept`} detail={props.detail} />}
         {props.state === "sent" && <Banner title={to ? `Sent to ${to}` : "Sent"} detail={props.detail} />}
-        {/* The ü's dots: the orange two-dot mark, centred at the paper's top edge (under the banner, if there is one). */}
+        {/* The Ü's dots: the orange two-dot mark, centred at the paper's top edge (under the banner, if there is one). */}
         <BrandSvg mark={DOTS_MARK} data-ticket-mark="" className={`mx-auto h-6 w-20 shrink-0 text-signal ${banner ? "mt-2" : ""}`.trim()} />
         <div className="flex flex-col gap-4">
           {showEvent && image && (
@@ -323,7 +329,18 @@ export default function FullTicket(props: FullTicketProps) {
           )}
           <Perforation />
           <div className="relative flex flex-col items-center gap-2">
-            {hasQr ? (
+            {hasQr && showFull ? (
+              <button
+                type="button"
+                onClick={showFull}
+                aria-haspopup="dialog"
+                aria-label={numbered ? `Show ticket ${numbered}` : "Show ticket"}
+                data-show-ticket=""
+                className={`cursor-zoom-in rounded-sm outline-offset-4 print:pointer-events-none ${checkedIn ? "opacity-15" : ""}`.trim()}
+              >
+                <TicketQr code={code} size={size} mark={false} />
+              </button>
+            ) : hasQr ? (
               <div className={checkedIn ? "opacity-15" : undefined}>
                 <TicketQr code={code} size={size} mark={false} />
               </div>

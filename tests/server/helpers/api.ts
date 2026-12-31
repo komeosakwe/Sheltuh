@@ -1,13 +1,16 @@
 import Stripe from "stripe";
 import { expect, vi } from "vitest";
-import type { Caller } from "@/lib/server/auth";
+import { AuthUnavailableError, type Caller } from "@/lib/server/auth";
 import { AuthAdminError, type AuthAdmin } from "@/lib/server/auth-admin";
 import { ClipStorageError, type ClipStorage } from "@/lib/server/clip-storage";
 import type { Db } from "@/lib/server/db";
 import type { Deps } from "@/lib/server/deps";
+import { PRO_PRICE_CENTS } from "@/lib/plans";
 import type { EmailMessage } from "@/lib/server/email";
 import type { MailDomainAnswer } from "@/lib/server/mail-domain";
 import { PlacesUnavailableError, type GooglePlace, type PlaceSuggestion, type Places } from "@/lib/server/places";
+import type { SalesClaude } from "@/lib/server/sales-claude";
+import type { SalesMail } from "@/lib/server/sales-mail";
 import type { AppleWalletConfig, GoogleWalletConfig } from "@/lib/server/wallet/config";
 import { runHandler, type Handler } from "@/lib/server/route";
 
@@ -44,6 +47,36 @@ export function expectSessionPaymentOptions(params: Record<string, unknown>) {
   }
   expect(params.payment_intent_data, "payment_intent_data.setup_future_usage").not.toHaveProperty("setup_future_usage");
 }
+
+/**
+ * What the native app's payment intent must (and must never) carry
+ * (checkout-attempts.ts paymentIntentParams): A$ only, cards only (Apple Pay
+ * and Google Pay are card wallets; never the Dashboard's automatic methods,
+ * which admit delayed ones), nothing saved, no customer, no Stripe receipt,
+ * and no method configuration or options of ours.
+ */
+export function expectIntentPaymentOptions(params: Record<string, unknown>) {
+  expect(params.currency).toBe("aud");
+  expect(params.payment_method_types).toStrictEqual(["card"]);
+  for (const key of [
+    "automatic_payment_methods",
+    "excluded_payment_method_types",
+    "payment_method_configuration",
+    "payment_method_options",
+    "payment_method",
+    "customer",
+    "setup_future_usage",
+    "receipt_email",
+    "confirm",
+    "off_session",
+    "capture_method",
+    "on_behalf_of",
+    "statement_descriptor",
+  ]) {
+    expect(params, key).not.toHaveProperty(key);
+  }
+}
+
 export const OPS_ALERT_EMAIL = "ops@sheltuh.test";
 
 /** Stripe's own offline signing/verification, for realistic webhook tests. */
@@ -94,12 +127,133 @@ export function fakePaymentIntent(
   };
 }
 
+/**
+ * A payment intent in the fake: as fakePaymentIntent makes it, plus what one made by the native app's checkout
+ * (paymentIntents.create) carries.
+ */
+export type FakeIntent = ReturnType<typeof fakePaymentIntent> & {
+  customer?: string | null;
+  amount?: number;
+  amount_received?: number;
+  currency?: string;
+  client_secret?: string | null;
+  payment_method_types?: string[];
+  application_fee_amount?: number | null;
+  transfer_data?: { destination: string } | null;
+  transfer_group?: string | null;
+};
+
+/** Stripe's answer to an idempotency key reused with different parameters (HTTP 400, type idempotency_error). */
+function idempotencyKeyReused(key: string) {
+  return new Stripe.errors.StripeIdempotencyError({
+    message: `Keys for idempotent requests can only be used with the same parameters they were first used with. (${key})`,
+    type: "idempotency_error",
+    statusCode: 400,
+  });
+}
+
+/** Stripe's refusal to cancel a payment intent that has succeeded, is processing or is already cancelled. */
+function cannotCancel(status: string) {
+  return new Stripe.errors.StripeInvalidRequestError({
+    message: `You cannot cancel this PaymentIntent because it has a status of ${status}.`,
+    type: "invalid_request_error",
+    code: "payment_intent_unexpected_state",
+    statusCode: 400,
+  });
+}
+
+function noSuchIntent(id: string) {
+  return new Stripe.errors.StripeInvalidRequestError({
+    message: `No such payment_intent: '${id}'`,
+    type: "invalid_request_error",
+    code: "resource_missing",
+    statusCode: 404,
+  });
+}
+
+/** A host's Pro subscription as Stripe has it: what the app reads of one. */
+export interface FakeSubscription {
+  id: string;
+  object: "subscription";
+  customer: string;
+  status: string;
+  created: number;
+  cancel_at: number | null;
+  cancel_at_period_end: boolean;
+  ended_at: number | null;
+  metadata: Record<string, string>;
+  items: { data: { current_period_end: number }[] };
+}
+
 export function createFakeStripe() {
-  // Payment intents the payouts job can read (set with payments.set), and the transfers Stripe has made.
-  const intents = new Map<string, ReturnType<typeof fakePaymentIntent>>();
+  // Payment intents the payouts job can read (set with payments.set) or the app's checkout made (paymentIntents.create),
+  // and the transfers Stripe has made.
+  const intents = new Map<string, FakeIntent>();
+  // Each idempotency key's payment intent, and the parameters it was first sent with (Stripe compares them).
+  const intentsByKey = new Map<string, { id: string; params: string }>();
+  let intentsMade = 0;
   const madeTransfers: FakeTransfer[] = [];
   const byIdempotencyKey = new Map<string, FakeTransfer>();
+  // Hosts' Pro subscriptions: a customer per idempotency key, and the subscriptions a test puts on them.
+  const customers = new Map<string, { id: string; deleted?: true; params?: unknown }>();
+  const customersByKey = new Map<string, string>();
+  const subscriptions: FakeSubscription[] = [];
+  // What Stripe answers about a customer that isn't there; one that was deleted can still be retrieved, as `deleted`.
+  const noSuchCustomer = () =>
+    new Stripe.errors.StripeInvalidRequestError({ message: "No such customer", type: "invalid_request_error", code: "resource_missing", statusCode: 404 });
   return {
+    /** Every subscription Stripe has, on any customer: a test changes them, then sends an event. */
+    planSubscriptions: subscriptions,
+    planCustomers: customers,
+    customers: {
+      create: vi.fn(async (params: Record<string, unknown>, options?: { idempotencyKey?: string }) => {
+        const key = options?.idempotencyKey ?? crypto.randomUUID();
+        const id = customersByKey.get(key) ?? `cus_test_${customers.size + 1}`;
+        customersByKey.set(key, id);
+        if (!customers.has(id)) customers.set(id, { id, params });
+        return { id, object: "customer" };
+      }),
+      retrieve: vi.fn(async (...args: [id: string, params?: unknown, options?: unknown]) => {
+        const customer = customers.get(args[0]);
+        if (!customer) throw noSuchCustomer();
+        return { ...customer, object: "customer" };
+      }),
+    },
+    subscriptions: {
+      // Stripe's list: the customer's, newest first; `status: "all"` includes the cancelled ones.
+      list: vi.fn(async (params: { customer: string; status?: string }, ...options: unknown[]) => {
+        void options;
+        if (customers.get(params.customer)?.deleted) throw noSuchCustomer();
+        return {
+          object: "list",
+          has_more: false,
+          data: subscriptions
+            .filter((s) => s.customer === params.customer && (params.status === "all" || s.status !== "canceled"))
+            .sort((a, b) => b.created - a.created)
+            .map((s) => structuredClone(s)),
+        };
+      }),
+    },
+    prices: {
+      retrieve: vi.fn(async (...args: [id: string, params?: unknown, options?: unknown]) => ({
+        id: args[0],
+        object: "price",
+        active: true,
+        currency: "aud",
+        unit_amount: PRO_PRICE_CENTS as number,
+        tax_behavior: "unspecified",
+        recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
+      })),
+    },
+    billingPortal: {
+      sessions: {
+        create: vi.fn(async (params: { customer: string; return_url: string }, ...options: unknown[]) => {
+          void options;
+          if (customers.get(params.customer)?.deleted) throw noSuchCustomer();
+          return { id: "bps_test_1", object: "billing_portal.session", url: `https://billing.stripe.test/${params.customer}` };
+        }),
+      },
+    },
     payments: {
       intents,
       set(paymentIntentId: string, options: Parameters<typeof fakePaymentIntent>[1]) {
@@ -111,17 +265,65 @@ export function createFakeStripe() {
     /** The transfers Stripe has made, oldest first. */
     madeTransfers,
     paymentIntents: {
-      retrieve: vi.fn(async (id: string) => {
+      // (id, params?, options?): Stripe's signature, so a test can check the request options it was called with.
+      retrieve: vi.fn(async (...args: [id: string, params?: unknown, options?: unknown]) => {
+        const [id] = args;
         const intent = intents.get(id);
-        if (!intent) {
-          throw new Stripe.errors.StripeInvalidRequestError({
-            message: `No such payment_intent: '${id}'`,
-            type: "invalid_request_error",
-            code: "resource_missing",
-            statusCode: 404,
-          });
-        }
+        if (!intent) throw noSuchIntent(id);
         return JSON.parse(JSON.stringify(intent)) as typeof intent;
+      }),
+      /**
+       * The native app's checkout: one payment intent per idempotency key (a key's later calls with the same
+       * parameters get the first one's; with different ones, Stripe's 400 idempotency_error), awaiting a payment
+       * method, with a client secret. It carries the destination charge's application fee and transfer_data (on
+       * its charge too, as Stripe's charge for it would), or a transfer order's transfer group. `payments.intents`
+       * holds it; a test moves its status on.
+       */
+      create: vi.fn(async (params: Record<string, unknown>, options?: { idempotencyKey?: string }) => {
+        const key = options?.idempotencyKey;
+        const sent = JSON.stringify(params);
+        const existing = key ? intentsByKey.get(key) : undefined;
+        if (key && existing) {
+          if (existing.params !== sent) throw idempotencyKeyReused(key);
+          return JSON.parse(JSON.stringify(intents.get(existing.id))) as FakeIntent;
+        }
+        const id = `pi_test_app_${++intentsMade}`;
+        const transferData = (params.transfer_data as { destination: string } | undefined) ?? null;
+        const applicationFee = (params.application_fee_amount as number | undefined) ?? null;
+        const intent: FakeIntent = {
+          ...fakePaymentIntent(id, {
+            amount: params.amount as number,
+            status: "requires_payment_method",
+            metadata: (params.metadata as Record<string, string> | undefined) ?? {},
+            charge: {
+              transfer_data: transferData ? { amount: null, destination: transferData.destination } : null,
+              application_fee_amount: applicationFee,
+              transfer_group: (params.transfer_group as string | undefined) ?? null,
+            },
+          }),
+          amount: params.amount as number,
+          amount_received: 0,
+          currency: params.currency as string,
+          client_secret: `${id}_secret_test`,
+          payment_method_types: (params.payment_method_types as string[] | undefined) ?? [],
+          application_fee_amount: applicationFee,
+          transfer_data: transferData,
+          transfer_group: (params.transfer_group as string | undefined) ?? null,
+        };
+        intents.set(id, intent);
+        if (key) intentsByKey.set(key, { id, params: sent });
+        return JSON.parse(JSON.stringify(intent)) as FakeIntent;
+      }),
+      /** Stripe's rules: only a payment intent that can still be paid can be cancelled. */
+      cancel: vi.fn(async (...args: [id: string, params?: unknown, options?: unknown]) => {
+        const [id] = args;
+        const intent = intents.get(id);
+        if (!intent) throw noSuchIntent(id);
+        if (intent.status === "succeeded" || intent.status === "processing" || intent.status === "canceled") {
+          throw cannotCancel(intent.status);
+        }
+        intent.status = "canceled";
+        return JSON.parse(JSON.stringify(intent)) as FakeIntent;
       }),
     },
     transfers: {
@@ -167,10 +369,18 @@ export function createFakeStripe() {
     accounts: {
       create: vi.fn().mockResolvedValue({ id: "acct_test_1" }),
       retrieve: vi.fn().mockResolvedValue({ id: "acct_test_1", charges_enabled: true, payouts_enabled: true }),
+      // One Australian bank account, the default for AUD.
+      listExternalAccounts: vi.fn().mockResolvedValue({
+        object: "list",
+        has_more: false,
+        data: [{ id: "ba_test_1", object: "bank_account", bank_name: "WESTPAC BANKING CORPORATION", last4: "6789", currency: "aud", default_for_currency: true }],
+      }),
     },
     accountLinks: { create: vi.fn().mockResolvedValue({ url: "https://connect.stripe.test/onboard" }) },
     checkout: {
       sessions: {
+        // None open, unless a test says so.
+        list: vi.fn().mockResolvedValue({ object: "list", has_more: false, data: [] }),
         create: vi.fn().mockResolvedValue(embeddedSession("cs_test_1")),
         expire: vi.fn().mockResolvedValue({ id: "cs_test_1", status: "expired" }),
         // An open embedded session, an hour from expiring.
@@ -197,7 +407,7 @@ export type FakeStripe = ReturnType<typeof createFakeStripe>;
 
 /** A signed webhook request exactly as Stripe would send it. */
 export function stripeWebhookRequest(
-  event: { type: string; data: { object: unknown }; id?: string; created?: number },
+  event: { type: string; data: { object: unknown }; id?: string; created?: number; account?: string },
   secret = WEBHOOK_SECRET,
 ) {
   const payload = JSON.stringify({ id: "evt_test", object: "event", ...event });
@@ -213,7 +423,7 @@ export function stripeWebhookRequest(
  * What a paid Checkout Session for this order says it charged, as Stripe sends
  * it (`amount_total`, `currency`): the order's stored total in AUD, which is
  * all the webhook fulfils (lib/server/handlers/orders.ts,
- * sessionMoneyMismatch). Nothing for an order that doesn't exist.
+ * moneyMismatch). Nothing for an order that doesn't exist.
  */
 export async function sessionAmount(db: Db, orderId: string): Promise<{ amount_total?: number; currency?: string }> {
   const [row] = await db.query<{ total_cents: number }>(`select total_cents from public.orders where id = $1`, [orderId]);
@@ -454,8 +664,18 @@ export class TestApi {
   cronSecret: string | undefined = CRON_SECRET;
   /** The Stripe publishable key as Deps reports it; undefined to simulate it unset or of the wrong mode. */
   stripePublishableKey: string | undefined = PUBLISHABLE_KEY;
+  /** STRIPE_SECRET_KEY's mode as Deps reports it (the same as PUBLISHABLE_KEY's). */
+  stripeKeyMode: "test" | "live" | undefined = "test";
+  /** STRIPE_CONNECT_WEBHOOK_SECRET; undefined (the default) to simulate it unset. */
+  stripeConnectWebhookSecret: string | undefined;
+  /** Whether test payments count here (false simulates Vercel's Production). */
+  testPaymentsAllowed = true;
   /** DELAYED_PAYOUTS as Deps reports it: false (today's destination charges) unless a test turns it on. */
   delayedPayouts = false;
+  /** TICKET_HOLDS_OFF: new checkouts hold no general admission tickets. */
+  ticketHoldsOff = false;
+  /** Selling Pro (PRO_BILLING, STRIPE_PRO_PRICE_ID); undefined (the default): off. */
+  proBilling: { priceId: string } | undefined;
   /** Event clips' Storage; undefined to simulate SUPABASE_CLIP_STORAGE_KEY being unset. */
   clipStorage: FakeClipStorage | undefined = new FakeClipStorage();
   /** Supabase Auth's admin API for invites; undefined to simulate SUPABASE_ADMIN_INVITE_KEY being unset. */
@@ -470,6 +690,13 @@ export class TestApi {
   appleWallet: AppleWalletConfig | undefined;
   /** Google Places; undefined to simulate GOOGLE_MAPS_API_KEY being unset. */
   places: FakePlaces | undefined = new FakePlaces();
+  /** The sales tracker's Gmail link and Claude; undefined (the default) to simulate them switched off. */
+  salesMail: SalesMail | undefined;
+  salesClaude: SalesClaude | undefined;
+  /** The addresses the site's own emails and support come from. */
+  siteAddresses: string[] = [];
+  /** The account that sends the site's emails (SMTP_USER), when it's one the tests link. */
+  smtpLogin: string | undefined;
   /** EMAIL_DOMAIN_CHECKS as Deps reports it: on unless a test turns it off. */
   emailDomainChecks = true;
   /**
@@ -479,6 +706,16 @@ export class TestApi {
   readonly mailDomainAnswers = new Map<string, MailDomainAnswer>();
   /** Every domain looked up, in order. */
   readonly mailDomainLookups: string[] = [];
+  /**
+   * EVENT_REMINDER_FROM_HOUR as Deps reports it. 0 (from local midnight) unless a test sets it, so a test's cron run
+   * queues the reminders its events are due whatever the time of day it runs at; production's default is 8
+   * (DEFAULT_EVENT_REMINDER_FROM_HOUR).
+   */
+  eventReminderFromHour = 0;
+  /** How many times a handler marked the public event pages stale (Deps.revalidateEventPages). */
+  eventPageRevalidations = 0;
+  /** Supabase Auth can't be reached: no token can be checked. */
+  authDown = false;
   private readonly callers = new Map<string, Caller>();
 
   constructor(readonly db: Db) {
@@ -488,10 +725,17 @@ export class TestApi {
   get deps(): Deps {
     return {
       db: this.db,
-      verifyAccessToken: async (token) => this.callers.get(token) ?? null,
+      verifyAccessToken: async (token) => (this.authDown ? null : (this.callers.get(token) ?? null)),
+      checkAccessToken: async (token) => {
+        if (this.authDown) throw new AuthUnavailableError();
+        return this.callers.get(token) ?? null;
+      },
       stripe: () => this.stripe as unknown as Stripe,
       stripeWebhookSecret: () => WEBHOOK_SECRET,
+      stripeConnectWebhookSecret: () => this.stripeConnectWebhookSecret,
       stripePublishableKey: () => this.stripePublishableKey,
+      stripeKeyMode: () => this.stripeKeyMode,
+      testPaymentsAllowed: () => this.testPaymentsAllowed,
       siteUrl: () => SITE_URL,
       sendEmail: this.sendEmail,
       defer: (task) => {
@@ -499,6 +743,8 @@ export class TestApi {
       },
       cronSecret: () => this.cronSecret,
       delayedPayouts: () => this.delayedPayouts,
+      ticketHoldsOff: () => this.ticketHoldsOff,
+      proBilling: () => this.proBilling,
       clipStorage: () => this.clipStorage,
       authAdmin: () => this.authAdmin,
       adminNotifyEmails: () => this.adminNotifyEmails,
@@ -506,10 +752,18 @@ export class TestApi {
       googleWallet: () => this.googleWallet,
       appleWallet: async () => this.appleWallet,
       places: () => this.places,
+      salesMail: () => this.salesMail,
+      salesClaude: () => this.salesClaude,
+      siteAddresses: () => this.siteAddresses,
+      smtpLogin: () => this.smtpLogin,
       emailDomainChecks: () => this.emailDomainChecks,
       mailDomain: async (domain) => {
         this.mailDomainLookups.push(domain);
         return this.mailDomainAnswers.get(domain) ?? "accepts";
+      },
+      eventReminderFromHour: () => this.eventReminderFromHour,
+      revalidateEventPages: () => {
+        this.eventPageRevalidations += 1;
       },
     };
   }
@@ -520,7 +774,8 @@ export class TestApi {
   }
 
   /**
-   * Creates an auth user and returns a bearer token for them. Their email
+   * Creates an auth user and returns a bearer token for them (`admin` or
+   * `sales`: that app_metadata role). Their email
    * counts as verified unless `emailVerified: false`. They count as already
    * welcomed (a record of each onboarding email, no job) unless `welcomed:
    * false`, so the cron runs and organiser applications of tests that aren't
@@ -528,7 +783,7 @@ export class TestApi {
    * queueing are live in every test database); onboarding-emails.test.ts opts out.
    */
   async signUp(
-    options: { admin?: boolean; email?: string; emailVerified?: boolean; welcomed?: boolean } = {},
+    options: { admin?: boolean; sales?: boolean; email?: string; emailVerified?: boolean; welcomed?: boolean } = {},
   ): Promise<{ token: string; userId: string; email: string }> {
     const userId = crypto.randomUUID();
     const email = options.email ?? `${userId.slice(0, 8)}@example.com`;
@@ -537,7 +792,7 @@ export class TestApi {
     await this.db.query(
       `insert into auth.users (id, email, raw_app_meta_data, email_confirmed_at)
        values ($1, $2, $3::text::jsonb, case when $4 then now() end)`,
-      [userId, email, JSON.stringify(options.admin ? { role: "admin" } : {}), options.emailVerified ?? true],
+      [userId, email, JSON.stringify(options.admin ? { role: "admin" } : options.sales ? { role: "sales" } : {}), options.emailVerified ?? true],
     );
     if (options.welcomed ?? true) {
       await this.db.query(
@@ -552,6 +807,8 @@ export class TestApi {
       email,
       emailVerified: options.emailVerified ?? true,
       isAdmin: Boolean(options.admin),
+      // As tokenChecks reads app_metadata (lib/server/auth.ts): one role, admin first.
+      isSales: !options.admin && Boolean(options.sales),
     });
     return { token, userId, email };
   }

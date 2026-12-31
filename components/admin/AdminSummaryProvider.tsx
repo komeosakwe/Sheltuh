@@ -27,15 +27,16 @@ export const AdminSummaryContext = createContext<AdminSummaryContextValue | unde
 type Result = { key: string; summary: AdminSummary | null; failed: boolean; denied: boolean };
 
 /**
- * One admin summary poll for the whole app, shared by the main nav's Admin
- * badge, the admin sub-nav and the admin hub. It sits in the root layout
- * (the main nav is there), but only ever fetches for a signed-in admin with
- * accounts configured: never in the demo, never for members. Every 60s while
- * the page is visible, like the unread count. A 403 (no longer an admin)
- * stops it and sets `denied`; any other failure, a 401 (signed out
- * elsewhere, or a token being refreshed) included, keeps the last counts,
- * sets `failed` and tries again next time. Only the latest check may set the
- * counts: a slower, older one finishing last is ignored.
+ * One admin summary poll for the whole app, shared by the admin sub-nav, the
+ * admin hub and the admin queues. The main nav's Admin links carry no count
+ * (807:10904 draws none). It sits in the root layout, so the counts are
+ * already there when an admin opens /admin, but only ever fetches for a
+ * signed-in admin with accounts configured: never in the demo, never for
+ * members. Every 60s while the page is visible, like the unread count. A
+ * 403 (no longer an admin) stops it and sets `denied`; any other failure, a
+ * 401 (signed out elsewhere, or a token being refreshed) included, keeps the
+ * last counts, sets `failed` and tries again next time. Only the latest check
+ * may set the counts: a slower, older one finishing last is ignored.
  */
 export function AdminSummaryProvider({ children }: { children: ReactNode }) {
   const auth = useOptionalAuth();

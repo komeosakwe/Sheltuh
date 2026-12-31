@@ -39,7 +39,9 @@ iframe served by Stripe), with the publishable key
   above), including signing in with Google or Apple, where the browser is
   only ever *redirected* (Supabase Auth → Google or Apple → Supabase Auth →
   our `/auth/callback`): no Google or Apple script runs on our pages and the
-  app never calls their sign-in APIs (see "Sign in with Google and Apple");
+  website never calls their sign-in APIs (the native app does, through
+  their SDKs, then hands Supabase Auth the ID token: "In the app (native
+  ID tokens)" under "Sign in with Google and Apple");
   and, for event clips, a PUT of the file straight
   to Supabase Storage through a signed upload URL (one new object, no
   overwrite, 2 hours) the API issues for one path it chose (`uploads/{event}/{account}/{upload}.mp4`
@@ -81,17 +83,19 @@ iframe served by Stripe), with the publishable key
 
 | Table | Key | Notes |
 |---|---|---|
-| `organisers` | `id` | `owner_user_id` is unique, one application per account. It's null for platform-managed organisers (events Sheltüh lists on someone's behalf, and seed data), which admins create (`POST /admin/organisers`), which sell no paid Sheltüh tickets, and whose events only admins check in (see "Admin authoring" and "Check-in"); their `contact_email` should be a Sheltüh alias, never a person's own address (`docs/supabase-setup.md`); check constraint `organisers_platform_no_payouts`: such an organiser has no Stripe account and no payouts. `status`: pending → approved / rejected. Also holds the Stripe Connect account id and `payouts_enabled`. Optional social handles (`instagram_handle`, `tiktok_handle`, `facebook_page`, `x_handle`), stored without `@` and pattern-checked by the database, and four path-style links (`spotify_path`, `soundcloud_handle`, `youtube_channel`, `linkedin_path`; `20261121000000_organiser_more_socials.sql`, see "Organiser profiles"); `website_url` must be http(s), at most 2048 characters (check constraint; the API only takes new `https://` addresses, see "Organiser profiles"). An admin takedown sets `rejected` (see "Organiser profiles"). `featured_video_provider` (`youtube` or `vimeo`) and `featured_video_id`: the featured video, provider and id only, never a URL (check constraint `organisers_featured_video_check`: both or neither, id pattern per provider). `event_review_required` (default false; `20261111000000_event_publish_now.sql`): an admin's switch that sends every publish of this organiser's events to the review queue (see "Publishing events"), changed only through `private.set_event_review_required` and logged in `organiser_profile_edits`. `profile_tags` (nullable) and `custom_tags` (default `{}`; `20261128000100_organiser_tags.sql`): the chips on the public profile, separate from the reviewed `categories` (see "Organiser profiles", "Categories"); check constraints `organisers_profile_tags_check` (at most 5, from the 18 slugs) and `organisers_custom_tags_check` (at most 2, at most 5 in all, none while `profile_tags` is null), and trigger `organisers_custom_tags_valid` (each newly added own word passes `private.organiser_custom_tag_ok`; no repeats). |
+| `organisers` | `id` | `owner_user_id` is unique, one application per account. It's null for platform-managed organisers (events Sheltüh lists on someone's behalf, and seed data), which admins create (`POST /admin/organisers`), which sell no paid Sheltüh tickets, and whose events only admins check in (see "Admin authoring" and "Check-in"); their `contact_email` should be a Sheltüh alias, never a person's own address (`docs/supabase-setup.md`); check constraint `organisers_platform_no_payouts`: such an organiser has no Stripe account and no payouts. `status`: pending → approved / rejected. `slug` (`20270104000000_organiser_slugs.sql`): the public page's address, `/organisers/{slug}`, set once by a trigger the first time the organiser is approved and never changed (see "Organiser addresses"); unique (`organisers_slug_key`), format-checked (`organisers_slug_format`), and required while approved (`organisers_approved_slug`). Also holds the Stripe Connect account id and `payouts_enabled`. Optional social handles (`instagram_handle`, `tiktok_handle`, `facebook_page`, `x_handle`), stored without `@` and pattern-checked by the database, and four path-style links (`spotify_path`, `soundcloud_handle`, `youtube_channel`, `linkedin_path`; `20261121000000_organiser_more_socials.sql`, see "Organiser profiles"); `website_url` must be http(s), at most 2048 characters (check constraint; the API only takes new `https://` addresses, see "Organiser profiles"). An admin takedown sets `rejected` (see "Organiser profiles"). `featured_video_provider` (`youtube` or `vimeo`) and `featured_video_id`: the featured video, provider and id only, never a URL (check constraint `organisers_featured_video_check`: both or neither, id pattern per provider). `event_review_required` (default false; `20261111000000_event_publish_now.sql`): an admin's switch that sends every publish of this organiser's events to the review queue (see "Publishing events"), changed only through `private.set_event_review_required` and logged in `organiser_profile_edits`. `profile_tags` (nullable) and `custom_tags` (default `{}`; `20261128000100_organiser_tags.sql`): the chips on the public profile, separate from the reviewed `categories` (see "Organiser profiles", "Categories"); check constraints `organisers_profile_tags_check` (at most 5, from the 18 slugs) and `organisers_custom_tags_check` (at most 2, at most 5 in all, none while `profile_tags` is null), and trigger `organisers_custom_tags_valid` (each newly added own word passes `private.organiser_custom_tag_ok`; no repeats). |
 | `private.organiser_profile_edits` | `id` (identity) | Append-only log per organiser: each profile edit made without review (`profile_edit`: old and new value of each changed field, by the owner, or by an admin with a reason: removing the featured video, logged as `featured_video` `"provider:id"`, or the logo, logged as `logo` with its version), each admin takedown (`suspended`, with the admin and reason; a takedown must have a reason), the organiser's creation by an accepted admin invite or an organiser link, or a link's approval of their pending application (`invite_accepted`, by the new owner: `status` null or pending → approved; see "Account invites" and "Organiser links"), and an admin's review switch (a `profile_edit` by the admin with a reason, `event_review_required` `"on"` / `"off"`; see "Publishing events"). A trigger refuses updates (except the `actor_id` foreign key's own set-null when that account is deleted). Admins see the newest 20 per organiser. Kept while the organiser exists; deleted with it. |
 | `private.organiser_logos` | `organiser_id` | An organiser's logo as the server re-encoded it: `image` (512 × 512 WebP, ≤ 512 KB) and `thumb` (96 × 96 WebP, ≤ 64 KB), the whole logo fitted on white, no transparency, no metadata. `updated_at` is its version (milliseconds since the epoch, in its URL and the log); every write moves it on by at least a millisecond. Deleted with the organiser (see "Organiser profiles"). |
-| `private.organiser_covers` | `organiser_id` | An organiser's cover image as the server re-encoded it (`20261128000000_organiser_covers.sql`): `image` (2240 × 640 WebP, ≤ 1 MB) and `small` (1120 × 320 WebP, ≤ 256 KB), centre-cropped to 7:2, transparency flattened onto white, no metadata. `updated_at` is its version, as the logo's. Deleted with the organiser (see "Organiser profiles", "Cover"). |
-| `events` | `id` | Belongs to an organiser. Globally unique `slug`. `status`: draft → pending_review → published / rejected, or, for an approved organiser's own publish, draft / rejected → published directly (see "Publishing events"); unpublish returns it to draft. `rejection_reason`: the admin's reason on a rejection, an unpublish (optional) or a takedown, shown to the organiser; any later status change through `transition_event` replaces it (a publish or submit clears it). `is_free` (true only when the event has ticket types and all are free; for an external event, `external_free`) is kept up to date by `replace_ticket_types` for the feed's free filter. `whos_going_enabled` (default true) is an admin-only kill switch for that event's Who's Going, set in SQL (`docs/supabase-setup.md`). `ticketing_mode` (`sheltuh`, the default, or `external`), `external_ticket_url`, `external_free` and `external_price_from_cents`: see "External ticketing". Check constraints: an external event has a link, a Sheltüh-ticketed one has no link and isn't `external_free`, and an external event's `is_free` equals `external_free`. The trigger `events_external_ticket_url_valid` checks a link against `private.external_ticket_url_ok` when it's inserted or changed (only then, so tightening the rules never blocks a later status change; see "External ticketing"). `updated_at` changes on every update of the row, a photo change included (trigger `event_images_touch_event`). Triggers refuse ticket types and orders for an external event, and switching an event with ticket types to external. `state` (default `VIC`) and `time_zone` (default `Australia/Melbourne`): the event's state or territory and the IANA zone its times are in; check constraint `events_place_check` allows only the zones `ZONES_BY_STATE` lists for the state (see "Events: state and time zone"). The venue's location (`20261111000100_event_venue_location.sql`; see "Venue location"): `location_source` (`legacy`, the default and every earlier event; `places`; `manual_pin`), `venue_place_id` (a Google place id, the only Google Places data stored) and `venue_lat` / `venue_lng` (the organiser's own pin, never Google's coordinates); checks `events_venue_pin_pair`, `events_venue_pin_bounds` (`AUSTRALIA_BOUNDS`), `events_venue_place_id_shape` and `events_location_source_check` (`legacy`: neither; `places`: a place id, pin optional; `manual_pin`: a pin and no place id). No index: nothing filters or sorts on them. `before_you_go` (jsonb, nullable; `20261204000000_event_before_you_go.sql`): the organiser's "Before you go" rows, an array of 1 to 5 `{label, value}`; check `events_before_you_go_check` (`private.before_you_go_ok`: exactly those two string keys, label 1 to 20 and value 1 to 80 characters, trimmed, no double spaces, no C0/C1 control characters, line or paragraph separators, or the invisible, bidi and other default-ignorable characters the API refuses); see "Before you go". No index. `ticket_note` (text, nullable) and `last_entry_at` (timestamptz, nullable; `20261208000000_ticket_note_last_entry.sql`): the line on every ticket (check `events_ticket_note_check`: `private.before_you_go_text_ok` with 60, so 1 to 60 characters with the "Before you go" text rules) and the latest time people can arrive (check `events_last_entry_check`: `starts_at <= last_entry_at < ends_at`); see "Ticket note and last entry". No index. |
+| `private.organiser_covers` | `organiser_id` | An organiser's cover image as the server re-encoded it (`20261128000000_organiser_covers.sql`): `image` (2240 × 640 WebP, ≤ 1 MB) and `small` (1120 × 320 WebP, ≤ 256 KB), centre-cropped to 7:2, transparency flattened onto white, no metadata. `updated_at` is its version, as the logo's. `library_cover_id`: the banner it was copied from, if any (`20270103000000_cover_library.sql`). Deleted with the organiser (see "Organiser profiles", "Cover"). |
+| `private.cover_library` | `id` | The banner library (`20270103000000_cover_library.sql`): `name`, `alt_text`, `image` and `small` as a cover's, `position`, `hidden`, `created_by`. At most 24 (see "Organiser profiles", "Banner library"). |
+| `private.event_image_sizes` | `event_id`, `width` | An event photo's WebP copies (`20261221000300_event_image_sizes.sql`; see "Event photo sizes"): one row per photo and `width` (check: 320, 640, 1280 or 1920; `lib/event-photo-sizes.ts` `EVENT_PHOTO_WIDTHS`), `data` (WebP, 1 byte to 2 MB, check), scaled down keeping the photo's shape and never enlarged, no metadata, and `source_updated_at`, the `event_images.updated_at` it was made from: a copy is served only while that equals the photo's own, so one made for a replaced photo is never shown. References `event_images (event_id)` on delete cascade (deleted with the photo, and the event). No index beyond the primary key, which serves the one read (by event and width) and the cascade. Written only by `storeEventImageSizes` (`lib/server/event-image-sizes.ts`); no trigger, so writing copies doesn't bump the event's `updated_at`. |
+| `events` | `id` | Belongs to an organiser. Globally unique `slug`. `status`: draft → pending_review → published / rejected, or, for an approved organiser's own publish, draft / rejected → published directly (see "Publishing events"); unpublish returns it to draft. `rejection_reason`: the admin's reason on a rejection, an unpublish (optional) or a takedown, shown to the organiser; any later status change through `transition_event` replaces it (a publish or submit clears it). `is_free` (true only when the event has ticket types and all are free; for an external event, `external_free`) is kept up to date by `replace_ticket_types` for the feed's free filter. `whos_going_enabled` (default true) switches that event's Who's Going on or off: the organiser's own setting, and an admin's kill switch set in SQL together with `whos_going_locked` (default false; check `events_whos_going_locked_off`: never locked and on), which stops the organiser turning it back on (`docs/supabase-setup.md`; see "Who's Going", "The organiser's setting"). `ticketing_mode` (`sheltuh`, the default, or `external`), `external_ticket_url`, `external_free` and `external_price_from_cents`: see "External ticketing". Check constraints: an external event has a link, a Sheltüh-ticketed one has no link and isn't `external_free`, and an external event's `is_free` equals `external_free`. The trigger `events_external_ticket_url_valid` checks a link against `private.external_ticket_url_ok` when it's inserted or changed (only then, so tightening the rules never blocks a later status change; see "External ticketing"). `updated_at` changes on every update of the row, a photo change included (trigger `event_images_touch_event`). Triggers refuse ticket types and orders for an external event, and switching an event with ticket types to external. `state` (default `VIC`) and `time_zone` (default `Australia/Melbourne`): the event's state or territory and the IANA zone its times are in; check constraint `events_place_check` allows only the zones `ZONES_BY_STATE` lists for the state (see "Events: state and time zone"). The venue's location (`20261111000100_event_venue_location.sql`; see "Venue location"): `location_source` (`legacy`, the default and every earlier event; `places`; `manual_pin`), `venue_place_id` (a Google place id, the only Google Places data stored) and `venue_lat` / `venue_lng` (the organiser's own pin, never Google's coordinates); checks `events_venue_pin_pair`, `events_venue_pin_bounds` (`AUSTRALIA_BOUNDS`), `events_venue_place_id_shape` and `events_location_source_check` (`legacy`: neither; `places`: a place id, pin optional; `manual_pin`: a pin and no place id). No index: nothing filters or sorts on them. `before_you_go` (jsonb, nullable; `20261204000000_event_before_you_go.sql`): the organiser's "Before you go" rows, an array of 1 to 5 `{label, value}`; check `events_before_you_go_check` (`private.before_you_go_ok`: exactly those two string keys, label 1 to 20 and value 1 to 80 characters, trimmed, no double spaces, no C0/C1 control characters, line or paragraph separators, or the invisible, bidi and other default-ignorable characters the API refuses); see "Before you go". No index. `ticket_note` (text, nullable) and `last_entry_at` (timestamptz, nullable; `20261208000000_ticket_note_last_entry.sql`): the line on every ticket (check `events_ticket_note_check`: `private.before_you_go_text_ok` with 60, so 1 to 60 characters with the "Before you go" text rules) and the latest time people can arrive (check `events_last_entry_check`: `starts_at <= last_entry_at < ends_at`); see "Ticket note and last entry". No index. `age_restriction` (text, nullable; check `events_age_restriction_check`: `all_ages`, `15_plus`, `16_plus`, `18_plus`) and `sections` (jsonb, nullable; check `events_sections_check`, `private.event_sections_ok`; `20261219000100_event_age_sections.sql`): see "Age restriction and sections". No index. `city` (text, nullable; `20270105000000_event_listing_fields.sql`): **generated** (`private.event_city(venue_lat, venue_lng)`, stored): `melbourne`, `sydney`, `brisbane` or `perth` when the venue pin is within 25 km of that city's centre, else null (no pin: null); nothing writes it. Index `events_city_starts_idx` (`city, starts_at, id`) where `status = 'published'`, for the city pages. `summary` (text, nullable; check `events_summary_check`: `before_you_go_text_ok` with 100, one line), `access_details` (text, nullable; check `events_access_details_check`: `event_section_body_ok` with 300) and `postcode` (text, nullable; check `events_postcode_check`: four digits), same migration: see "Event listing fields". |
 | `ticket_types` | `(event_id, id)` | `id` is stable across draft edits. A trigger refuses a price above 0 for a platform-managed organiser's event (`ticket_types_platform_free_only`). `quantity_sold` only ever goes up in `fulfil_order`, and down only in `record_payment_refund` (a paid order refunded in full). `seated`: the tier has seats on the event's seat map; its `quantity_available` is then always its unblocked seats (trigger `ticket_types_seated_capacity`, whatever is written; see "Reserved seating"). `opens_after_previous`: the tier waits for the one above it (by `position`) to sell out; `sold_out_at`: when `quantity_sold` first reached `quantity_available`, set by trigger `ticket_types_sold_out_at` and never cleared (see "Sequential ticket releases"). |
 | `event_seat_maps` | `event_id` | An event's optional seat map (see "Reserved seating"): `layout` (the validated template, `lib/seating/template.ts`), `seat_count` (1–10,000) and `version` (from the sequence `private.seat_map_versions`: never reused, not even after a delete). Every write bumps the event's `updated_at` (`event_seat_maps_touch_event`). Refused for an external event (`event_seat_maps_sheltuh_only`). Deleted with the event. |
 | `event_seats` | `(event_id, id)` | The map's seats, derived from the layout in the same step (`write_seat_map`): `position` (map order: the availability bit), section, row (may be empty) and seat labels, `ticket_type_id` (no-action foreign key `event_seats_ticket_type_fkey`: a tier with seats can't be removed), `kind` (standard, wheelchair, companion), `blocked`; `hold_order_id` / `hold_expires_at` (a pending order's hold) and `sold_order_id`. Checks: never held and sold at once (`event_seats_one_owner`), never held or sold while blocked (`event_seats_blocked_unsold`). Deleted with the map. |
-| `event_images` | `event_id` | Optional organiser photo (≤2 MB, JPEG/PNG/WebP) stored as `bytea` — no Storage bucket or extra secret. Never stored as uploaded: both writers (`PUT /events/{id}/image` and the admin's) go through `readEventImage`, which re-encodes it server-side with sharp (`lib/server/event-image.ts`): the EXIF orientation applied to the pixels, then written with **no metadata** (no EXIF, GPS, camera or serial number, ICC, XMP, IPTC or PNG text), at its own size and in its own format (as WebP if that would be over 2 MB; 413 if that is too). The same loader check against polyglots, 24-megapixel limit (first frame only; 400) and decode slots (`AVATAR_ENCODE_CONCURRENCY`, 503) as member photos; each encode is stopped after 10 seconds (`EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS`; 400). The organiser's uploads are limited to 50 a day per account (429 with `Retry-After`, bucket `event_image_uploads`, before the body is read); an admin's aren't. Rows written before this re-encoding was added (November 2026) may still hold the upload's metadata until the photo is replaced or backfilled: the organiser can replace it only while the event is a draft or rejected, so on a published event only an admin can (`PUT /admin/events/{id}/image`); the owner's one-off `scripts/backfill-event-image-metadata.ts` (runbook in `docs/supabase-setup.md`, "Event photos stored before re-encoding") re-encodes those rows with `encodeEventImage`, one statement per row (event row locked first, written only if the bytes are still the ones read, focus and fit untouched, `updated_at` moved on by at least a second so the `?v=` version changes; not logged in `event_moderation_log`, which records people's edits). Public via `GET /api/events/[id]/image` once published (versioned URL, shared at the CDN for an hour at the current version, ETag and 304; see "CDN windows"); before that only the owner/admins with a token. Also read server-side, by event id and never over HTTP, for the link-preview cards and the wallet passes' image band (see "Wallet passes"). Every write (insert, update, delete) bumps the event's `updated_at` in the same transaction (`event_images_touch_event`), so a photo change is a new version of the event (see "Admin authoring"); writers lock the event row (for no key update) before the image row. Move to Storage/CDN if volume grows. `focus_x` / `focus_y` (`20261115000000_event_image_focus.sql`; smallint 0..100, both null or both set, check constraint `event_images_focus_check`): where the photo's subject is, so cropped renderings centre on it (see "Photo focus"). `banner_fit` (`20261129000000_event_banner_fit.sql`; text, not null, default `crop`, check constraint `event_images_banner_fit_check`: `crop` or `whole`): how the home page's featured banner shows the photo (see "Photo focus"); kept when the photo is replaced, dropped with it. No index: nothing filters on them. |
-| `event_moderation_log` | `id` | Append-only: submitted / approved / rejected / unpublished / ticketing_changed / created / edited / curated, by whom, and why. `approved` means "went live": an admin's approval or publish, or an approved organiser's own publish (`private.publish_event`, logged by the organiser's own account), so every reader of "approved before" treats the two alike (see "Publishing events"). Partial index `event_moderation_log_approved_idx (created_at, event_id) where action = 'approved'` serves the admins' "recently published" list and the admin home's count. `details` (jsonb object, null for the other actions): for `ticketing_changed`, the old and new value of each ticketing field the admin changed (full ticket links: see "External ticketing"); for `edited`, the old and new value of each other field an admin changed (see "Admin authoring"); for `curated`, the old and new `boost` and `excluded` (see "Trending"). Shown to the event's organiser and to admins (`moderationLog[].changes`), never publicly, except `curated` entries, which only admins see (`GET /admin/events/{id}/curation`). `by` is the actor's account id for admins; the organiser's view shows `"Sheltüh team"` (`SHELTUH_TEAM_ACTOR`) for anyone but the organiser's own account. No update trigger: personal information in `details` or `reason` is redacted in place (`docs/supabase-setup.md`, APP 11/13). |
-| `orders` | `id` (`ord_…`) | Priced snapshot of the line items and totals. `status`: pending → paid / failed / oversold_refund_required; oversold_refund_required → refunded (our automatic refund); paid → refunded (refunded in full in Stripe: Stripe's `refunded`, or at least `total_cents` refunded; see "Refunds made in Stripe"); pending → failed also when a paid session's amount or currency wasn't the order's (`private.fail_mismatched_order`, which also records the payment intent; the payment is then refunded). `amount_refunded_cents` (≥ 0, default 0) is Stripe's cumulative refunded amount, recorded only for paid orders (a partial refund leaves the order paid, whatever its amount; a refunded order with `amount_refunded_cents` below `total_cents` was voided by the tickets-only rule of `20261110000200_support_ticket_refund.sql`, before `20261111000300_refund_no_inference.sql` removed it). Indexed on `stripe_payment_intent_id` (partial, not null) for the refund webhook, and on `(event_id, created_at)` (partial, `paid`) for the trending refresh's 14-day read. `tickets_emailed_at` records the ticket email (cleared when the order's email is changed, until the email to the new address is sent). `buyer_email` changes after payment only through `change_order_email` (see "Buyer email checks"). `tracking_code` is the event tracking link the checkout came through (checked against the event's links when the order is created; null otherwise). `seat_ids` (1–10): a seated order's seats, set when it's made and never changed (what fulfilment and refunds act on). `support_cents` (0 to 50000, default 0; `20261110000100_order_support.sql`): Support Sheltüh, what the buyer added for the platform (see "Support Sheltüh"); only on an order with a paid ticket (`orders_support_paid_only`), and in `total_cents` (`orders_support_in_total`: total = subtotal + buyer fee + support when there is some), never in `subtotal_cents`, `buyer_fee_cents` or `application_fee_cents` (the booking fee). `payout_method` (`destination` default, or `transfer`; `orders_payout_method_check`; `20261119000000_delayed_payouts.sql`): how the organiser's share is paid. `destination`: a destination charge, paid out with the payment (every order made before delayed payouts, and while `DELAYED_PAYOUTS` is off). `transfer`: charged on the platform and transferred after the event (see "Delayed payouts"). Chosen once, while the order is `pending` (`orders_payout_method_frozen` refuses any later change), and every Stripe call about the order follows it. Partial index `orders_transfer_paid_idx` on `(event_id)` for paid `transfer` orders. `buyer_name` (1–80 characters, trimmed, no control, invisible or line-separator characters, written as escapes only so pasting the migration can't lose them; the zero-width joiners U+200C/U+200D are allowed there and by the API only between letters: `orders_buyer_name_check`) and `details_notice_at` are set together or not at all (`orders_details_notice_pair`): the name the buyer typed at checkout, and when it was made, which the database stamps itself (the `orders_details_notice` trigger: `now()` on insert when there is a name; a client can't set it), proof the checkout's notice "Your name and email are shared with the organiser of this event." had been shown (`20261122000000_order_buyer_details.sql`; see "Organiser orders"). Once set they can only be cleared, both together (the `orders_details_immutable` trigger: the withdrawal runbook). Null for every order made before it and for any made without a name. Never in `ORDER_SELECT` or `CUSTOMER_ORDER_SELECT` (so never in a wallet pass): the Orders view reads them, the ticket email's job reads the name, and the buyer's own ticket page gets it as `CustomerOrder.buyerName` only with control of the paid order, never once support has changed its email, and not for the paying browser after the event ends (`ticketPageOrder`; see "Organiser orders"). |
+| `event_images` | `event_id` | Optional organiser photo (≤2 MB, JPEG/PNG/WebP) stored as `bytea` — no Storage bucket or extra secret. Never stored as uploaded: both writers (`PUT /events/{id}/image` and the admin's) go through `readEventImage`, which re-encodes it server-side with sharp (`lib/server/event-image.ts`): the EXIF orientation applied to the pixels, then written with **no metadata** (no EXIF, GPS, camera or serial number, ICC, XMP, IPTC or PNG text), at its own size and in its own format (as WebP if that would be over 2 MB; 413 if that is too). The same loader check against polyglots, 24-megapixel limit (first frame only; 400) and decode slots (`AVATAR_ENCODE_CONCURRENCY`, 503) as member photos; each encode is stopped after 10 seconds (`EVENT_IMAGE_ENCODE_TIMEOUT_SECONDS`; 400). The organiser's uploads are limited to 50 a day per account (429 with `Retry-After`, bucket `event_image_uploads`, before the body is read); an admin's aren't. Rows written before this re-encoding was added (November 2026) may still hold the upload's metadata until the photo is replaced or backfilled: the organiser can replace it only while the event is a draft or rejected, so on a published event only an admin can (`PUT /admin/events/{id}/image`); the owner's one-off `scripts/backfill-event-image-metadata.ts` (runbook in `docs/supabase-setup.md`, "Event photos stored before re-encoding") re-encodes those rows with `encodeEventImage`, one statement per row (event row locked first, written only if the bytes are still the ones read, focus and fit untouched, `updated_at` moved on by at least a second so the `?v=` version changes; not logged in `event_moderation_log`, which records people's edits). Public via `GET /api/events/[id]/image` once published (versioned URL, shared at the CDN for an hour at the current version, ETag and 304; see "CDN windows"); before that only the owner/admins with a token. Also read server-side, by event id and never over HTTP, for the link-preview cards and the wallet passes' image band (see "Wallet passes"). Every upload is also stored as WebP copies at fixed widths in `private.event_image_sizes`, served at `?v=…&w=` (see "Event photo sizes"). Every write (insert, update, delete) bumps the event's `updated_at` in the same transaction (`event_images_touch_event`), so a photo change is a new version of the event (see "Admin authoring"); writers lock the event row (for no key update) before the image row. Move to Storage/CDN if volume grows. `focus_x` / `focus_y` (`20261115000000_event_image_focus.sql`; smallint 0..100, both null or both set, check constraint `event_images_focus_check`): where the photo's subject is, so cropped renderings centre on it (see "Photo focus"). `banner_fit` (`20261129000000_event_banner_fit.sql`; text, not null, default `crop`, check constraint `event_images_banner_fit_check`: `crop` or `whole`): how the home page's featured banner shows the photo (see "Photo focus"); kept when the photo is replaced, dropped with it. No index: nothing filters on them. |
+| `event_moderation_log` | `id` | Append-only: submitted / approved / rejected / unpublished / ticketing_changed / created / edited / curated, by whom, and why. `approved` means "went live": an admin's approval or publish, or an approved organiser's own publish (`private.publish_event`, logged by the organiser's own account), so every reader of "approved before" treats the two alike (see "Publishing events"). Partial index `event_moderation_log_approved_idx (created_at, event_id) where action = 'approved'` serves the admins' "recently published" list and the admin home's count. `details` (jsonb object, null for the other actions): for `ticketing_changed`, the old and new value of each ticketing field the admin changed (full ticket links: see "External ticketing"); for `edited`, the old and new value of each other field an admin changed (see "Admin authoring"); for `curated`, the old and new `boost` and `excluded` (see "Trending"). Shown to the event's organiser and to admins (`moderationLog[].changes`), never publicly, except `curated` entries, which only admins see (`GET /admin/events/{id}/curation`). `by` is the actor's account id for admins; the organiser's view shows `"Sheltüh team"` (`SHELTUH_TEAM_ACTOR`) for anyone but the organiser's own account. Read only where it's shown, never whole (`lib/server/records.ts`): one event's read by its organiser or an admin (`EVENT_ONE_SELECT`, `ADMIN_EVENT_ONE_SELECT`, and what their writes return) has the newest 50 entries (`EVENT_LOG_LIMIT`; older ones stay in the table); the admin's lists only the `submitted` entries, without reason or details; the organiser's list, the public reads (feed, search, event page, favourites, follows, organiser pages), checkout and emails none (`moderationLog: []`). "Ever approved" (`ticketingLocked`, analytics' `everPublished`) is its own `exists` (`EVER_APPROVED_COLUMN`) and trending's "just announced" its own first-approval lookup, so neither depends on how much of the log a read has. A live edit logs a long value as its size and hash (see "Live edits"). No update trigger: personal information in `details` or `reason` is redacted in place (`docs/supabase-setup.md`, APP 11/13). |
+| `orders` | `id` (`ord_…`) | Priced snapshot of the line items and totals. `status`: pending → paid / failed / oversold_refund_required; oversold_refund_required → refunded (our automatic refund); paid → refunded (refunded in full in Stripe: Stripe's `refunded`, or at least `total_cents` refunded; see "Refunds made in Stripe"); pending → failed also when a paid session's amount or currency wasn't the order's (`private.fail_mismatched_order`, which also records the payment intent; the payment is then refunded). `amount_refunded_cents` (≥ 0, default 0) is Stripe's cumulative refunded amount, recorded only for paid orders (a partial refund leaves the order paid, whatever its amount; a refunded order with `amount_refunded_cents` below `total_cents` was voided by the tickets-only rule of `20261110000200_support_ticket_refund.sql`, before `20261111000300_refund_no_inference.sql` removed it). Indexed on `stripe_payment_intent_id` (partial, not null) for the refund webhook, and on `(event_id, created_at)` (partial, `paid`) for the trending refresh's 14-day read. `tickets_emailed_at` records the ticket email (cleared when the order's email is changed, until the email to the new address is sent). `buyer_email` changes after payment only through `change_order_email` (see "Buyer email checks"). `tracking_code` is the event tracking link the checkout came through (checked against the event's links when the order is created; null otherwise). `promo_code_id`: the promo code the order used, set only by the `orders_promo_code` trigger from the order's lines (null otherwise; partial index `orders_promo_code_idx` on `(promo_code_id, status)`; see "Promo codes"). `seat_ids` (1–10): a seated order's seats, set when it's made and never changed (what fulfilment and refunds act on). `support_cents` (0 to 50000, default 0; `20261110000100_order_support.sql`): Support Sheltüh, what the buyer added for the platform (see "Support Sheltüh"); only on an order with a paid ticket (`orders_support_paid_only`), and in `total_cents` (`orders_support_in_total`: total = subtotal + buyer fee + support when there is some), never in `subtotal_cents`, `buyer_fee_cents` or `application_fee_cents` (the booking fee). `payout_method` (`destination` default, or `transfer`; `orders_payout_method_check`; `20261119000000_delayed_payouts.sql`): how the organiser's share is paid. `destination`: a destination charge, paid out with the payment (every order made before delayed payouts, and while `DELAYED_PAYOUTS` is off). `transfer`: charged on the platform and transferred after the event (see "Delayed payouts"). Chosen once, while the order is `pending` (`orders_payout_method_frozen` refuses any later change), and every Stripe call about the order follows it. Partial index `orders_transfer_paid_idx` on `(event_id)` for paid `transfer` orders. `buyer_name` (1–80 characters, trimmed, no control, invisible or line-separator characters, written as escapes only so pasting the migration can't lose them; the zero-width joiners U+200C/U+200D are allowed there and by the API only between letters: `orders_buyer_name_check`) and `details_notice_at` are set together or not at all (`orders_details_notice_pair`): the name the buyer typed at checkout, and when it was made, which the database stamps itself (the `orders_details_notice` trigger: `now()` on insert when there is a name; a client can't set it), proof the checkout's notice "Your name and email are shared with the organiser of this event." had been shown (`20261122000000_order_buyer_details.sql`; see "Organiser orders"). Once set they can only be cleared, both together (the `orders_details_immutable` trigger: the withdrawal runbook). Null for every order made before it and for any made without a name. Never in `ORDER_SELECT` or `CUSTOMER_ORDER_SELECT` (so never in a wallet pass): the Orders view reads them, the ticket email's job reads the name, and the buyer's own ticket page gets it as `CustomerOrder.buyerName` only with control of the paid order, never once support has changed its email, and not for the paying browser after the event ends (`ticketPageOrder`; see "Organiser orders"). |
 | `private.order_detail_exports` | `id` (identity) | The audit log of the Orders view's CSV exports (see "Organiser orders"): event, organiser, the exporting account (`actor_id`, set null if the account goes) and row count, with the time. No buyer data. Written by `record_order_export`. RLS on, no grants. Kept (it is the record of who took the data). |
 | `private.order_detail_views` | `(actor_id, event_id, day)` | The audit of the Orders view's page reads, as an aggregate: per account, event and UTC day, `rows_served` (rows of buyer details returned by the list, search and export together) and `requests`, with the organiser. It is also the daily budget's counter (see "Organiser orders"). No buyer data; `actor_id` is a plain uuid (part of the key). Written by `take_order_detail_budget`. RLS on, no grants. Kept. |
 | `private.order_email_changes` | `id` (identity) | Append-only log of every change of a paid order's email (`20261130000000_order_email_changes.sql`; see "Buyer email checks"): the order, `changed_by` (`buyer`: the paying browser's own change; `admin`: support's, with `admin_id`, set null if that account goes, and a 3–500 character `reason`; checks `order_email_changes_reason` and `order_email_changes_buyer_no_admin`), both addresses masked by `private.mask_email` (`old_email_masked`, null if there was none, and `new_email_masked`: never an address in full), and `created_at` (`clock_timestamp()`: when the row was written, under the order's lock, so one order's changes sort in the order they were made). The partial unique index `order_email_changes_one_buyer_change` (`order_id` where `changed_by = 'buyer'`) is the one-change-per-order rule. A trigger refuses updates (except the `admin_id` foreign key's own set-null). `order_email_changes_order_idx` (order, newest first) serves the admin list's newest 5 per order and the confirmation page's "changed at all" and "changed by support" checks. Deleted with the order. RLS on, no grants. |
@@ -99,22 +103,29 @@ iframe served by Stripe), with the publishable key
 | `ticket_check_ins` | `id` (identity) | The check-in log (see "Check-in"): one row per scan or undo, with a random `public_id` (uuid, unique: the only id the API shows, as `checkInId`; the sequential `id` stays internal, so ids don't reveal platform-wide scan volume), the event scanned for, the ticket `code` (null for an `invalid` scan: what was scanned is never stored), the acting account (the organiser's, or the admin's for a platform-managed organiser's event), the client's `request_id` (unique per event: the idempotency key), the `result` and, for an undo only, its `reason` (3–200 characters). Check constraints tie `invalid` to a null code and `undone` to a reason. Deleted with the event or the ticket, and by `purge_analytics` 25 months after the event ends. No buyer data. |
 | `private.platform_rate_limits` | `bucket` | Platform-wide fixed-window counters (`take_platform_rate_limit`): the hourly and 24-hour confirmation-email caps, the self-publish cap, and the Google Places caps per Google day (`places_*_day:<date>`, see "Venue location"). Idle rows purged daily. |
 | `private.free_order_refusals` | `(day, reason)` | Counts of refused free bookings per Melbourne day and reason. No personal data. Deleted after 13 months. |
+| `private.ticket_holds` | `(order_id, ticket_type_id)` | A pending paid order's general admission tickets, held (see "General admission holds"; `20261230000000_ga_ticket_holds.sql`): the event, the ticket type, `people` (quantity x admits, as stock is counted), `expires_at`, `extends_to` (what it becomes once the order can be paid; null when it already has its full length) and the requester's keyed IP hash (`client_key`, null without one or once the order is known to be paid). Live while `expires_at > now()`; deleted when the order leaves `pending` (trigger `orders_release_ticket_holds`), lapsed ones by the next hold on the tier, and any lapsed more than a day by `purge_operational_data`. An order over its client's limits has no row. Cascades with its order and ticket type. No buyer data. RLS on, no policies, no grants. |
+| `private.ticket_hold_log` | `(order_id, ticket_type_id)` | What each client key held recently, for the holds' limits ("General admission holds", "Limits"; same migration): event, `client_key`, `people`, `held_at`. An order's rows go when it's paid or was never payable, the rest after a day (`purge_operational_data`). No buyer data. RLS on, no policies, no grants. |
+| `private.ticket_hold_stops` | `event_id` | Until when an event's new checkouts hold nothing (`stopped_until`), set by an admin (`admin_release_ticket_holds`; same migration). RLS on, no policies, no grants. |
+| `private.ticket_hold_watch` | `(event_id, ticket_type_id)` | When a ticket type's holds were recently high (`high_at`), for the ops notice (`watch_ticket_holds`; same migration). Cascades with the event. No buyer data. RLS on, no policies, no grants. |
 | `private.order_transfers` | `id` (`order_id` unique) | One row per order whose organiser share is sent as a Stripe transfer (see "Delayed payouts"): `amount_cents` (the share, fixed when the row is made; a trigger checks it is `total_cents - support_cents - application_fee_cents` of a paid `transfer` order and forbids changing it), `destination_account_id`, `status` (`sending`, `retry`, `sent`, `held`, `failed`, `cancelled`), `attempts`, `key_version` (part of the Stripe idempotency key), `next_attempt_at`, the lease (`lease_token`, `lease_expires_at`), `stripe_transfer_id` (unique), `last_error` (a short code, never a Stripe message), `create_started` (a create request may have reached Stripe: set by `begin_transfer_create` just before the worker calls Stripe, never cleared; `attempts` can't stand in for it because an admin's retry or release resets `attempts` to 0), `sent_at`, the last admin action, who and when. A transfer id is only ever on a `sent` row, or on a `cancelled` one when a transfer reached Stripe after an admin cancelled it ("cancelled but paid", `order_transfers_sent_state`). Deleting the order is restricted. Written only by the `private.*` functions below. |
 | `private.early_charge_refunds` | `payment_intent_id` | A `charge.refunded` that arrived before its order's payment was recorded, for a payment to one of our organisers' Stripe accounts (any other payment writes nothing): charge, destination, cumulative amount (the greatest seen), full flag (OR-ed), last Stripe event, and `applied_at` / `applied_order_id` once `fulfil_order` acted on it. No buyer data. Deleted 35 days after its last update (`purge_operational_data`). See "Refunds made in Stripe". |
 | `private.refund_status_marks` | `refund_id` | The newest Stripe refund event applied per refund (its status, the event's `created` time and id), written by `record_refund_status` for events only (never for our own refund call's answer, which has no event time). An event older than the mark, delivered later, is `stale` and changes nothing: a `succeeded` that arrives before an older `requires_action` or `failed` leaves a resolved tombstone, so the late one opens no exception. Statuses only, no buyer data. Deleted 35 days after its last update (`purge_operational_data`). |
 | `private.payment_exceptions` | `id` | Payment problems that need a person (see "Refunds made in Stripe"): `kind` `refund_not_completed` (keyed on the refund id, unique), `partial_refund`, `manual_refund_required` or `amount_mismatch` (`20261110000150_support_in_exceptions.sql`; one open per order); `status` open → resolved (`resolution` `auto` or `admin`, with the admin and a 1–500 character note); order (null until a payment is matched to one; set null if the order is deleted), payment intent, refund and latest Stripe event ids and that event's time (older events are ignored); `details`: amounts and statuses only (the order's total and its Support Sheltüh amount, `supportCents`, when the order is known; `20261110000150_support_in_exceptions.sql`; `supportKeptCents` only on a `partial_refund` closed by the tickets-only rule while `20261110000200_support_ticket_refund.sql` was the latest definition; nothing sets it since `20261111000300_refund_no_inference.sql`); `amount_mismatch` is always `urgent` and its payment is refunded automatically as it opens (`20261110000300_amount_mismatch_refund.sql`); `alerted_at` (an ops alert queued). Resolved ones are deleted 2 years after resolution; open ones never. |
-| `private.email_outbox` | `id` | Transactional email jobs of eleven kinds: `ticket_email`, one per paid order (`(order_id, kind)` unique), `waitlist_available`, one per person told that tickets are available again (`waitlist_entry_id`; at most one pending or sending per entry), `organiser_new_events`, a follower's new-event email (`follow_id`; at most one pending or sending per follow; see "Following organisers"), `event_review` / `organiser_review`, the admins' "waiting for your review" email (`event_id` / `organiser_id`; at most one pending or sending per event or application; see "Admin review emails"), `event_published`, the admins' "an organiser published an event" email (`event_id`, sharing the per-event active-job index with `event_review`; see "Publishing events"), `organiser_joined`, the admins' "an organiser joined with a link" email (`organiser_id`, sharing the per-organiser active-job index with `organiser_review`; see "Organiser links"), `onboarding`, a welcome or next-steps email to one account (`onboarding_id`, unique: one job per record, ever; see "Onboarding emails"), `event_reminder`, the day-before reminder to one ticket holder (`reminder_id`, unique; see "Event reminders"), `holder_message`, an organiser's message to one ticket holder (`message_recipient_id`, unique; see "Messages to ticket holders"), and `ops_alert`, keyed on `payment_exception_id` for a payment exception (see "Refunds made in Stripe") or on `ops_event_id` for a checkout surge (see "Checkout idempotency"), exactly one of the two, at most one pending or sending per exception and per event. A check ties each kind to its key. Status, attempts, next attempt, lease, redacted last error. No address or content (read from the order, the waitlist entry, the follow, the event, the application or the exception, at send time). Deleted with the order, the entry, the follow, the event, the organiser or the exception. |
+| `private.email_outbox` | `id` | Transactional email jobs of several kinds: `ticket_email`, one per paid order (`(order_id, kind)` unique), `waitlist_available`, one per person told that tickets are available again (`waitlist_entry_id`; at most one pending or sending per entry), `organiser_new_events`, a follower's new-event email (`follow_id`; at most one pending or sending per follow; see "Following organisers"), `event_review` / `organiser_review`, the admins' "waiting for your review" email (`event_id` / `organiser_id`; at most one pending or sending per event or application; see "Admin review emails"), `event_published`, the admins' "an organiser published an event" email (`event_id`, sharing the per-event active-job index with `event_review`; see "Publishing events"), `organiser_joined`, the admins' "an organiser joined with a link" email (`organiser_id`, sharing the per-organiser active-job index with `organiser_review`; see "Organiser links"), `onboarding`, a welcome or next-steps email to one account (`onboarding_id`, unique: one job per record, ever; see "Onboarding emails"), `event_reminder`, the day-before reminder to one ticket holder (`reminder_id`, unique; see "Event reminders"), `holder_message`, an organiser's message to one ticket holder (`message_recipient_id`, unique; see "Messages to ticket holders"), `host_sale`, an event's new sales, to its host (`host_sale_event_id`; at most one pending or sending per event; see "Sale emails"), and `ops_alert`, keyed on `payment_exception_id` for a payment exception (see "Refunds made in Stripe") or on `ops_event_id` for a checkout surge (see "Checkout idempotency"), exactly one of the two, at most one pending or sending per exception and per event. A check ties each kind to its key. Status, attempts, next attempt, lease, redacted last error. No address or content (read from the order, the waitlist entry, the follow, the event, the application or the exception, at send time). Deleted with the order, the entry, the follow, the event, the organiser or the exception. |
 | `private.onboarding_emails` | `id` | One row per (account, kind) ever queued: `member_welcome`, `organiser_welcome` or `organiser_next_steps` (`(user_id, kind)` unique, so none is ever queued twice; deleting the account deletes it and, through `email_outbox.onboarding_id`, its job). It outlives its job (the purge deletes sent jobs after 90 days, never these). RLS on, no grants. See "Onboarding emails". |
 | `private.event_reminders` | `id` | One row per (event, recipient) ever queued for the day-before reminder: `(event_id, recipient_hash)` unique, so a person is never queued twice for an event (the hash is `private.email_recipient_hash`, SHA-256 of `private.email_key` of the buyer's address, never the address); `order_id` is the order whose address and ticket page the reminder uses. Its outbox job hangs off it (`email_outbox.reminder_id`, unique, cascade). It outlives its job (the purge deletes sent jobs after 90 days); deleted 12 months after the event ended (`purge_operational_data`), and with the order or event. RLS on, no grants. See "Event reminders". |
 | `private.holder_messages` | `id` | An organiser's message to their event's ticket holders: event, organiser, sender (set null if the account goes), `request_id` (`(event_id, request_id)` unique: a repeat is the same message), subject (5–100 characters) and body (20–1500), plain text with no control characters (table checks), `recipient_count`, `attested_at`, `cancelled_at` / `cancelled_by` (an admin stopped it), `created_at`. Indexes `(event_id, created_at desc)` (the per-event caps and history) and `(created_at desc, id desc)` (the admin list, the purge). Deleted 12 months after it was sent (`purge_operational_data`), with its recipients and jobs. RLS on, no grants. See "Messages to ticket holders". |
 | `private.holder_message_suppressions` | `(organiser_id, recipient_hash)` | An inbox (`recipient_hash`, never the address) that asked one organiser to stop messaging it ("Stop messages from {organiser}"); applies to all of that organiser's events. Cascades from the organiser; kept otherwise, because an opt-out must outlast the message it came from. RLS on, no grants. See "Messages to ticket holders". |
 | `private.holder_message_stop_tokens` | `token_hash` | SHA-256 hashes of the stop tokens in message emails (one per email sent), never the tokens. Cascades from the recipient row (so deleted with the message, 12 months after it was sent). RLS on, no grants. |
 | `private.holder_message_recipients` | `id` | One row per address a message was queued for: message, order (whose buyer address is read at send time), `recipient_hash` (`(message_id, recipient_hash)` unique; never the address), `sent_at`, `skip_reason` (a fixed phrase). Its outbox job hangs off it (`email_outbox.message_recipient_id`, unique, cascade). RLS on, no grants. |
+| `private.host_sales` | `order_id` | One row per order that became paid since `20261227000100_host_sales.sql`, for an approved organiser with an account and sale emails on: the event, when, the outbox job that reports it (`job_id`, null while it waits; no foreign key, so purging sent jobs can't make a sale waiting again), `send_started_at`, set just before the mail server is called, and `refused` (its job ran out of attempts with nothing delivered: it goes in the event's next email). No buyer and no amount. The primary key is what makes a sale reported at most once. Deleted with the order. RLS on, no grants. See "Sale emails". |
+| `private.host_sale_email_opt_outs` | `organiser_id` | Organisers who turned sale emails off (no row: on). Deleted with the organiser. RLS on, no grants. |
 | `private.email_job_recipients` | `(job_id, recipient_hash)` | Which admins already have a review job's email (the lower-cased address's SHA-256 only), so a retry skips them. Deleted with the job. |
 | `private.cron_runs` | `name` | One row per cron route (only `email_outbox` so far): when its last run finished and that run's counts (claimed, sent, retrying, failed), written by the route. Read by `GET /api/admin/emails/health`. Nothing personal. |
 | `private.event_waitlist` | `id` | One entry per `(event_id, email_key)` (see "Waitlist"): the address as typed and `private.email_key` of it, `user_id` (only when a member joined with their own verified email; deleted with the account), `confirmed_at` (on the list from then: join order), `unsubscribed_at` (left), `notified_at` and `notify_count`. Deleted with the event, and by `purge_social_data` 30 days after the event ends. Never shown to organisers except as a count. |
 | `private.event_waitlist_tokens` | `token_hash` | SHA-256 hashes of emailed waitlist tokens, never the tokens: `confirm` (a guest's join link, 24 hours, used once) and `leave` (one per notification email, valid while the entry exists). Deleted with the entry; expired confirmation links a week after expiry. |
 | `profiles` | `user_id` | A member's social identity: `display_name` (1–40 characters), `adult_confirmed_at` (required: no profile without an 18+ confirmation). Deleted with the Supabase account. `social_suspended_at` is deprecated and ignored (see `private.social_suspensions`). Member profile fields (see "Member profiles"): `public_id` (random uuid, unique: the opaque `profileId`, never the user id; a recreated profile gets a new one), `profile_visible` (opt-in, default false), `bio` (1–200 characters) and `instagram_handle` (Instagram's username pattern, check constraint), both optional. |
+| `private.event_extra_photos` | `id` | Up to 6 more photos on an event, beside its one main photo (`event_images`), added by admins (`20261224000000_event_extra_photos.sql`; see "Extra event photos"): the server's re-encode (≤ 2 MB, no metadata) and an optional `description` (1–100 characters), in the order added (`seq`). A row's bytes never change, so its id is its version. Every write bumps the event's `updated_at`. Deleted with the event. |
 | `private.profile_avatars` | `user_id` | The member's photo as the server re-encoded it: `image` (512 × 512 WebP, ≤ 512 KB) and `thumb` (96 × 96 WebP, ≤ 64 KB), no metadata. Deleted with the profile. |
 | `private.profile_photos` | `id` | A member's photos beside the profile photo, at most 6 (`20261125000000_profile_photos.sql`; see "Member photos"): `image` (WebP fitted inside 1080 px, ≤ 512 KB, as the server re-encoded it, no metadata), `thumb` (320 × 320 WebP, ≤ 64 KB), `width`/`height` (1–1080), optional `description` (1–100 characters, one line, trimmed), `image_sha256` (checked `= sha256(image)`, unique per member: the same image again is the same photo). At most 6 per member is enforced by the trigger `profile_photos_cap` (it locks the profile row, then counts) as well as by `add_profile_photo`. Index `(user_id, created_at, id)`: a member's photos oldest first. Deleted with the profile. |
 | `private.profile_moderation_log` | `id` (identity) | An admin's removal of a member's photo, bio, Instagram handle or username: the member's account, the admin, which fields (never the content) and the reason (1–500). Deleted with the member's account, and 2 years after the entry (`purge_social_data`). |
@@ -122,6 +133,7 @@ iframe served by Stripe), with the publishable key
 | `private.member_username_changes` | `user_id` | A member's username change clock: `first_claimed_at`, `last_claimed_at` (both null while a first claim is in progress or failed). Kept for the account's life once a claim completed (so the typo window is only ever the first claim's); deleted with the account, and by `purge_social_data` if no claim ever completed. RLS on, no policies, no client grants. |
 | `event_attendees` | `id` | One row per Who's Going opt-in, unique per `(event_id, user_id)`. `id` is the opaque `attendeeId` shown to members: a fresh one per event, so it can't be linked across events or to a user. Deleted with the profile or the event, and by `purge_social_data` 30 days after the event ends. |
 | `private.external_event_going` | `(event_id, user_id)` | One row per "I'm going" tap on an external-ticket event (`20261116000000_external_going.sql`; see "External ticketing"). Count only: no name, profile or ticket behind it. RLS on, no policies, no client grants. Deleted with the event or the member's account, and by `purge_social_data` 30 days after the event ends. Index on `user_id` for the account cascade. |
+| `private.event_interest` | `(event_id, user_id)` | One row per ticketless "I'm going" tap on a Sheltüh-ticketed event (`20261231000000_event_interest.sql`; see "Interested (going without a ticket)"). Count only: no name, profile or ticket behind it, never on Who's Going. RLS on, no policies, no client grants. Deleted with the event or the member's account, and by `purge_social_data` 30 days after the event ends. Index on `user_id` for the account cascade. |
 | `private.social_suspensions` | `user_id` | Admin-set Who's Going suspensions (SQL only, `docs/supabase-setup.md`). Keyed on the auth user, not the profile, so a member can't clear one by deleting and recreating their profile. Deleted with the Supabase account. |
 | `private.rate_limits` | `(user_id, bucket)` | Fixed-window per-member request counters (`take_rate_limit`). Deleted with the account; stale rows purged daily. |
 | `conversations` | `id` | One per pair of members, ever: `(user_low, user_high)` unique with `user_low < user_high`. `initiator_id` sent the request; `status`: requested → accepted (a reply) / declined. `event_id` is where they met (set null if the event is deleted). Per-side last-read message ids; `last_message_at` for ordering and retention. `id` is the opaque `conversationId`. Deleted with either member's profile, and 12 months after the last message. Every conversation has a row in `private.conversation_pairs`. |
@@ -133,11 +145,14 @@ iframe served by Stripe), with the publishable key
 | `private.organiser_event_announcements` | `event_id` | Each event the first time it's published (organiser, time), so publishing it again emails nobody, and an email can list what was announced since the last. Backfilled with every event approved before the migration. Deleted with the event. |
 | `event_favourites` | `(user_id, event_id)` | A member's favourites (account, not profile). At most 500 per account (`add_favourite`). Kept when the event is unpublished, but hidden until it's published again. Deleted with the account or the event. Never shown to anyone else; counted only as an aggregate input to the trending score, never per event or per person (see "Trending"). Indexed on `(event_id, created_at)` for that count. |
 | `event_tracking_links` | `id` | Up to 20 per event (`create_tracking_link`): a server-made `code` (8 characters, `[2-9a-hjkmnp-z]`, unique per event) and an organiser `label` (1–40 characters, unique per event ignoring case). Deleted with the event. |
+| `private.event_promo_codes` | `id` | Up to 20 per event (`create_promo_code`; see "Promo codes"): `code` (`[A-Z0-9]{3,20}`, unique per event), exactly one of `percent_off` (1–100) and `amount_off_cents`, `ticket_type_ids` (null: every paid ticket type), `max_uses` and `ends_on` (null: none; the last day, in the event's zone), `disabled_at`. Uses are counted from `orders`, not stored. Deleted with the event; a code an order has used can't be deleted. |
+| `private.host_plans` | `(organiser_id, livemode)` | An organiser's Stripe customer and a copy of their Pro subscription's state, per Stripe mode (see "Pro plan"). `status` is Stripe's word; `past_due_since` starts the days of grace; `sync_started` / `sync_applied` order the reads of Stripe. An organiser with a row can't be deleted. |
+| `private.host_plan_comps` | `id` | Free Pro access an admin gave: the last day (`until`, Melbourne) and the moment it's over (`ends_at`), the reason, who gave and ended it. One open row per organiser; earlier ones are kept. |
 | `event_view_counts` | `(event_id, day, source, coalesce(link_code, ''))` (unique index) | Aggregate page-view counters, one row per event, Melbourne day, source bucket and tracking code: no visitor data of any kind. `link_code` is a plain copy of the code (no foreign key), so a deleted link's counts are kept. Deleted with the event, and by `purge_analytics` after 25 months. |
 | `event_outbound_clicks` | `(event_id, day)` | Clicks on an external event's ticket link, one row per event and Melbourne day: `clicks` (≥ 0) and `cap_reached` (the per-minute click cap was reached that day, so `clicks` is a lower bound). No visitor data of any kind. Deleted with the event, and by `purge_analytics` after 25 months. |
 | `private.event_rate_limits` | `(event_id, bucket)` | Fixed-window counters keyed on an event, never a person (`take_event_rate_limit`): caps the views (bucket `views`) and ticket-link clicks (`outbound`) counted per event per minute. Deleted with the event; idle rows purged daily. |
 | `private.client_rate_limits` | `(client_key, bucket)` | Fixed-window counters keyed on a client (`take_client_rate_limit`): the per-client seat-hold limit (buckets `seat_holds:<event id>` and `seat_holds`, see "Reserved seating"), paid general admission checkouts per minute (`paid_checkouts`) and per 10 minutes (`checkouts:<event id>` and `checkouts`, see "Checkout idempotency"), payment page reads (`order_payment`; see "Payment flow"), the buyer email checks' DNS lookups (`email_domain_lookups`) and the buyer's email changes (`order_email_change`; see "Buyer email checks"). Two buckets, `order_payment:order` and `order_email_change:order`, are keyed on an order instead: their `client_key` is the keyed SHA-256 of the order id (salt labelled `sheltuh/order-key/v1`), never the id. `client_key` is the API's keyed SHA-256 (HMAC) of the client's IP address (an IPv6 address's /56), salted with a value derived from `STRIPE_WEBHOOK_SECRET` (`lib/server/client-key.ts`); the raw address is never stored or sent to the database (check constraint: 64 hex characters). Idle rows purged daily (`purge_operational_data`). |
-| `private.checkout_attempts` | `idempotency_key` | One paid checkout attempt per `Idempotency-Key` (see "Checkout idempotency"): event, kind (`ga` or `seated`), `fingerprint` (SHA-256 hex of the event, kind, canonical basket, normalised buyer email and tracking code: no email is stored), status (`in_progress` with a lease, `open` with the URL the client was given (our payment page, `/checkout/pay?order=…`) and the session's expiry and, seated, the hold's expiry, `failed`, `completed`), the order id (chosen before the order exists, so no foreign key), and `client_key`: the requester's keyed IP hash (null when the API had none), which a replay must match. Deleted 2 days after creation (`purge_operational_data`; `checkout_attempts_created_idx` serves it). |
+| `private.checkout_attempts` | `idempotency_key` | One checkout attempt per `Idempotency-Key` (see "Checkout idempotency"; a free one's row is `completed` from the start, with `free_answer`, `placed` or `confirmation_sent`, for `placed` the account, `member_id`, for a guest's when its link was sent, `link_sent_at`, and no `client_key`: `20261225000000_free_order_keys.sql`, check `checkout_attempts_free`): event, kind (`ga` or `seated`), `fingerprint` (SHA-256 hex of the event, kind, canonical basket, normalised buyer email and tracking code: no email is stored), status (`in_progress` with a lease, `open` with the URL the client was given (our payment page, `/checkout/pay?order=…`) and the session's expiry and, seated, the hold's expiry, `failed`, `completed`), the order id (chosen before the order exists, so no foreign key), and `client_key`: the requester's keyed IP hash (null when the API had none), which a replay must match. Deleted 2 days after creation (`purge_operational_data`; `checkout_attempts_created_idx` serves it). |
 | `private.event_view_cap_days` | `(event_id, day)` | A marker that the event's view cap was reached on that Melbourne day, so reports can flag the day's views as a lower bound. No visitor data. Deleted with the event, and by `purge_analytics` after 25 months. |
 | `private.event_curation` | `event_id` | An admin's trending curation (see "Trending"): `boost` (0.5 to 2, default 1, check constraint) and `excluded`, with who changed it last and when (null until changed). Written only by `set_event_curation`. Deleted with the event. |
 | `private.trending_snapshot` | `rank` | The ranked trending list (at most 24): rank, event (unique), score and when it was computed. Rebuilt as a whole by `refresh_trending`; holds no counts. Deleted with the event. |
@@ -161,15 +176,19 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 
 | Function | What it guarantees |
 |---|---|
-| `create_event_draft`, `edit_event_draft` | Event row (ticketing fields, refund policy, state and time zone included; the edit keeps the stored state and zone when they aren't sent) and ticket types saved together. `edit_event_draft` locks the event row, and only succeeds while the event is draft or rejected (`not_editable`) and owned by the caller's organiser (`not_found`); once the event has ever been approved, a change to its ticketing mode or link is `ticketing_frozen` (409) and nothing is saved. Switching to external removes the ticket types first. Both also save the venue location from `p_fields` (`locationSource`, `placeId`, `pinLat`, `pinLng`, validated by the API; `20261111000100_event_venue_location.sql`): without `locationSource`, create writes `legacy` and the edit keeps the stored location, so an older caller changes nothing. (`update_event_draft`, the earlier boolean form, is kept for the deploy window and no longer called, and doesn't touch the location; drop it once that's over: see "Not built yet".) |
+| `create_event_draft`, `edit_event_draft` | Event row (ticketing fields, refund policy, state and time zone included; the edit keeps the stored state and zone when they aren't sent) and ticket types saved together. `edit_event_draft` locks the event row, and only succeeds while the event is draft or rejected (`not_editable`) and owned by the caller's organiser (`not_found`); once the event has ever been approved, a change to its ticketing mode or link is `ticketing_frozen` (409) and nothing is saved. Switching to external removes the ticket types first. Both also save the venue location from `p_fields` (`locationSource`, `placeId`, `pinLat`, `pinLng`, validated by the API; `20261111000100_event_venue_location.sql`): without `locationSource`, create writes `legacy` and the edit keeps the stored location, so an older caller changes nothing. Both also read `summary`, `accessDetails` and `postcode` (`20270105000000_event_listing_fields.sql`; see "Event listing fields"): create stores them (absent, null or `''`: null); the edit sets them when sent (null or `''` clears) and keeps them when not. (`update_event_draft`, the earlier boolean form, is kept for the deploy window and no longer called, and doesn't touch the location; drop it once that's over: see "Not built yet".) |
 | `submit_event` | The organiser's submit for review (`POST /events/{id}/submit`, the review path; `20261109000000_paid_events_need_payouts.sql`; `20261111000100_event_venue_location.sql` added a `location_required` refusal, which `20261111000400_submit_event_location_in_app.sql` removed again so the previous app's submit keeps working: the handler checks the pin instead, see "Venue location"): share-locks the organiser (still approved, else `not_found`), then locks the event (for no key update); only from draft or rejected (`not_submittable`); `payouts_required` for a paid Sheltüh ticket type without payouts; then `transition_event` to `pending_review` (`submitted`). Nothing is written on a refusal. |
 | `publish_event` | The organiser's publish (`POST /events/{id}/publish`; `20261111000000_event_publish_now.sql`, redefined in `20261111000100_event_venue_location.sql`; see "Publishing events"). Share-locks the organiser (approved and owned by the caller, else `not_found`), then locks the event (for no key update), as `submit_event`. Refusals, nothing written: `already_published` (the API's idempotent 200), `in_review`, `ended`, `payouts_required`, `location_required` (no organiser's pin), `stale` (the ticket link isn't the one the API judged). Then the review exceptions (the organiser's `event_review_required`; the event rejected now, or an admin's latest decision about it `rejected` or `unpublished`; a seat map; the API's `p_force_review`), then the caps (`take_rate_limit` `event_publishes` 10 per 24 hours, then `take_platform_rate_limit` `event_self_publishes_daily` 100 per 24 hours; taken only when nothing else sends it to review): any of them sends it to `pending_review` (`submitted`, whose trigger queues the review email). Then the organiser's first paid Sheltüh event (`20261111000200_first_paid_event_review.sql`: paid on Sheltüh, and no paid Sheltüh event of theirs whose latest admin decision is an `approved` by someone other than the owner). Otherwise `transition_event` to `published`, logged `approved` by the organiser's own account, and `queue_review_email('event_published', …)`. Returns `published` or `submitted:<reason>` (`review_required`, `removed_before`, `seated`, `unknown_ticket_site`, `first_paid_event`, `daily_limit`: the first rule that applied), or the refusal. |
 | `admin_unpublish_event` | An admin's unpublish with `reviewFuture` (`POST /admin/events/{id}/unpublish`; `20261111000200_first_paid_event_review.sql`; see "Publishing events"). Locks the organiser (for update, with the review switch) before the event; `transition_event` published → draft, logged `unpublished` with the reason; then `set_event_review_required(…, true, …)`. One transaction. Returns `unpublished`, `not_published` (nothing written) or `not_found`. |
 | `set_event_review_required` | An admin turns review of an organiser's events on or off with a reason: locks the organiser row (for update), updates `event_review_required` and logs a `profile_edit` by the admin (`changed_fields.event_review_required`, `"on"` / `"off"`). Returns `updated`, `unchanged` (already so, nothing logged) or `not_found`. |
+| `organiser_edit_live_event` | The organiser's live edit (`PATCH /events/{id}/live`; `20261219000300_event_live_edit.sql`, its log entry's long values as digests since `20261219000400_live_edit_log_digest.sql`, `live_edit_log_value`; see "Live edits"). Raises on any `p_fields` key but `description`, `category`, `beforeYouGo`, `ticketNote`, `ageRestriction`, `sections`, `summary`, `accessDetails` (the last two since `20270105000000_event_listing_fields.sql`). Share-locks the organiser (owned by the actor, else `not_found`; `not_approved`), then locks the event (for no key update; `not_found`); `not_published`, `ended`, `review_required` (the organiser's `event_review_required`, or the latest approved / rejected / unpublished entry isn't `approved`), `stale` (`updated_at` to the millisecond), `unchanged` (nothing written), `age_restriction_tightened`, then the account's and the event's allowances (`rate_limited`, `event_rate_limited`), then the update and one `edited` entry by the actor. Returns the result and `updated_at`. |
+| `age_restriction_rank`, `event_sections_ok`, `event_section_ok`, `event_section_body_ok`, `event_playlist_url_ok`, `event_sections_of` | Immutable helpers of "Age restriction and sections" (`20261219000100_event_age_sections.sql`): the age restriction's order (the loosen-only rule in `edit_event_draft` and `admin_edit_event`, `age_restriction_tightened`), the sections' structural check behind `events_sections_check`, and `p_fields`' sections as stored (null and `[]` are SQL null). |
+| `event_city` | Immutable, strict, parallel safe: the city slug whose centre is within 25 km of a pin (nearest; ties by slug), else null; behind the generated `events.city` (`20270105000000_event_listing_fields.sql`; see "Event listing fields"). `lib/cities.ts` `cityAt` is the same rule. |
 | `event_location_json` | Immutable helper: the `{source, placeId, pin}` object (null for `legacy`) that `admin_edit_event` logs as `changes.location`. |
 | `admin_create_event` | An admin's new event (see "Admin authoring"): share-locks the organiser, which must exist and be approved; refuses a paid Sheltüh ticket type for a platform-managed organiser (`platform_paid`); then `create_event_draft`, a `created` log entry and, if asked, `transition_event` to published (`approved`), in one step. Nothing is written on a refusal. |
-| `admin_edit_event` | An admin's edit of any event, any status: share-locks the organiser, then locks the event; refuses (`stale`) unless its `updated_at` still equals the version the admin edited (to the millisecond); computes each changed field (the venue location included, logged as `changes.location`: old and new `{source, placeId, pin}`, null for none); decides every refusal (`platform_paid`, `has_orders`, `reason_required`, `organiser_not_approved`) before writing; then ticketing through `admin_set_event_ticketing`, the other fields, `replace_ticket_types`, one `edited` entry with old and new values, and the optional publish. Nothing changing is `unchanged` (nothing written). |
-| `admin_put_event_image`, `admin_delete_event_image` | An admin's photo change on any event, any status, with an `edited` entry (`{"image": {old, new}}`, `"set"` or null). Locks the event row (for no key update) first; the write bumps the event's `updated_at`. Deleting when there's no photo is `unchanged`, not logged. |
+| `admin_edit_event` | An admin's edit of any event, any status: share-locks the organiser, then locks the event; refuses (`stale`) unless its `updated_at` still equals the version the admin edited (to the millisecond); computes each changed field (the venue location included, logged as `changes.location`: old and new `{source, placeId, pin}`, null for none; `summary`, `accessDetails` and `postcode` since `20270105000000_event_listing_fields.sql`, kept when not sent); decides every refusal (`platform_paid`, `has_orders`, `reason_required`, `organiser_not_approved`) before writing; then ticketing through `admin_set_event_ticketing`, the other fields, `replace_ticket_types`, one `edited` entry with old and new values, and the optional publish. Nothing changing is `unchanged` (nothing written). |
+| `admin_put_event_image`, `admin_delete_event_image` | An admin's photo change on any event, any status, with an `edited` entry (`{"image": {old, new}}`, `"set"` or null). Locks the event row (for no key update) first; the write bumps the event's `updated_at`. A replacement moves the photo's own `updated_at` (its `?v=` version) on by at least a whole second (`20261221000400_admin_event_image_version.sql`; see "Event photo sizes"). Deleting when there's no photo is `unchanged`, not logged. |
+| `admin_add_event_photo`, `admin_remove_event_photo` | An admin's extra photo on any event, any status, with an `edited` entry (`{"extraPhotos": {old, new}}`, how many). Lock the event row (for no key update) first, so the limit of 6 holds for uploads at once. `added` / `exists` (the same image already there: nothing written) / `full`; `removed` / `unchanged`; `not_found`. |
 | `admin_set_event_image_display` | An admin's change to how an event's saved photo is shown, any status (`PATCH /admin/events/{id}/image`; `20261129000000_event_banner_fit.sql`; see "Photo focus"): the focus point (only when `p_set_focus`) and/or the banner fit (only when not null), in one step. Locks the event row (for no key update), then the image row (for update). One `edited` entry with `imageFocus` and/or `bannerFit` (`{old, new}`) for what changed; nothing written or logged when nothing does. Returns `updated`, `unchanged`, `no_image` or `not_found`. `admin_set_event_image_focus` (`20261115000000_event_image_focus.sql`, focus only) stays for the app version before it and is no longer called. |
 | `admin_set_event_ticketing` | An admin's change to an event's ticketing, any status: locks the event row; nothing changing is `unchanged` (nothing logged); switching to external an event with any order is `has_orders` (409), otherwise its ticket types are deleted; then the update and a `ticketing_changed` moderation log entry with the reason and the old and new values, in one step. |
 | `external_ticket_url_ok` | Immutable check behind the `events_external_ticket_url_valid` trigger (run when a link is inserted or changed): the stored ticket link's rules (see "External ticketing"). Its shortener and non-public-name lists mirror `lib/ticketing.ts`; `tests/server/ticketing-url.test.ts` checks they agree. |
@@ -191,6 +210,9 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `record_outbound_click` | Counts one click on an external event's ticket link: the event must be published and external (`not_found` otherwise); then the event's per-minute cap (`take_event_rate_limit`, bucket `outbound`; a refused click flags the day `cap_reached`: the first refusal writes the flag, and every later one is plain reads, the cap's counter and then the flag, with no write, row lock or transaction id, `20261022000200_external_ticketing_hardening.sql`); then one upsert increment. Like `record_view`, no row lock on the event and no exception block. Returns `recorded`, `not_found` or `rate_limited`. |
 | `record_view` | Counts one view: the event must be published; the source is bucketed (unknown → `other`); a code that's one of the event's tracking codes makes it `tracking` under that code (any other code is ignored); then the event's per-minute cap (a refused view records the day in `event_view_cap_days`; after the first, that's a no-op); then one upsert increment. No row lock on the event and no exception block, to keep the hot path to two small upserts. Returns `recorded`, `not_found` or `rate_limited`. |
 | `create_tracking_link` | Adds a link to an event the organiser owns, under an advisory lock on the event (so the 20-link cap holds under concurrency, without locking the events row that checkouts share-lock). Returns `created`, `not_found`, `limit`, `label_taken`, or `code_taken` (the API retries with a fresh code). |
+| `create_promo_code` | Adds a promo code to an event the organiser owns, under an advisory lock on the event as `create_tracking_link`. Returns `created`, `not_found`, `code_taken` or `limit` (20 per event). |
+| `promo_code_uses`, `promo_code_state`, `lock_promo_code` | A code's uses (paid orders, and pending ones with something to pay); its state at a time: `off`, `ended`, `used_up` or `active`, in that order; and the state with the code's row locked first, `unknown` for another event's code (the `orders_promo_code` trigger and `confirm_free_order`; see "Promo codes"). |
+| `grant_host_plan_comp`, `end_host_plan_comp` | Give (replacing any running) and end an organiser's free Pro access, with the organiser row locked and an entry on its log (`pro_access`, with the reason). `granted`, `unchanged`, `not_approved` or `not_found`; `ended`, `unchanged` or `not_found`. |
 | `due_transfer_orders`, `claim_due_transfers`, `begin_transfer_create`, `finish_order_transfer`, `flag_transfer_after_refund`, `admin_transfer_action` | Delayed payouts (see that section). `due_transfer_orders(p_delay)` is the one definition of which orders may be transferred. `claim_due_transfers` leases due transfers with `skip locked` (creating the row of a newly due order on the spot) and fails a transfer whose lease lapsed on its last attempt. `finish_order_transfer` records an outcome (lease-checked; `sent` is always recorded and rechecks the order under its lock; on a row an admin cancelled it keeps it cancelled, stores the transfer and opens a `transfer_reversal_required` exception, `reason: transfer_after_cancel`). `begin_transfer_create` is the worker's last step before it asks Stripe to create the transfer: under the order's lock it re-checks the order (paid, nothing refunded) and the lease and sets `create_started`. `flag_transfer_after_refund` cancels an unsent transfer Stripe was never asked to create (full refund) or holds it (partial), holds one whose create may have reached Stripe and opens a `transfer_reversal_required` exception (reason `refunded_outcome_unknown`), or opens that exception for a sent one. `admin_transfer_action` is retry, release or cancel, guarded by the expected status. Lock order: the payment intent, the order, the transfer. |
 | `refresh_trending` | Rebuilds the trending snapshot in one step (see "Trending"): an advisory lock serialises concurrent runs, the old rows are deleted (not truncated, so readers are never blocked and see the previous snapshot until it commits), and the eligible events are scored and ranked. Takes an optional `now` (tests). Returns `eligible` and `ranked` counts. |
 | `trending_day_utility`, `trending_decay`, `trending_shrink`, `trending_proximity` | The trending formula's parts, immutable, so the SQL is the formula's only definition (tests call them directly). |
@@ -198,15 +220,17 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `purge_analytics` | Retention: deletes view and outbound-click counters for days over 25 months ago and per-event rate-limit rows idle for a day, and, for events that ended over 25 months ago, the check-in log and the tickets' `checked_in_at`. Idempotent. Scheduled daily with Supabase Cron (`docs/supabase-setup.md`). |
 | `release_tickets` | The organiser's "Release more tickets" (`POST /events/{id}/ticket-types/{id}/release`; `20261113000000_release_tickets.sql`; see "Releasing more tickets"). Share-locks the organiser (owned by the caller, else `not_found`; not approved, `not_approved`), locks the event (for no key update, so it also excludes `fulfil_order` and seat holds, which share-lock it) and the ticket type (for update), and rechecks under them: the event is theirs and published (`not_published`), not ended (`ended`), Sheltüh-ticketed (`external`), the tier isn't seated (`seated`), the new total is above the current one (`not_increase`) and at most the cap the API passes (`too_many`), then the event's `ticket_releases` allowance (`take_event_rate_limit`, 10 per 24 hours) and the organiser's (`take_rate_limit`, 30 an hour), both `rate_limited`, taken last so refusals cost nothing; a null actor is `not_found`, a null quantity or limit raises. It raises `quantity_available` only, bumps the event's `updated_at` (an admin's older edit is stale) and logs an `edited` entry with `ticketTypes {old, new}` (only the changed tier, `[{id, name, quantityAvailable}]`) by the organiser's account. Returns `result`, and the tier's `total` and `sold`. Not security definer; search_path pinned. |
 | `set_ticket_lock` | The organiser's "Opens when the ticket above sells out" toggle (`PUT /events/{id}/ticket-types/{id}/lock`; `20261117000000_ticket_release_lock.sql`; see "Sequential ticket releases"). Locks as `release_tickets` (organiser share, event no key update, ticket type for update) and rechecks under them: the event is theirs (`not_found`), the organiser approved (`not_approved`), the event published (`not_published`), not ended (`ended`), Sheltüh-ticketed (`external`). Asking for what the tier already has is `unchanged` (nothing written, no allowance used). Turning it on for a seated tier is `seated`, for the tier with none above it `first_tier`. Then the organiser's `ticket_locks` allowance (30 an hour) and the event's (10 per 24 hours), `rate_limited`, taken last and in that order, so retries refused by the organiser's limit never spend the event's. Sets the flag, bumps the event's `updated_at` and logs an `edited` entry with `ticketTypes {old, new}` (only the changed tier). Allowed on a tier with sales. Returns `result`, and `locked`, `blocker_id`, `blocker_name` (whether the tier is waiting now, and for which tier). Not security definer; search_path pinned. |
-| `ticket_type_locks` | The one definition of which tiers of an event are waiting: `opens_after_previous` is set, there is a tier above (by `position`) and that tier has no `sold_out_at` and isn't sold out now. Returns `(ticket_type_id, blocker_id, blocker_name)`. Used by `orders_tiers_open`, the event reads (`opensAfter`), the checkout's early check and `set_ticket_lock`. Stable; search_path pinned. |
+| `ticket_type_locks` | The one definition of which tiers of an event are waiting: `opens_after_previous` is set, there is a tier above (by `position`) that tier has no `sold_out_at`, and something in it is still free to buy: unsold and not held by a live checkout (general admission holds since `20261230000000_ga_ticket_holds.sql`; seats for a seated tier). Returns `(ticket_type_id, blocker_id, blocker_name)`. Used by `orders_tiers_open`, the event reads (`opensAfter`), the checkout's early check and `set_ticket_lock`. Stable; search_path pinned. |
 | `check_in_ticket` | One scan, in one step (see "Check-in"): the event must be the organiser's (`not_found`; for an admin, the API passes the platform-managed organiser's id); a hit on the account's `check_in` allowance (`rate_limited`, nothing logged); then, under an advisory lock on (event, request id), a request id already logged returns its original result unchanged, or `conflict` (nothing logged; the API's 409) if the submitted code doesn't resolve to the logged one. Otherwise: a code that isn't one of the organiser's tickets is `invalid`; another of their events' tickets is `other_event`; else it share-locks the order, then locks the ticket (`for update`), and decides `not_admissible` (order not `paid`), `already_checked_in` (with the first time, and `admission_id`: the ticket's current admission, for undo) or `admitted` (sets `checked_in_at`; `admission_id` is the new row). Every result but `not_found`, `rate_limited` and `conflict` logs exactly one row. Ids returned are public ids. Also returns the ticket's seat (section, row, seat, kind) when it has one. |
 | `undo_check_in` | Reverses an admission (an `admitted` log row of the event, by its `public_id`) with a reason: same ownership check, allowance and locks as `check_in_ticket`. Returns `undone` (clears `checked_in_at`, logs an `undone` row with the reason), `not_found`, `not_checked_in` (already undone), `superseded` (admitted again since: undo the newer one) or `rate_limited`. Only `undone` logs a row. |
 | `take_order_detail_budget` | Adds the rows a page of the Orders view is about to serve to the account's `private.order_detail_views` row for the event and UTC day, in one upsert, unless that passes the daily limit (25,000, passed in by the API): then nothing is written and it returns false and the API serves nothing (429 `daily_limit`). Nothing is written for 0 rows (`20261122000000_order_buyer_details.sql`). |
 | `record_order_export` | The Orders CSV's audit, rate limit and budget in one step: a hit on the account's `order_exports` bucket (`take_rate_limit`, 10 an hour), then `take_order_detail_budget` for the export's row count, then, within both, the `private.order_detail_exports` row. Returns `recorded`, `rate_limited` or `budget_exceeded` (nothing written beyond the hit). The API reads the rows and sends the file only after `recorded`, so an export that can't be logged is not served. |
 | `place_free_order` | A member's free order, created and fulfilled in one step under an advisory lock on (event, person): the per-person cap, then the daily allowance, then `fulfil_order`. A refusal or sell-out writes nothing (beyond a refusal count). Returns `paid`, `person_event_limit`, `member_daily_limit` or `sold_out`. `20261122000000_order_buyer_details.sql` added a trailing `p_buyer_name text default null` (stored as `orders.buyer_name`; the old argument lists still work, and `request_free_order` keeps its 13-argument delegating form). |
 | `request_free_order` | A guest's pending free order: the platform's hourly and 24-hour caps (read-only), then, under an advisory lock on the address, the hourly link limit, then a hit on each platform cap. Returns `requested`, `address_limited`, `platform_limited` or `platform_daily_limited`. (The previous 13-argument form delegates to it with the same daily cap, for the deploy window; the app doesn't call it.) `20261122000000_order_buyer_details.sql` added a trailing `p_buyer_name text default null` (stored as `orders.buyer_name`; the old argument lists still work, and `request_free_order` keeps its 13-argument delegating form). |
-| `confirm_free_order` | Confirms by token hash: locks the order, then (event, person), then the event (share) to check every ticket type is still free, then `fulfil_order`'s locks. Idempotent within the link's 24 hours. Returns `confirmed`, `already_confirmed`, `expired_confirmed`, `not_found`, `expired`, `unavailable`, `ended` (the event ended before the link was confirmed: read before the allowance, and again under the event's share lock), `person_event_limit`, `no_longer_free`, `seats_taken` (a seated order's seats went to someone else since the link was sent) or `sold_out` (the last five mark the order `failed`). A seated order takes the seat lock before the order row. |
-| `purge_operational_data` | Retention for free-ticket and outbox data (see "Free tickets" and "Payment flow"); sent outbox jobs after 90 days, failed ones after a year; per-client counters (`client_rate_limits`) idle for a day; account invites 90 days after they were accepted, revoked or expired (`account_invites_deleted`, `20261108000000_account_invites.sql`); early refund rows and refund status marks 35 days after their last update; resolved payment exceptions 2 years after resolution (open ones never); checkout attempts 2 days after creation, first failing any order a failed attempt kept pending with no session recorded (no Checkout Session lives that long); organiser links 90 days after they were used or cancelled, or expired (`organiser_invite_links_deleted`, `20261111000500_organiser_invite_links.sql`). Idempotent; Supabase Cron daily. |
+| `place_free_order_once`, `request_free_order_once` | `place_free_order` / `request_free_order` (or their seated forms, when seats are passed) once per `Idempotency-Key` (`20261225000000_free_order_keys.sql`; see "Checkout idempotency", "Free orders"): an advisory lock on the key, `existing` if it has an attempt already (nothing written), otherwise the booking and, last, its attempt row in the same transaction. A refusal records no attempt. Return what they call returns, or `existing`; the second also `client_address_limited` (one visitor's limit for one address, taken with the booking), nothing written. |
+| `renew_free_order_link`, `claim_free_order_link` | A guest's link under an `Idempotency-Key`, sent once (same migration). Renew: for a repeat whose booking's link was never sent, a new token (24 hours from now) on the pending order, returning what the email needs; one row of nulls otherwise. Claim: just before the email goes out, true for the order's current token only, and marks the link sent, after which it can't be renewed; the same token can claim again, for when the answer was lost. Both lock the attempt, then read or update the order. |
+| `confirm_free_order` | Confirms by token hash: locks the order, then (event, person), then the event (share) to check every ticket type is still free (or made free by the order's promo code at the full price it still has), then that code, then `fulfil_order`'s locks. Idempotent within the link's 24 hours. Returns `confirmed`, `already_confirmed`, `expired_confirmed`, `not_found`, `expired`, `unavailable`, `ended` (the event ended before the link was confirmed: read before the allowance, and again under the event's share lock), `person_event_limit`, `no_longer_free`, `promo_code_used_up` (its promo code has no use left right now: the order is left as it was; `20261228000000_promo_codes.sql`), `tickets_held` (enough are unsold, but in other people's checkouts, "General admission holds": the order is left as it was; `20261230000000_ga_ticket_holds.sql`), `promo_code_unavailable` (its promo code was turned off), `seats_taken` (a seated order's seats went to someone else since the link was sent) or `sold_out` (the last six mark the order `failed`). A seated order takes the seat lock before the order row. |
+| `purge_operational_data` | Retention for free-ticket and outbox data (see "Free tickets" and "Payment flow"); sent outbox jobs after 90 days, failed ones after a year; per-client counters (`client_rate_limits`) idle for a day; account invites 90 days after they were accepted, revoked or expired (`account_invites_deleted`, `20261108000000_account_invites.sql`); early refund rows and refund status marks 35 days after their last update; resolved payment exceptions 2 years after resolution (open ones never); checkout attempts 2 days after creation, first failing any order a failed attempt kept pending with no session recorded (no Checkout Session lives that long); organiser links 90 days after they were used or cancelled, or expired (`organiser_invite_links_deleted`, `20261111000500_organiser_invite_links.sql`); general admission holds that lapsed more than a day ago (`ticket_holds_deleted`, and the limits' log `ticket_hold_log_deleted`: `20261230000000_ga_ticket_holds.sql`, which drops and recreates the function for the new columns). Idempotent; Supabase Cron daily. |
 | `begin_checkout_attempt` | Claims an `Idempotency-Key` for one request from one client key (see "Checkout idempotency"): insert-or-lock the attempt row, then `mismatch`, `other_client` (the attempt's client key differs; nothing given out or changed), `in_progress` (live lease; seconds left), `replay` (order, URL, hold expiry), `expired`, `completed` (with the order's status), or `create` under a 90-second lease (a new key, or a retry of a failed one). A new key's row and its limits are one subtransaction, so a limit refusal (`client_event_limit`, `client_all_limit`) writes nothing; `alert_queued` says the event's checkout circuit breaker queued an ops alert. A retry reuses a still-pending order with no session that's young enough (`reused`), else takes the limits again and releases the old pending order (seats freed). Lock order: the attempt row, the limit counters, then the seat lock and the order when releasing. |
 | `finish_checkout_attempt` / `fail_checkout_attempt` | Lease-checked (`lost` otherwise, changing nothing). Finish locks the attempt, then the order: records the session on the still-pending order and opens the attempt (`open`), or fails the attempt if the order stopped being pending (`order_closed`). Fail releases the lease and, when asked, the order (`release_checkout_order`: a seated order through `release_seat_holds`, a general admission one directly). |
 | `take_checkout_attempt` | General admission paid checkout limits: per client (skipped for a null key) 'checkouts:<event id>' then 'checkouts' (refusals: `event`, `all`; a refusal keeps no hit), then the event's alert-only circuit breaker, its 'checkouts' bucket (`take_event_rate_limit`): crossing it refuses nobody but queues an ops alert (`queue_checkout_surge_alert`), at most one per event per window (bucket 'checkout_surge_alert') and 10 a day platform-wide (bucket 'ops_alerts_checkout_surge', apart from the payment exceptions' 20). Returns `ok`, `surge` (ok, alert queued), `event` or `all`. `take_checkout_limits` picks it or (seated) `take_seat_hold_attempt`. |
@@ -234,6 +258,8 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `delete_organiser_logo` | The organiser removes their logo, any status: locks the organiser row, deletes it, bumps `updated_at` and logs it. Returns `deleted`, `unchanged` (none: nothing written) or `not_found`. |
 | `admin_remove_organiser_logo` | An admin removes an organiser's logo (any status), with a reason: as `delete_organiser_logo`, logged as a `profile_edit` by the admin with the reason (`byStaff`). Returns `removed`, `unchanged` (none: nothing logged) or `not_found`. |
 | `put_organiser_cover` · `delete_organiser_cover` · `admin_remove_organiser_cover` | The cover image's writes (`PUT` / `DELETE /organisers/me/cover`, `POST /admin/organisers/{id}/remove-cover`), exactly as the three logo functions: the organiser row locked (for no key update) before the cover row, approval re-checked for an upload (`not_approved` → 409: nothing written), `updated_at` bumped, a `profile_edit` logged with old and new version (`cover`; by the admin, with the reason, for a removal). Return `updated` / `deleted` / `removed`, `unchanged` (no cover: nothing written) or `not_found`. |
+| `add_library_cover` · `update_library_cover` · `move_library_cover` · `delete_library_cover` | The banner library's admin edits (see "Banner library"). Add, move and delete lock `private.cover_library` (share row exclusive: tiny, admin-only). Add returns the new id, or null at 24; move swaps with the neighbour (`moved` / `unchanged` / `not_found`); update and delete return whether the banner existed. Deleting sets `organiser_covers.library_cover_id` null: hosts keep their copy. |
+| `pick_library_cover` · `admin_set_library_cover` · `admin_put_organiser_cover` (via `write_organiser_cover`) | A host's cover set to a visible banner (approved only), an admin's to any banner, or an admin's upload. Organiser row locked first (for no key update), then the banner (for share); the banner's bytes are copied into `organiser_covers` with `library_cover_id`, logged as a `profile_edit` (`cover`, old and new version) by the host or the admin. Return `updated`, `unchanged` (already that banner: nothing written), `no_such_cover` (missing, or hidden for a host), `not_approved` or `not_found`. `put_organiser_cover` (replaced, same signature) clears `library_cover_id`. |
 | `set_organiser_tags` | An approved organiser's profile chips (`PUT /organisers/me/tags`, already checked by the API): locks the organiser row (for no key update), checks it's approved (`not_approved` → 409), writes only the columns that really change (`profile_tags`, `custom_tags`) and logs a `profile_edit` with their old and new values joined with ", ", in one step. A no-op writes nothing. Returns `updated`, `unchanged`, `not_approved` or `not_found`. |
 | `admin_remove_organiser_custom_tags` | An admin clears an organiser's own words (any status; the list items stay), with a reason, logged as a `profile_edit` by the admin (`byStaff`). Returns `removed`, `unchanged` (none: nothing logged) or `not_found`. |
 | `organiser_custom_tag_ok` | Immutable: one own word passes the database's structural floor (2–24 characters, trimmed, no double spaces, none of `@ # . / : \ < >` or their fullwidth forms, no control, format or separator characters or any other assigned default-ignorable one (the Hangul fillers, the combining grapheme joiner, U+17B4–17B5, U+180B–180F), no emoji building blocks). Called by the trigger `organisers_custom_tags_valid` for newly added words only, so tightening it never blocks an unrelated update. The API's `parseCustomTag` is stricter. |
@@ -261,21 +287,34 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `send_holder_message` | The organiser's "Message ticket holders" (`POST /events/{id}/holder-messages`; `20261118000100_ticket_holder_messages.sql`; see "Messages to ticket holders"). Share-locks the organiser (owned by the caller, else `not_found`), locks the event (for no key update), returns a repeat of `request_id` as `replayed`, then rechecks under the locks: approved (`not_approved`), published (`not_published`), Sheltüh-ticketed (`external`), before the event's end plus 2 days (`outside_window`), 1 to `p_max_recipients` holders (`no_recipients`, `too_many`), the confirmed count (`audience_changed`), the event's caps (`event_total_cap`, `event_day_cap`) and the organiser's (`rate_limited`, `take_rate_limit 'holder_messages'`, taken last); then inserts the message, its recipients and their `holder_message` jobs. A null actor is `not_found`; a null input or limit, or `p_attested` not true, raises. Not security definer; search_path pinned. |
 | `cancel_holder_message` | An admin stops a message (`cancelled`, `already_cancelled`, `not_found`): each send checks `cancelled_at` again. |
 | `organisers_onboarding_email` | The deferred triggers' function on `public.organisers`: queues `organiser_welcome` on insert with an owner, and `organiser_next_steps` one hour after the organiser is inserted approved or updated to approved. Never fails the organiser's change (an error is a warning with the organiser id and SQLSTATE). |
+| `record_host_sale` | Trigger `orders_host_sale` on `public.orders`: one `private.host_sales` row when an order becomes `paid`, in the paying transaction, whichever path made it so. Never fails the payment (an error is a warning with its SQLSTATE). See "Sale emails". |
+| `queue_host_sale_emails(p_limit, p_host_jobs, p_window, p_free_window, p_daily, p_max_age, p_order_id)` | Queues one `host_sale` job for each event (or only the order's) with waiting sales and none queued: due now, `p_window` after the event's last sale email (`p_free_window` if its tickets are all free), or, once `p_daily` have gone in 24 hours, when the oldest of those is 24 hours old. At most `p_host_jobs` per organiser at once, organisers taking turns, paid events first; sales older than `p_max_age` are left alone. Returns how many it queued. |
+| `lease_host_sale_job`, `claim_host_sales`, `take_host_sale_allowance`, `start_host_sale_email`, `release_host_sale_email` | The steps of a `host_sale` send. Lease the job of one order's event (after its checkout; the cron run uses `lease_outbox_jobs`); take the event's waiting sales (`claimed`, `lease_lost`, or `uncertain`: an earlier attempt may have been delivered); take one email from the host's allowance and the platform's, all or nothing (`ok`, `host`, `free`, `platform`); the last check before the mail server (lease, organiser approved, emails on, the orders still paid), marking the sales as started; and, when nothing was delivered, clear that mark or, on the last attempt, hand the sales to the event's next email. |
+| `set_host_sale_emails` | The organiser's "Sale emails" setting, checking the owner and the approval again: `updated`, `unchanged`, `not_approved` or `rate_limited` (bucket `sale_email_settings`). |
 | `queue_review_email` | Queues the admins' review email for an event in review or a pending application of an account's organiser (called by deferred triggers on `events` and `organisers`), or (`event_published`, called by `publish_event`) the "an organiser published an event" email for a published event of an account's organiser: nothing if one is already waiting or being sent for the subject (whatever its kind), due an hour after the last one sent, at most 10 a day per account and 100 a day platform-wide. The published emails count in buckets of their own (`published_emails`, `admin_published_emails_daily`; the review emails' are `review_emails`, `admin_review_emails_daily`), so publishes never use up the review emails. An advisory lock per subject serialises calls. Returns whether it queued. A trigger deletes a still-waiting job when its subject leaves review, and `drop_published_email` (trigger `events_published_email_drop`) a still-waiting `event_published` job when its event leaves `published`. |
+| `next_organiser_slug`, `organiser_slug_base`, `organiser_slug_ok` | An organiser's page address from their name (`20270104000000_organiser_slugs.sql`; see "Organiser addresses"): the base (`organiser_slug_base`, immutable), then the first of base, base-2, base-3, ... that `organiser_slug_ok` accepts (also the `organisers_slug_format` check) and no other organiser has. Called only by the trigger `organisers_assign_slug`, which takes an advisory lock first so two approvals at once can't pick the same one; `organisers_slug_stable` refuses any change to a set address. |
 | `suspend_organiser` | An admin takedown, only from `approved` (a second admin gets 409): locks the organiser row, then its published and pending-review events in id order; sets the organiser `rejected` with the reason and reviewer; moves each published event to draft (`unpublished`) and each pending one to `rejected`, through `transition_event`, so the event moderation log records each with the admin and reason; logs the takedown. Deletes nothing. Returns the result and how many events moved. |
 | `record_payment_refund` | Records a `charge.refunded` by payment intent (see "Refunds made in Stripe"). Takes the payment intent's lock first, then (seated) the seat lock, then the order (`for update`), and acts only on a `paid` one. Full refund (Stripe's `refunded`, or a cumulative amount of at least `total_cents`; `20261111000300_refund_no_inference.sql`, which removed `20261110000200`'s tickets-only rule): `refunded`, the amount recorded, and each line item's quantity taken off its ticket type's `quantity_sold` (never below 0), updating ticket types in `ticketTypeId` order like `fulfil_order`, so the two can't deadlock; an open `partial_refund` exception is resolved. Partial (anything less, whatever it was for: nothing is inferred from the amount): only `amount_refunded_cents`, which only grows, and a `partial_refund` exception. A redelivery (already refunded, or no larger amount) changes nothing, so inventory is released exactly once. No order yet but the charge's destination is one of our organisers' accounts: an `early_charge_refunds` row, `deferred`. Returns `refunded`, `partial`, `unchanged`, `deferred` or `not_found`, with the order id when found (logged by short reference only). A full refund of a seated order also frees its seats (tickets' `seat_id` cleared, then the seats' sale), after the seat lock. The 6-argument form (charge id, destination, Stripe event id) is the app's; the 3-argument form delegates to it without a destination (never defers), for the previous app version during the deploy window (see "Not built yet"). |
 | `lock_payment_intent` | Transaction-scoped advisory lock per payment intent: the first lock `fulfil_order` (paid orders), `record_payment_refund` and `record_refund_status` take, so a refund and its own order's fulfilment serialise. Lock order: payment intent, seat lock, order. |
 | `fail_mismatched_order` | A paid Checkout Session whose amount or currency isn't its order's (`20261110000300_amount_mismatch_refund.sql`; see "Payment flow"). Payment intent lock, (seated) the seat lock, the order (`for update`); only a `pending` order: `failed` with the payment intent recorded (so the refund's own `charge.refunded` finds it and answers `unchanged`, never `deferred`), a seated order's holds released, an unapplied `early_charge_refunds` row marked applied and unmatched exceptions tied to the order, then an `amount_mismatch` exception (the app's reason, amount and currency, plus `totalCents`, `supportCents`, `orderStatus`) and its ops alert. Returns the order's status (another status: left alone) and `alert_queued`. The app then refunds the payment as for any failed order. |
 | `record_refund_status` | A refund's status (`refund.updated`, `refund.failed`, `charge.refund.updated`, or what our own refund call returned): takes the payment intent's lock; trusts the refund's `metadata.orderId` only when that order's payment intent is the refund's own (otherwise the order is found by payment intent); for an event, compares it with the refund's mark (`refund_status_marks`) and stops (`stale`, nothing written) if it's older than one already applied; then records our automatic refund on its `oversold_refund_required` order (refund id; `refunded` once it succeeded), then `failed` / `canceled` / `requires_action` raise a `refund_not_completed` exception and `succeeded` resolves an open one for the same refund (only for an event strictly newer than the last applied). A payment with no order and no early refund row writes nothing (`not_found`). |
 | `raise_payment_exception`, `resolve_payment_exception` | Open or update an exception (`opened`, `reopened`: an automatically resolved refund exception failing again, `updated`, `unchanged`: one an admin resolved, `stale`: an older event), queuing an `ops_alert` outbox job on `opened` / `reopened` within 20 per 24 hours (platform counter `ops_alerts`). An admin closes an open one with a note (`resolved`, `not_open`, `not_found`). |
+| `record_payment_dispute` | A card dispute as a `payment_dispute` exception (`20261226000000_payment_disputes.sql`): locks the order, then opens, updates or (won) resolves the dispute's exception; an older event is `stale`. Writes nothing else and queues no email (the webhook sends it). |
+| `clear_unpaid_order_details` | Clears the name and email on card orders never paid, once older than the period passed (`20261226000100_unpaid_order_details.sql`; at least 7 days). Only orders with a total, no Stripe payment, no refund and no payment exception that are `failed`, or `pending` with a test-mode checkout the sweep has given up on; the rest of the order stays. |
 | `replace_seat_map`, `delete_seat_map` | The organiser's map (see "Reserved seating"): the seat lock, then the event row (owned by the organiser, else `not_found`); only while draft or rejected (`not_editable`) and never approved (`frozen`), not external (`external`), and the event has no orders of any status (`has_orders`); then `write_seat_map` / `clear_seat_map`. |
 | `admin_replace_seat_map` | An admin's replacement (layout) or removal (null), any status, only while the event has no orders of any status (`has_orders`); a reason is required; logged `edited` with `changes.seatMap` (old and new `{version, seatCount}`). Nothing changing is `unchanged`, nothing logged. |
 | `write_seat_map`, `clear_seat_map` | Internal: store a layout (the seats derived from it in SQL, so the two can't disagree; at most 5 tiers, `event_seat_maps_max_tiers`; then every tier's `seated` and capacity recomputed) or remove it. An identical layout is `unchanged` (version kept). Either refuses (check_violation, `event_seat_maps_no_orders`, the API's 409) when the event has any order, whatever the caller checked: defence in depth, so no caller can rewrite seats a pending order holds or a paid one has sold. |
-| `hold_seats` | A paid seated checkout's pending order (with its Support Sheltüh amount, `p_support_cents`, default 0: `20261110000100_order_support.sql`) and its holds, all or nothing (see "Reserved seating"): the seat lock; a used-up hold window refused with a plain read (`rate_limited`, nothing written); then the order, the event (published, Sheltüh-ticketed), the map version, every seat free (else `seats_unavailable` with the ids), lines matching the seats' tiers, and the held-seat cap; only then, with every refusal decided, one hit on the event's hold counter (`take_event_rate_limit`, bucket `seat_holds`, its row locked last) and the holds. A refusal writes nothing at all, so refused attempts (the cap above all) never use up the allowance (`20261102000000_seating_hardening.sql`). Returns `held` (with `hold_expires_at`), `rate_limited`, `not_on_sale`, `version`, `seats_unavailable`, `tier_mismatch` or `hold_cap`. `20261122000000_order_buyer_details.sql` added a trailing `p_buyer_name text default null` (stored as `orders.buyer_name`; the old argument lists still work, and `request_free_order` keeps its 13-argument delegating form). |
+| `hold_seats` | A paid seated checkout's pending order (with its Support Sheltüh amount, `p_support_cents`, default 0: `20261110000100_order_support.sql`) and its holds, all or nothing (see "Reserved seating"): the seat lock; a used-up hold window refused with a plain read (`rate_limited`, nothing written); then the order, the event (published, Sheltüh-ticketed), the map version, every seat free (else `seats_unavailable` with the ids), lines matching the seats' tiers, and the held-seat cap; only then, with every refusal decided, one hit on the event's hold counter (`take_event_rate_limit`, bucket `seat_holds`, its row locked last) and the holds. A refusal writes nothing at all, so refused attempts (the cap above all) never use up the allowance (`20261102000000_seating_hardening.sql`). Returns `held` (with `hold_expires_at`), `rate_limited`, `not_on_sale`, `version`, `seats_unavailable`, `tier_mismatch` or `hold_cap`. `20261122000000_order_buyer_details.sql` added a trailing `p_buyer_name text default null` (stored as `orders.buyer_name`; the old argument lists still work, and `request_free_order` keeps its 13-argument delegating form). `20261230000000_ga_ticket_holds.sql` added trailing `p_hold_tickets boolean default false, p_client_key, p_limits`: with `true` (today's app) the order's general admission lines are held too (`hold_order_tickets`, after the map version check and before the seats), refusing with `tickets_sold_out` or `tickets_held` (with `ticket_type_id`); when those lines are `unheld` the seats are held all the same, the result is still `held`, and `tickets_held` (a boolean column) is false; the previous app's 20-argument call holds none. |
 | `release_seat_holds` | A pending order marked `failed` and its holds cleared, under the seat lock; anything not pending is returned unchanged (its status). |
 | `take_client_rate_limit`, `take_seat_hold_attempt` | `take_rate_limit`'s fixed-window counter keyed on a client key (or, for `order_payment:order`, an order key). `take_seat_hold_attempt` takes one hit on the client's `seat_holds:<event id>` bucket, then one on its `seat_holds` (all events) bucket, in that order (nothing else writes them), and returns `ok`, `event` or `all`; a refusal keeps neither hit (`20261103000000_seat_hold_client_limits.sql`). |
 | `place_free_seated_order`, `request_free_seated_order` | `place_free_order` / `request_free_order` for a seated free order (the seat lock first; the order records its seats). A guest's order holds nothing until confirmed. `seats_unavailable` when a member's seat is gone. `20261122000000_order_buyer_details.sql` added a trailing `p_buyer_name text default null` (stored as `orders.buyer_name`; the old argument lists still work, and `request_free_order` keeps its 13-argument delegating form). |
-| `fulfil_order` | Queues the ticket email in the same step (see "Payment flow"). Takes inventory for every line item, issues the tickets and marks the order paid. If any ticket type has sold out, or the event is no longer published, it takes nothing and marks the order `oversold_refund_required`. Rows are locked in a fixed order, so concurrent orders can't deadlock. It's idempotent, so Stripe's webhook redeliveries are harmless. A seated order takes the event's seat lock first, needs every seat (free, its own hold, or an expired hold) and lines that match its seats exactly (no order buys a seated tier without seats), and gives each ticket one of its tier's seats; otherwise the oversold path, which also clears its holds. A paid order takes the payment intent's lock first and, after the pending check, applies an early refund recorded for its payment (once), by `record_payment_refund`'s rule (`20261111000300_refund_no_inference.sql`): in full (Stripe's `refunded`, or at least `total_cents`), the order becomes `refunded` with nothing taken, issued or emailed (holds cleared; returns `refunded`); in part (anything less), it's fulfilled as normal, then the amount is recorded and a `partial_refund` exception opened. The body is `fulfil_order_detailed`, which also returns `alert_queued` (that exception queued an ops alert), so the webhook drains the alert outbox only then; `fulfil_order` (same signature, the free paths') returns its status. |
+| `create_ga_order` | A paid general admission checkout's pending order and its ticket holds in one step (`20261230000000_ga_ticket_holds.sql`; see "General admission holds"): the order insert the app made before, then `hold_order_tickets`. A refusal rolls the order back, so nothing is written. Returns `held` (with `hold_expires_at`), `unheld` (the order is made, holding nothing), `sold_out` or `held_by_others` (with the ticket type). Not security definer; search_path pinned. |
+| `hold_order_tickets` | Holds an order's non-seated lines (`create_ga_order`, `hold_seats`), all or nothing. Decides first whether the order is held at all: not while the event's holds are stopped (`ticket_hold_stops`), nor past the client's limits (`p_limits`, counted under a transaction advisory lock on (event, client)). The ticket types are locked `for no key update` in id order either way, each needing `quantity_available - quantity_sold` people unsold (`sold_out`) and that many beside other orders' live holds (`held_by_others`); lapsed holds on those tiers deleted; then the holds (upsert) and their log. `unheld` writes no hold (and deletes any of the order's own). Not security definer; search_path pinned. |
+| `extend_order_hold` | The one way a pending order's hold gets longer (same migration): its live holds, or lapsed ones if the tickets are still free, to `p_until`; `p_paid` for an order Stripe already has the payment for (seats too, and it stops counting towards its client's limits); `p_processing` for the app's payment still going through (its live hold and seats, still counted, since it can fail). Locks the order, then the event (share), then the ticket types. False when nothing could be held. Used by the `orders_extend_ticket_holds` trigger (the order's Stripe session or intent recorded) and the pay deadline's sweeper. Not security definer; search_path pinned. |
+| `watch_ticket_holds` | Run by the pay deadline's sweep: which ticket types have much of what's unsold held, or all of the last few, noted in `ticket_hold_watch`; returns the events with one noted often enough lately (more often when one client holds it all), with counts (see "General admission holds", "Limits"). Not security definer; search_path pinned. |
+| `admin_release_ticket_holds` | An admin's say over an event's ticket holds (`POST /admin/events/{id}/release-holds`): releases them (`p_release`), stops new ones for a while (`p_stop`; zero lets them start again), or both, and logs `holds_released` (actor, reason, `{orders, people, stoppedUntil}`) in `event_moderation_log`, in one transaction that waits for checkouts being made; `not_found` for an unknown event. The orders stay pending. Not security definer; search_path pinned. |
+| `ticket_type_held` | People held on a ticket type by live holds, except one order's (its own). `stable`, one `ticket_holds_tier_idx` range. Used by the public counts, the early checks, the payment page and `fulfil_order`. |
+| `fulfil_order` | Queues the ticket email in the same step (see "Payment flow"). Takes inventory for every line item, issues the tickets and marks the order paid. If any ticket type has sold out, or the event is no longer published, it takes nothing and marks the order `oversold_refund_required`. Rows are locked in a fixed order, so concurrent orders can't deadlock. It's idempotent, so Stripe's webhook redeliveries are harmless. A seated order takes the event's seat lock first, needs every seat (free, its own hold, or an expired hold) and lines that match its seats exactly (no order buys a seated tier without seats), and gives each ticket one of its tier's seats; otherwise the oversold path, which also clears its holds. A paid order takes the payment intent's lock first and, after the pending check, applies an early refund recorded for its payment (once), by `record_payment_refund`'s rule (`20261111000300_refund_no_inference.sql`): in full (Stripe's `refunded`, or at least `total_cents`), the order becomes `refunded` with nothing taken, issued or emailed (holds cleared; returns `refunded`); in part (anything less), it's fulfilled as normal, then the amount is recorded and a `partial_refund` exception opened. A general admission line the order has no live hold for needs its people beside other orders' live ticket holds (`ticket_type_held`, read after the tier's row lock), so a held ticket is never sold to anyone else (`20261230000000_ga_ticket_holds.sql`); the order's own hold is deleted as it leaves pending. The body is `fulfil_order_detailed`, which also returns `alert_queued` (that exception queued an ops alert), so the webhook drains the alert outbox only then; `fulfil_order` (same signature, the free paths') returns its status. |
 | `member_held_tickets` | Stable: the one definition of "holds a ticket" (see "Ticket transfers"): each ticket of a `paid` order whose `buyer_email` is the given verified address (ignoring case) that hasn't been sent to someone who accepted it, plus each ticket the given account accepted and still holds (not superseded, its order paid). Read by `set_going`, `GET /me`, `GET /me/tickets`, `GET /events/{id}/going/me` and the accept's Who's Going cleanup. |
 | `request_account_deletion` | Records a signed-in person's request to delete their account (`POST /me/account-deletion`; `20261206000000_account_deletion_requests.sql`; see "Account deletion requests"): one `open` row per account (a partial unique index, `on conflict … do nothing`, so concurrent calls make one). Returns `requested` (new) or `exists` (the open one), with its `requested_at`; `user_unavailable` when the account was deleted mid-call. Deletes nothing. |
 | `complete_account_deletion` | Support's call to carry out a request (`20261207000000_account_deletion_followups.sql`; see "Account deletion requests"): locks the request (for update), requires `open`, takes `user_id` from the row; `organiser_owner` (with the email) when the account owns an organiser, nothing changed; else marks it `completed` and deletes the auth user in one transaction (`deleted`, with the email). A foreign key that still refuses is `still_referenced`, nothing changed; `not_open`, `not_found`. Not security definer. |
@@ -362,7 +401,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      client can make.
    - The order is inserted as `pending` *before* Stripe is called, so a
      payment can never arrive without an order to attach it to.
-   - A paid checkout is one attempt per `Idempotency-Key`: a repeat gets the
+   - A checkout is one attempt per `Idempotency-Key`: a repeat gets the
      same order and session, never a second one, and Stripe is asked with a
      per-order idempotency key (see "Checkout idempotency" below).
    - An optional `supportCents` (Support Sheltüh, general admission and
@@ -513,7 +552,9 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      also back from a redirect-based payment method, whether or not it was
      paid; the return page tells those apart (step 5).
    - Leaving: the page's Back link goes to the event page (general
-     admission, which holds nothing; its session expires on its own) or the
+     admission: its ticket selector cancels the order this tab stored and so
+     releases any ticket holds, "General admission holds"; a tab closed
+     without Back leaves them until the pay deadline's sweep) or the
      seat page (seated, which cancels the order and releases the seats: see
      "Reserved seating", "Back from the payment page").
    - Stripe's form is branded in Stripe's Dashboard (white background, black
@@ -546,7 +587,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      `async_payment_succeeded` → `fulfil_order`, but only when the session
      charged exactly the order's stored total in AUD (`amount_total` =
      `total_cents`, Support Sheltüh included, and `currency` = `aud`;
-     `sessionMoneyMismatch`, `lib/server/handlers/orders.ts`). The session
+     `moneyMismatch`, `lib/server/handlers/orders.ts`). The session
      is built from the stored order, so this is defence in depth: on a
      mismatch (or a session with no amount or currency) nothing is issued
      or taken. `private.fail_mismatched_order` marks the order `failed`
@@ -588,6 +629,12 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      recorded on the order, which stays `failed`, so a redelivery asks
      nothing more. A refund call that errors returns 500 (Stripe redelivers);
      a refund that fails later is logged by `refund.updated` / `refund.failed`.
+   - `payment_intent.succeeded` / `payment_intent.canceled`: the native
+     app's checkout only, acted on only for the payment intent recorded on
+     the order its `metadata.orderId` names (see "App checkout"); every web
+     Checkout Session's own payment intent is ignored there.
+     `payment_intent.payment_failed` isn't subscribed to (ignored if sent): a
+     payment intent left payable is cancelled at the pay deadline.
    - `charge.refunded` → `record_payment_refund` (see "Refunds made in
      Stripe").
    - `refund.updated`, `refund.failed`, `charge.refund.updated` →
@@ -600,8 +647,11 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      An automatic refund with no payment intent on record opens a
      `manual_refund_required` exception.
    - Any other event type is acknowledged (200) and ignored.
-   - Inventory is only taken here, so an abandoned checkout never holds
-     tickets.
+   - Inventory (`quantity_sold`) is only taken here. Until then a paid
+     checkout's general admission tickets are held (`private.ticket_holds`,
+     released as the order leaves pending), so nobody else is sold them,
+     unless the order holds nothing (it's then fulfilled first-to-pay, or
+     refunded): see "General admission holds".
    - Seated orders: see "Reserved seating" (holds, `expires_at`, Back from
      the payment page, and releasing seats on expiry or failure).
 4. Once an order is paid (free orders included), the buyer is emailed their
@@ -613,17 +663,15 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
    - The first attempt runs straight after the response (`Deps.defer`, Next's
      `after()`), for that order only. `GET /api/cron/email-outbox` (bearer
      `CRON_SECRET` compared in constant time) sends everything else that's
-     due, and records the run in `private.cron_runs`. Two schedulers call it:
-     Vercel Cron (`vercel.json`: daily at 21:00 UTC, the Hobby plan's limit;
-     every 5 minutes once on Pro, which needs `vercel.json` edited and
-     redeployed: the plan change alone does nothing) and, on Hobby, Supabase
-     Cron with `pg_net` every 5 minutes, with the secret in Supabase Vault,
-     set up by the owner (`docs/supabase-setup.md` §3; no migration schedules
-     it). Calling it every 5 minutes, or from both at once, is safe: a run
-     takes at most 100 jobs, stops claiming after 30 seconds (so the last
-     one claimed can still be sent within the route's 60-second
-     `maxDuration`), and with nothing due is two indexed claims and one
-     upsert. There's no in-request retry: a second SMTP attempt inside
+     due, and records the run in `private.cron_runs`. Vercel Cron calls it
+     every 5 minutes (`vercel.json`, Vercel Pro; docs/schedules.md); on
+     Hobby, Supabase Cron with `pg_net` did, with the secret in Supabase
+     Vault (`docs/supabase-setup.md` §3; unschedule it on Pro). Calling it
+     every 5 minutes, or from both at once, is safe: a run takes at most 100
+     jobs, stops claiming after 30 seconds (so the last one claimed can
+     still be sent within the route's 120-second `maxDuration`), and with
+     nothing due its drain is one indexed "anything due?" probe
+     (`anyEmailJobDue`) instead of a lease attempt per phase. There's no in-request retry: a second SMTP attempt inside
      `after()` would share the route's `maxDuration` with the first (each can
      take about 20 seconds of timeouts), a failure after the server accepted
      the message would mean a duplicate email, and the 5-minute runner
@@ -646,9 +694,15 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      per kind and in total, due, overdue (more than 15 minutes), the oldest
      overdue age, waiting, sending, expired leases and failed jobs, when the
      cron route last finished a run, and whether `CRON_SECRET` is set. Counts
-     only. Overdue or failed jobs don't raise an ops alert (alerts are tied
-     to payment exceptions); check the endpoint after go-live and when
-     buyers report a missing email.
+     only. Overdue jobs don't raise an ops email (those are tied to payment
+     exceptions), but with `SENTRY_DSN` set the cron run reports them to
+     Sentry: after a run that had something to send, if any job is still
+     overdue (15 minutes; 2 hours for reminders and organiser messages,
+     `BULK_EMAIL_OVERDUE_AFTER_MINUTES`), one "Email queue overdue" issue
+     with the counts (`checkEmailQueueOverdue`, `lib/server/monitoring.ts`).
+     The run itself checks in with Sentry Crons (`email-outbox`), so a
+     missed or failing run is noticed too (docs/DEPLOYMENT.md, "Error
+     tracking (Sentry)").
    - Delivery is at-least-once: a crash between SMTP accepting the message
      and recording it means it's sent again.
    - A mail failure never touches the order. `tickets_emailed_at` is set when
@@ -662,80 +716,112 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
      order by its short reference (`#7C1F2E0A`), never its id.
    - The email (`lib/server/ticket-email.ts`) is rebuilt from the order on
      every attempt, images included, so the outbox stores no content. It
-     has its own layout (`lib/server/email-ticket-layout.ts`,
-     docs/design/ticket-email.md: white, Instrument Sans and IBM Plex Mono
-     self-hosted under `public/fonts/` with Arial / Courier New fallbacks,
-     light only): the wordmark, "ORDER #…" and "You're in. Here's your
-     ticket.", one full ticket card per issued code (an orange-framed card:
-     corner stripes, "ADMIT ONE · SHELTÜH", the event's image, title and
-     venue line, a perforation with a notch each side, DATE / TIME / TICKET,
-     the seat, the QR, the backup code, "Show this at the door · ticket n of
-     N") with that ticket's wallet buttons under it, "View your ticket(s) →"
-     and "Manage order" (both `/checkout/success` for the order, the same
-     link as ever), when / where / event info rows (Google, Apple `.ics` and
-     Outlook calendar links: `lib/calendar.ts`), the order summary (each
-     line's all-inclusive amount from `lib/fees.ts`, left out if the lines
-     don't add up to the total), the refund policy with `REFUND_ACL_STATEMENT`,
-     "Going with friends?" (WhatsApp, Messages, Email, Share page), support,
-     and a footer with no legal line. For an event that's no longer
-     published (unpublished, back in draft or review, rejected) the image,
-     venue line, date, time, address, links and wallet buttons are replaced
-     by "This event is no longer listed. Contact support@…" (the ticket
-     page's rule, and the public routes' `status = 'published'`); the
-     tickets still go out, and a resend follows the event's status at the
-     time. The wordmark is a PNG (Signal Orange on transparent, 212×48 shown at 106×24 and
-     88×20, `public/email/ticket/wordmark.png`, embedded as base64 in
-     `lib/server/email-ticket-wordmark.ts`, both written by
-     `scripts/render-ticket-email-assets.ts`) attached inline (`cid:`) like
+     is built on the shared layout (`lib/server/email-kit.ts`, below) with
+     its own ticket (`ticketCard`, docs/design/ticket-email.md), to the
+     owner's Dec 2026 design: white, Instrument Sans and IBM Plex Mono
+     self-hosted under `public/fonts/` with Helvetica / Courier New
+     fallbacks, light only. The HTML holds what the design draws and nothing
+     else: the wordmark, "Order #… · Confirmed", SEE Ü THERE. (an image, alt
+     "See you there."), "Your tickets are confirmed."; a ticket for each
+     live ticket ("Admit one · Sheltüh", the event's photo, title and
+     venue, a dashed rule, date, time and ticket type, the QR, its code,
+     "Show this at the door · ticket n of N"), up to
+     `TICKET_EMAIL_MAX_FULL_TICKETS` (8); the first live ticket's wallet
+     buttons (`ticketWalletLinks`), captioned "Adds ticket n of N" when
+     there are several (the others' passes are on the ticket page); "tell a
+     friend to tell a friend.", "Need help?" and the footer. A seat is one
+     more field. A ticket already sent on (see "Ticket transfers") is drawn
+     as sent ("Sent to {name} · accepted {date}", "This QR code no longer
+     works"), with no code and no QR. Tickets past the cap are a ruled row
+     each ("Ticket n of N", name and type, View: the ticket page), with no
+     code. What the design leaves out is one tap away, with nothing drawn
+     for it: the order line, the photo and the title link to
+     `/checkout/success` for the order. All of it is in the plain-text part:
+     "View your ticket(s)" and "Manage order" (that same link), the date,
+     venue, address and directions, the Google, Apple `.ics` and Outlook
+     calendar links (`lib/calendar.ts`), the host, last entry, the
+     organiser's line on the ticket, "Before you go", the order summary
+     (each line's all-inclusive amount from `lib/fees.ts`, left out if the
+     lines don't add up to the total), the refund policy with
+     `TICKET_EMAIL_ACL_STATEMENT`, the share links (WhatsApp, Messages,
+     Email, Share page) and, with two or more live tickets, that each QR is
+     one person's (`otherTicketsNote`), "Don't post screenshots of your
+     tickets" and, only while sending is open (`ticketSendingOpen`: the
+     flag on, the ticket's price allowed by `TICKET_TRANSFER_RULES`, before
+     the cut-off), "Not arriving together? Send a friend their ticket" (the
+     ticket page's `?send=n`). The buyer's name, also only there, is
+     passed in only when support hasn't changed the order's email (the
+     ticket page's `withBuyerName` rule; `ticketEmailBuyerName` in
+     `lib/server/email-outbox.ts`). For an event that's no longer published
+     (unpublished, back in draft or review, rejected) the photo, date,
+     venue, links and wallet buttons are replaced by "This event is no
+     longer listed. Contact support@…"
+     (the ticket page's rule, and the public routes' `status =
+     'published'`); the tickets still go out, and a resend follows the
+     event's status at the time. The wordmark is a PNG (black on
+     transparent, shown at 152×34 and 104×24,
+     `public/email/headline/wordmark.png`, embedded as base64 in
+     `lib/server/email-display.ts`, both written by
+     `scripts/render-email-display.ts`) attached inline (`cid:`) like
      the QR codes, so it shows where Outlook blocks remote images; alt text
      "Sheltüh". The remote images are decorative and on the site's own
-     origin, the same for everyone with no order data: the stripes, notches
-     and icons in `public/email/ticket/`, and the event's own image. Gmail
-     clips HTML over 102 KB. Only the first ticket gets the full card (with
-     its QR code, backup code and wallet buttons; Latte's 2-ticket frame,
-     owner decision, Nov 2026); each other ticket is a row ("TICKET n of N",
-     the buyer's checkout name and the ticket type, View: the ticket page,
-     which holds every code and QR code), with no code. Past 90 KB
+     origin, the same for everyone with no order data: the headline and the
+     two dots in `public/email/headline/`, and the event's own photo
+     (cropped to 232px tall where the client can, cut at that height where
+     it can't). Gmail clips HTML over 102 KB: past 90 KB
      (`TICKET_EMAIL_HTML_BUDGET`; the largest order checkout allows is 400
-     people) the first rows are kept and the rest are one line pointing at
-     the ticket page; the plain-text part has a line for every ticket and
-     only the first code. The first ticket, when its code matches
-     `TICKET_CODE_PATTERN`, gets a QR code
-     (`SH1:` + code, level H, version 2, the centre 7 × 7 modules cleared for
-     the brand's ü: `ticketQrSymbol` in `lib/ticket-qr.ts` over the vendored
-     encoder `lib/qr/qrcodegen.ts`, the same symbol the ticket page's
-     `TicketQr` draws; docs/design/ticket-email.md §6) as a 1-bit PNG with
-     the ü composited in (`lib/server/qr-image.ts`, 528 px shown at 264 px;
+     people) full tickets give way only if even no rows fit, then as many
+     rows as the space left takes, and the rest are one line pointing at
+     the ticket page ("Tickets n–N are on your ticket page", or "Ticket N
+     is…" for one). The plain-text part has a line for every ticket: the
+     entry code for each full ticket (the ones with a QR in the HTML), a
+     View link for the rest. Each full ticket whose code matches
+     `TICKET_CODE_PATTERN` gets its QR code (`SH1:` + code, level H,
+     version 2, the plain symbol with nothing cleared: `ticketQrMatrix` in
+     `lib/ticket-qr.ts` over the vendored encoder `lib/qr/qrcodegen.ts`; the
+     ticket page's `TicketQr` adds the ü, the email doesn't) as a 1-bit PNG
+     on its own white ground, a quiet zone in the image that keeps it
+     scannable when a client darkens the cells around it
+     (`ticketPosterQrPng` in `lib/server/qr-image.ts`: 176px of code, with
+     28px of white at the sides, 24px above and 17px below, drawn at 3x;
      `tests/ticket-qr-decode.test.tsx` decodes it with ZXing at every shown
-     size) attached inline (`cid:`, a
+     size, on white and on black) attached inline (`cid:`, a
      multipart/related part, `EmailMessage.inlineImages`, named
-     `ticket-<n>-qr.png`, never after the code), so it shows even where
-     remote images are blocked. Alt text names the ticket and points at the
-     backup code printed beneath it, and the plain-text part gives the first code and tells
-     text-only readers to show the entry code (the QR is in the full email). A code
-     that doesn't match the pattern gets no QR. Emails sent before QR codes
-     (and the plain-text part) rely on the door typing in the code, which
-     check-in accepts the same way. The encoder was verified by decoding
-     over a thousand codes, as matrices, PNGs and rendered email, with two
-     independent decoders (jsQR, ZXing) outside the repo; the tests check the
-     symbol's structure against the standard and pin a decoder-verified
-     matrix. Email clients themselves aren't tested. Every customer and
+     `ticket-<n>-qr.png`, never after the
+     code), so it shows even where remote images are blocked. Alt text
+     names the ticket and points at the backup code printed beneath it, and
+     the plain-text part tells text-only readers to show the entry code
+     (the QR is in the full email). A code that doesn't match the pattern
+     gets no QR. Emails sent before QR codes (and the plain-text part) rely
+     on the door typing in the code, which check-in accepts the same way;
+     emails sent before Dec 2026 carry the earlier QR with the ü, which
+     still scans. **Owner decision (14 Dec 2026):** every live ticket's QR in
+     the email, as Figma "Ticket email v3" shows (this replaces the Nov 2026
+     decision to put only the first ticket's QR in it). Accepted risk: the
+     buyer's original ticket email keeps every ticket's original QR, so a
+     ticket sent on later still has its old QR in that email; the door
+     refuses the old code as `transferred`. The encoder was verified by
+     decoding over a thousand codes, as matrices, PNGs and rendered email,
+     with two independent decoders (jsQR, ZXing) outside the repo; the tests
+     check the symbol's structure against the standard and pin a
+     decoder-verified matrix. Email clients themselves aren't tested. Every customer and
      organiser email (the ticket email around its own card, the reminder,
      the holder message, free-ticket confirmation, waitlist, follower,
      invites and the welcome / onboarding emails) is built on one layout,
-     `lib/server/email-kit.ts`, to the designer's 20 Nov ("1120") frames:
-     a white 600px column on cream (customer) or warm grey (organiser),
-     the orange wordmark, eyebrow and heading, outlined notice boxes,
-     detail rows, the 56px orange call to action (48px on a phone, black
-     label) beside an outlined one, and one footer (no company line until
-     the owner confirms it). Table layout and inline styles, Instrument
-     Sans and IBM Plex Mono self-hosted, `mso-padding-alt` on the buttons,
-     the preheader hidden with `mso-hide:all`, so the emails can't drift
-     apart; `tests/server/email-brand.test.ts` holds every builder to it.
-     The admin review and ops alert emails use the same kit in Latte's
-     organiser shell (no admin email was drawn): the grey page, the black
-     hero, the organiser's own text (or the alert's details) in an outlined
-     box, the button and the footer line saying why the reader got it. No
+     `lib/server/email-kit.ts`, to the owner's Dec 2026 designs: a white
+     600px column, the black wordmark over a hairline, two dots and a mono
+     label, a Bootzy headline (always an image with alt text), ruled rows,
+     body text in Regular with headings and values in Bold, an orange call
+     to action with a white label, and one footer (no company line until the
+     owner confirms it). Table layout and inline styles, Instrument Sans and
+     IBM Plex Mono self-hosted, `mso-padding-alt` on the buttons, the
+     preheader hidden with `mso-hide:all`, so the emails can't drift apart;
+     `tests/server/email-brand.test.ts` holds every builder to it. The admin
+     review and ops alert emails are the same with an outlined "Admin" tag,
+     the organiser's own text under "As submitted by the organiser:", and a
+     footer line saying why the reader got it. The sign-in emails
+     (`supabase/templates/`) are generated from the same kit and pasted into
+     Supabase by hand (`supabase/templates/README.md`). No
      email is left on the classic ivory page of `lib/server/email-layout.ts`
      (only its helpers, `escapeHtml` and the wordmark, are still shared).
      Organiser emails A4 (7 days after approval) and A5 (the morning after
@@ -764,7 +850,8 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
    refund-pending order, `refundReason`: `oversold` (no tickets were ever
    issued) or `refunded` (paid, then refunded in full; its tickets are void).
    Never the order, event or organiser ids, fee split, Stripe ids, line
-   items or the order's own timestamps. Every response is `private, no-store`, an id that isn't shaped
+   items or any of the order's timestamps but `createdAt` (when it was
+   placed, for a paid order's receipt). Every response is `private, no-store`, an id that isn't shaped
    like one (`ord_` + 32 hex) is a 404 without a query, and a pending order
    reveals only its status. `/checkout/*` pages send `Referrer-Policy:
    no-referrer` and `X-Robots-Tag: noindex, nofollow` (`next.config.ts`).
@@ -948,6 +1035,12 @@ the API computed (`buyer_fee_cents`, `application_fee_cents`, `total_cents`)
 and nothing recomputes them later. Owner decision, October 2026: 6% +
 A$0.50, up from September 2026's 4% + A$0.50 (`docs/PROJECT_CONTEXT.md`).
 
+Who pays it is set per ticket type (`feePolicy`). A new event starts on
+the organiser absorbing it (the editor's "I absorb it", `DEFAULT_FEE_POLICY`
+in `components/dashboard/editor/manage/manage-summary.ts`; owner decision,
+December 2026, over the Figma frames' "Buyer pays"), so buyers see the
+ticket price as is until the organiser chooses "Buyer pays".
+
 **Changing the booking fee** (edit `lib/fees.ts`, then the tests that pin
 amounts):
 
@@ -957,9 +1050,11 @@ amounts):
 - **Checkouts already open keep their Stripe amount.** A Checkout Session
   created before the change was priced from its order and isn't changed by
   a deploy. The webhook fulfils only when the session's `amount_total`
-  equals the order's stored `total_cents` (`sessionMoneyMismatch`,
+  equals the order's stored `total_cents` (`moneyMismatch`,
   `lib/server/handlers/orders.ts`), so an old session paid after the
-  change matches its old order and is fulfilled as normal.
+  change matches its old order and is fulfilled as normal. The app's
+  payment intents (see "App checkout") are made for the stored total and
+  checked the same way (`amount_received`), under the same guard below.
 - **A kept order isn't sent at the new fee.** The session's booking fee
   lines are priced by `lib/fees.ts` when the session is made, while the
   order's total was fixed when the order was. They can only differ for an
@@ -976,6 +1071,117 @@ amounts):
   rise by the same amount; the change applies only to sales after the
   deploy.
 
+## Promo codes
+
+A host's code takes a percentage or a dollar amount off tickets of one event
+(`supabase/migrations/20261228000000_promo_codes.sql`, `lib/promo-codes.ts`,
+`lib/server/promo-codes.ts`, `lib/server/handlers/promo-codes.ts`). General
+admission only, one code per order.
+
+- **The price.** The server lowers `unitPriceCents` in the order's own lines
+  before anything else is worked out, and keeps the full price beside it
+  (`OrderLineItem.promo`: `codeId`, `code`, `fullPriceCents`, on the lines the
+  code made cheaper). Fees, Stripe's amounts, refunds, payouts, emails and
+  analytics read those lines or the order's totals, so none of them knows
+  about codes. The client sends the code's text and nothing else that counts.
+  The maths is `promoPriceCents` (`lib/promo-codes.ts`), per ticket (per group
+  for a group ticket): only 100% off makes a ticket free, with no fee.
+  Everything else stops at A$1.00 (`MIN_PAID_TICKET_CENTS`), a dollar amount
+  above the ticket's price included; a percentage's discount is rounded half
+  up to the cent. A ticket that ends up no cheaper isn't covered, nor is a
+  group ticket by a 100% code (`ticket_types_group_paid`). The database
+  refuses an order that breaks this (`orders_promo_code_price`). The booking fee is
+  worked out on the discounted price, whoever pays it.
+- **At checkout** (`createCheckout`). `promoCode` is part of the attempt's
+  fingerprint (last, only when there is one, so a basket without a code hashes
+  as before), and a repeat of a request is answered before the code is looked
+  at: a replay keeps its first answer even once the code has ended. Then the
+  code is read, with the attempt's own kept order left out of its uses, and
+  the lines are priced. A refusal looks at the attempt once more, so a double
+  click that loses the last use to its twin gets the twin's answer. A code that
+  makes the whole order free takes the free path (see "Free tickets"), with
+  every limit there; Support Sheltüh is then refused. One that makes some of
+  the tickets free while others still have to be paid for is refused (400
+  `promo_code_free_tickets_alone`, `refuseFreeBesidePaid`; the database too):
+  the free tickets a person can have are counted on wholly free orders. A seated checkout with a
+  code is refused. A checkout without one never reads the codes.
+- **The limit.** Uses are counted, never stored (`promo_code_uses`), and only
+  for a code with a limit: `paid`
+  orders with the code, and `pending` ones with something to pay. The pending
+  order is the reservation, so an order that expires, fails, is cancelled or is
+  refunded in full gives its use back with nothing to undo; a part refund
+  doesn't. A guest's unconfirmed free booking holds none. One order is one use,
+  however many tickets.
+- **The binding check** is the `orders_promo_code` trigger, on every insert
+  into `orders` whose lines carry a code, whichever path makes it. It locks the
+  code's row, then reads its state in the next statement, so the count includes
+  the orders it waited for: buyers after the last use are decided one at a
+  time. It also sets `orders.promo_code_id`. Lock order: the event, the code,
+  then ticket types and seats. The app's look before it is only for a friendly
+  answer; the trigger's refusal is the same 409.
+- **One client's share.** A client's unpaid card orders can hold at most half
+  of a limited code's uses, rounded down, at least one and never more than
+  five: past that its next checkout is a 409 `promo_code_busy` ("try again in a few minutes"),
+  so unpaid checkouts from one place can't hold all of a code with more than one use.
+  The same trigger decides it (`orders_promo_code_client`), under the code's
+  lock, so checkouts at once can't pass it together; the app looks first
+  (`clientHoldsItsShare`), before the checkout limits are taken, so waiting
+  for a code doesn't use up a connection's checkouts. The client is the
+  checkout attempt's `client_key`, found by `checkout_attempts_order_idx`;
+  without a client IP there's no such limit. Paid orders and a code without a
+  limit aren't counted.
+- **A payment is never refused over a code.** `fulfil_order` doesn't look at
+  it, so a checkout opened before the code was turned off, ended or had its
+  limit lowered is charged, and honoured, at the price it was opened at.
+- **A guest's free booking** is checked again when its link is confirmed
+  (`confirm_free_order`): the code must still be on and have a use left, and
+  the ticket must still cost what it did (or have become free). The last day is
+  judged at the time of booking, not of confirming. Otherwise 409, and nothing
+  is issued. With no use left (409 `promo_code_busy`) the booking stays as it
+  is and the link still works, since a use may come back (a refund, or a
+  higher limit); any other refusal ends the booking. Any later migration that redefines `confirm_free_order` must keep
+  both checks.
+- **Guessing.** Every code that can't be used gets one identical answer (409
+  `promo_code_invalid`, `PROMO_CODE_INVALID`): no such code, off, ended, used
+  up, another event's, or not for these tickets. The lookup is a POST, so a
+  code is never in a URL, and codes are never logged. 60 wrong tries per client
+  per 10 minutes (`PROMO_CODE_LIMIT`), lookups and checkouts together. Each try
+  takes its hit before the code is looked at, so tries at once can't get past
+  the limit, and a code that can be used for the basket gives that one hit back
+  (`giveBackOneHit`; a counter never goes below 1), so buyers sharing one
+  address don't use the limit up. Lookups of any code also have a far looser
+  limit, 600 per client per 10 minutes (`PROMO_LOOKUP_LIMIT`). Both fail open,
+  logged, without a client IP or the secret, as the checkout's other limits.
+  Wrong codes are counted per event as well, across every client: more than
+  300 in 10 minutes (`WRONG_CODE_ALERT`) emails the admins, at most once an
+  hour per event, without the codes. That count never refuses anyone.
+- **The host's side.** At most 20 codes an event (`MAX_PROMO_CODES_PER_EVENT`),
+  3 to 20 letters and digits, stored in upper case. On/off, the limit and the
+  last day can change; the code, its discount and its tickets can't. The last
+  day runs to midnight in the event's own zone. A code any order has used can't
+  be deleted (the orders' foreign key), only turned off.
+- **Either deploy order works.** Before the migration no code is valid, the
+  host's routes answer 503 `promo_codes_unavailable`, and checkouts without a
+  code are unaffected (`promoCodesMissing`). After it, an app without this
+  feature makes orders as before.
+
+### Accepted limits (promo codes)
+
+- An open card checkout holds its use until it's paid, cancelled or closed at
+  its 15-minute deadline (by the sweep within about 2 minutes more), so a
+  nearly used-up code can refuse buyers while others are paying. It's held for
+  longer while the payment isn't settled: Stripe can't be asked, or has the
+  payment but it hasn't cleared ("Checkout pay deadline").
+- The try limit and the share of a limited code are per connection, so buyers
+  sharing one address share them: a small code can be busy for one of them
+  while another pays, and wrong codes from one count for all.
+- A code with only a few uses can be held by unpaid checkouts, for as long as
+  new ones are opened: each closes at its deadline, as above, but nothing
+  limits how long a code can be held in all. A host can raise the code's limit
+  meanwhile, or turn it off and make another.
+- If the app is rolled back after the migration, a guest confirming a free
+  booking whose code has ended gets a generic error; nothing is issued.
+
 ## Publishing events
 
 Approved organisers publish their own events straight away (owner
@@ -989,15 +1195,52 @@ after the fact, and a few kinds go to the review queue first.
   - An organiser's draft (or rejected) event: `POST /events/{id}/publish`
     → `published`, or → `pending_review` when an exception below applies
     (the response's `status` says which). It needs a confirmed venue
-    location first (409 `location_required`; see "Venue location").
+    location first (409 `location_required`; see "Venue location"), a
+    profile picture (below), and, unless it has been published before,
+    what a listing needs (400 `listing_incomplete`; see "Listing
+    requirements").
   - `POST /events/{id}/submit` (always → `pending_review`) is kept for the
     previous editor and the deploy window, unchanged apart from
-    `location_required` (see "Not built yet").
+    `location_required`, the profile picture and what a listing needs (see
+    "Not built yet").
   - Admins: `pending_review` → `published` (approve) or `rejected`;
     `published` → draft (unpublish, with an optional reason); an admin's
     create or edit can publish directly ("Admin authoring"); a takedown
     unpublishes the organiser's published events and rejects those waiting
     ("Organiser profiles").
+- **A profile picture first** (owner decision, 21 Dec 2026;
+  `lib/server/logo-refusal.ts`). An organiser's publish or submit of a
+  draft or rejected event needs their logo (`private.organiser_logos`, the
+  "Logo" of "Organiser profiles"; the UI calls it their profile picture):
+  400 `code: "logo_required"`, `fieldErrors.logo` "Add a profile picture
+  before publishing.", nothing written. Checked in the handlers, after who
+  may and whose event (401, 403, 404 as before) and before the database
+  call, so **no migration**: nothing already live is touched. Only a draft
+  or rejected event is refused, so a repeat publish of a live event is
+  still the idempotent 200 and one waiting for review still gets its 409.
+  **Nobody gets round it** (owner, 25 Dec 2026): for an approved organiser
+  without one every dashboard page is the picture field (`PictureRequired`,
+  from `OrganiserShell`) but the door scanner and the Profile page
+  (`pathNeedsPicture`). It's the dashboard's rule, not the API's: their live
+  events, tickets and door carry on. A page already open stays open if the
+  picture is removed meanwhile, so in the editor the picture is
+  added in place, never on another page (the editor has no autosave, so
+  leaving would lose an unsaved event): Check it has a Profile picture row
+  to fix and the picture field (`OrganiserLogoField`) under the list, and
+  Publish… says so before asking the API, with the field moved under its
+  refusal. A picture added there clears the refusal and the row (the steps mark it done), and
+  updates the page's organiser (`announceOrganiserChange`, so
+  `organiserHasLogo` follows). A new organiser joining with
+  a link adds one before the dashboard opens; an applicant is told on the
+  form and adds it once approved (the logo upload is for approved
+  organisers only). **Admins are exempt**: admin authoring (a
+  platform-managed organiser has no owner, so no way to add a logo) and an
+  admin's approval of an event waiting for review (submitted before the
+  rule, or before the organiser removed their logo) are their own judgement.
+  An admin who also runs an organiser publishes its events through the
+  organiser routes, so the rule applies to them there. Read outside the
+  publish's transaction: a logo removed from another tab in between doesn't
+  stop that one publish (no invariant depends on it).
 - **Logged as `approved`, by the organiser.** A publish that goes live is
   `transition_event` → `published` with action `approved` and the
   organiser's own account as the actor: not a new action. So everything that
@@ -1178,7 +1421,7 @@ Organisers are paid about 2 days after their event ends, not when each ticket is
 
 **The checkout session** of a `transfer` order has `payment_intent_data: {transfer_group: <order id>, metadata: {orderId, eventId}}` and no `transfer_data`, `application_fee_amount` or `on_behalf_of`. The metadata (which the charge inherits) and the group are how a refund and a transfer are matched to the order, since the charge no longer names the organiser.
 
-**When a transfer is due** (`private.due_transfer_orders`): the order is `paid`, a `transfer` order, with a payment intent, nothing refunded (not even in part), and a share above zero; its event is still `published` and ended at least 48 hours ago; its organiser is `approved` with payouts enabled and an account. Anything else is not due: an unpublished or rejected event, a suspended organiser or one whose payouts went off, simply isn't claimed until it is right again. The job runs daily (`vercel.json`, 21:30 UTC, 8:30 am AEDT), so a share arrives 2 to 3 days after the event ends, and Stripe then pays the organiser's bank on its own schedule (usually 1 to 3 business days).
+**When a transfer is due** (`private.due_transfer_orders`): the order is `paid`, a `transfer` order, with a payment intent, nothing refunded (not even in part), and a share above zero; its event is still `published` and ended at least 48 hours ago; its organiser is `approved` with payouts enabled and an account. Anything else is not due: an unpublished or rejected event, a suspended organiser or one whose payouts went off, simply isn't claimed until it is right again. The job runs hourly (`vercel.json`, at half past), so a share is sent within an hour of becoming due, about 2 days after the event ends, and Stripe then pays the organiser's bank on its own schedule (usually 1 to 3 business days).
 
 **The job** (`runOrderTransfers`, `GET /api/cron/payouts`, `CRON_SECRET`; `maxDuration` 60 s): up to 50 transfers a run, 4 at once, no new one started after 25 seconds (so the run ends within 55: three Stripe calls of 10 s at most can follow the last start). Each worker leases one row (`claim_due_transfers`: `skip locked`, a row made on the spot for a newly due order with attempt 1, a lapsed lease taken over) and then:
 
@@ -1199,7 +1442,9 @@ Organisers are paid about 2 days after their event ends, not when each ticket is
 **Rollout.** (1) Apply the migration (the previous app is unaffected; the migration goes first: the new app tolerates the old schema only for the reads that would break paid checkouts, refunds and the admin summary, `lib/server/payout-schema.ts`, treating every order as `destination` and logging one warning, but the payouts job and pages need the migration). (2) Deploy with `DELAYED_PAYOUTS` unset (= today). (3) Try it in Stripe test mode on a Preview deployment. (4) Set the platform's Stripe payouts to manual (`docs/supabase-setup.md`, "Delayed payouts"): the platform balance must keep the organisers' money until it is transferred. (5) Set `DELAYED_PAYOUTS=1`. To go back, unset it: existing `transfer` orders are still paid out.
 
 **API.**
-- `GET /api/organisers/me/payouts?limit&cursor`: `OrganiserPayouts` (`lib/api/types.ts`): per event with paid orders, newest end first, `paidOutCents` (destination orders: paid with the payment), `pendingCents` (waiting for the transfer: not due yet, waiting, held or failed) and `sentCents` (transferred), the organiser's share only, plus `dueAt` while something is pending, totals over all events, `delayedPayouts` (the switch) and `payoutDelayHours` (48). 401; 404 without an organiser application. `private, no-store`.
+- `GET /api/organisers/me/payouts?limit&cursor`: `OrganiserPayouts` (`lib/api/types.ts`): per event with orders ever paid by card (paid, or refunded in full after it was paid: it has tickets), newest end first, `paidOutCents` (destination orders: paid with the payment), `pendingCents` (waiting for the transfer: not due yet, waiting, held or failed) and `sentCents` (transferred), all three over orders still paid; `beforeRefundsCents` (the share of every order ever paid), `refundedCents` (the share of those refunded in full: a partial refund isn't subtracted anywhere), `absorbedFeesCents` (application fee less the buyer's fee, over paid orders) and `paidAt` (the last transfer sent); the organiser's share only, plus `dueAt` while something is pending. Per row, `beforeRefunds - refunded = paidOut + pending + sent`, except a transfer an admin cancelled to pay by hand (in none of the three). Totals over all events; `year` (this calendar year in Melbourne, over the events whose end, in their own zone, falls in it: paid out with the payment or transferred, fees absorbed, refunded; no migration, `EVENT_YEAR`) and `statementYears` (years with such an event, newest first); `delayedPayouts` (the switch) and `payoutDelayHours` (48). 401; 404 without an organiser application; 429 over 60 a minute per account (`organiser_payouts`). `private, no-store`.
+- `GET /api/organisers/me/payout-account` (`lib/server/handlers/payout-account.ts`, client `getPayoutAccount`): the bank name and last 4 digits of the AUD bank account Stripe pays the organiser into, for the payouts page. Asked of Stripe on each read and never stored or logged; `{ account: null }` whenever there is nothing to show (including Stripe errors, which log the error type only), so the page just leaves the bank out.
+- `GET /api/organisers/me/payouts/statement.csv?year=YYYY` (`getMyPayoutStatement`, client `downloadPayoutStatement`): one year's statement (events by `EVENT_YEAR`), oldest end first, one row per event with orders ever paid, then a Total row. Columns: Event, Ended (local date), Status (`Due` while anything waits for its transfer, with the due date; `Refunded` when every order was refunded in full; otherwise `Paid`, dated by the last transfer: shares paid with the payment, or paid by hand, have no date), Gross, Refunds, Fees absorbed, Amount (paid out + sent + pending), Paid/Due date. Partial refunds aren't subtracted (as the report). Money and dates only, never buyer data; organiser titles go through `csvCell` (formulas defused). 400 `fieldErrors.year` (four digits, 2000 to 2100); 401; 404 without an organiser application; 429 over 20 an hour per account (`payout_statements`). A `private, no-store` attachment, `sheltuh-statement_YYYY.csv`.
 - `GET /api/admin/transfers?status&limit&cursor`: `AdminTransfersPage`: `counts` per status, `owedToOrganisersCents` (what the platform holds for organisers: shares of paid `transfer` orders not yet sent or cancelled), `lastRun` (the payouts cron's last finished run, from `private.cron_runs`), and `items` (`AdminTransfer`, order by short reference only). `status` is a transfer status or `open` (default: failed, held, retry and sending, oldest first). 401/403; 400 for another status or cursor.
 - `POST /api/admin/transfers/{transferId}/action` `{action}`: `retry` (a failed or waiting transfer: due now, with a fresh set of attempts), `release` (a held one: the same) or `cancel` (a held, waiting or failed one: never sent; the organiser is paid by hand). A cancel first asks Stripe for a transfer in the order's group to the organiser (`lookupOrderTransfer`, always, whatever the row's status or last error: any claimed row may have reached Stripe): a whole transfer for the share is recorded as `sent` and returned instead of cancelling; any other transfer is a 409 `transfer_exists_in_stripe`; Stripe unreachable is a 503 `transfer_stripe_unavailable`, and nothing changes. The expected status is part of the update. 400 `fieldErrors.action`; 404 unknown or malformed id; 409 `code: "transfer_in_progress"` (a worker has it), `"transfer_state_conflict"` (not in a status this action applies to: sent and cancelled are final) or `"transfer_not_payable"` (the order was refunded since: retry and release are refused, cancel is not). Returns the `AdminTransfer`.
 - `GET /api/cron/payouts`: the job; returns `{claimed, sent, retrying, held, failed, leaseLost}`; 401 without the secret.
@@ -1229,12 +1474,12 @@ before Location, then a `<dl>` of ruled rows, "01 / ENTRY" (the number
 decorative, the label uppercased by CSS in the small-text orange,
 `--signal-text`) beside its right-aligned value. The editor
 (`components/dashboard/editor/BeforeYouGoFields.tsx`) starts with three empty
-rows (Entry, Age, Extras as placeholders), adds up to 5 and checks the rows as
+rows (Entry, Access, Extras as placeholders), adds up to 5 and checks the rows as
 typed on save, each input showing its own error. They're also for the ticket email, the
 reminder, the free-ticket confirmation, the event-changed email and the
 buyer's ticket page, whose displays come separately. Migration
 `20261204000000_event_before_you_go.sql`; rules in `lib/before-you-go.ts`
-(client-safe: the limits, `BEFORE_YOU_GO_SUGGESTED_LABELS` (Entry, Age,
+(client-safe: the limits, `BEFORE_YOU_GO_SUGGESTED_LABELS` (Entry, Access,
 Extras), `normaliseBeforeYouGo`, and `validateBeforeYouGo`, which returns
 each row's errors at its index for the editor), parsed by `parseBeforeYouGo`
 in `lib/server/event-input.ts`.
@@ -1329,9 +1574,400 @@ migration `20261208000000_ticket_note_last_entry.sql`).
   `ReceivedTicket` (both through `eventShape` in
   `lib/server/handlers/ticket-transfers.ts`), each only for a paid order (a
   valid received ticket) of a published event, like the date and venue.
-  Absent everywhere when there is none. The ticket email, the reminder and
-  the wallet passes don't show them (owner decision); the email could, as
-  its event is an `EventRecord`.
+  Absent everywhere when there is none. The ticket email shows both on
+  each poster ticket (Dec 2026, Figma "Ticket email v3"; listed events
+  only), and so does the recipient's ticket email after a transfer; the
+  offer email's locked ticket leaves the ticket note out (it's for
+  holders). The reminder and the wallet passes don't show them (owner
+  decision).
+
+## Age restriction and sections
+
+Two optional event fields for the event page (owner request, Dec 2026;
+migration `20261219000100_event_age_sections.sql`).
+
+- **Age restriction** (`ageRestriction`; `lib/age-restriction.ts`,
+  client-safe and shared with the app): `all_ages`, `15_plus`, `16_plus` or
+  `18_plus`, or none (absent; null clears it on an edit, absent keeps it).
+  Anything else is 400 `fieldErrors.ageRestriction`
+  (`parseAgeRestriction`). Stored as `events.age_restriction`
+  (`events_age_restriction_check`). The page shows its label ("All ages",
+  "15+", "16+", "18+": `lib/live/adapt.ts` puts it in
+  `SheltuhEvent.ageRestriction`, which `ageTagLabel` reads). **Loosen
+  only**: once the event has orders that are paid or can still be paid
+  (`private.event_has_payable_orders`, the refund policy's rule), an edit
+  may only relax it (`private.age_restriction_rank`: none and all ages 0,
+  then the minimum age; `ageRestrictionTightens` is the same rule):
+  `edit_event_draft` and `admin_edit_event` return
+  `age_restriction_tightened` before writing anything, the API's 409 `code:
+  "age_restriction_tightened"` with `fieldErrors.ageRestriction`.
+- **Sections** (`sections`; `lib/event-sections.ts`, client-safe and shared
+  with the app; `parseEventSections`): an ordered list of at most six, at
+  most one `links` (1 to 5 `{label (1-40), url}`), one `lineup` (1 to 30
+  `{name (1-60), detail? (1-60)}`), one `playlist` (`{url}` on Spotify,
+  Apple Music, SoundCloud or YouTube, linked out to, never embedded) and
+  three `custom` (`{title (1-40), body (1-2000)}`). Short texts follow
+  `checkShortText` (one line, no control, invisible or text-direction
+  characters, no web or email addresses); a body follows `checkLongText`
+  (the same per line, paragraphs kept: at most one empty line in a row; web
+  addresses allowed, like the description; no email addresses). Every URL
+  passes `checkExternalTicketUrl` (https, public DNS host, no credentials,
+  port or shortener) and is stored in the parser's form; on a
+  Sheltüh-ticketed event a link to a ticketing site
+  (`ticketProviderName`) is refused, so buyers aren't sent elsewhere to buy.
+  Blank rows are dropped, a row half filled is refused, and a section left
+  empty is removed. Field errors are under `sections` (the list) or the
+  part's path (`sections[0].items[1].url`). `events_sections_check`
+  (`private.event_sections_ok`, with `event_section_ok`,
+  `event_section_body_ok` and `event_playlist_url_ok`) holds the shape,
+  counts, lengths and URL rules whatever is written; the ticketing-site,
+  email and web-address rules are the API's. Known limit: sections saved on
+  an external event keep their ticketing-site links if an admin later
+  switches it to Sheltüh ticketing without resending them.
+- **Read.** `ageRestriction` on `EventRecord` and `PublicEvent` (feed
+  included). `sections` only on single-event reads (`EVENT_ONE_SELECT`:
+  the organiser's and admins' reads by id and the create and edit
+  responses; `ADMIN_EVENT_SELECT`; `EVENT_DETAIL_SELECT`, the public event
+  page), never in the feed or the organiser's list (up to about 10 KB an
+  event). Public like the description.
+- **Review.** As every other field: an organiser edits only a draft or a
+  rejected event (live edits: see "Live edits"); an admin's edit logs
+  `changes.ageRestriction` and `changes.sections` (old and new).
+
+## Event listing fields
+
+`20270105000000_event_listing_fields.sql` adds what the search pages and the
+event page need from each event. The API reads and writes them (below); the
+editor and the pages that use them come in later changes. The app works
+with or without the migration.
+
+- **City** (`events.city`): a stored generated column over
+  `private.event_city(venue_lat, venue_lng)`: the slug of the nearest of
+  Melbourne, Sydney, Brisbane and Perth whose centre (its GPO) is within
+  25 km of the organiser's venue pin (inclusive, great-circle distance), else
+  null. An event without a pin is in no city (it still shows on the Australia
+  pages). Postgres keeps it in step with the pin on every write; nothing sets
+  it. `lib/cities.ts` holds the same centres, slugs, labels, states, the city
+  pages' lines and `CITY_RADIUS_KM`; `cityAt(lat, lng)` is the same rule, and
+  `tests/server/event-listing-fields.test.ts` checks the two agree. /community
+  counts its scenes with the same radius and centres (`lib/community.ts`).
+  **Changing the rule** (a centre, the radius, another city) needs a migration
+  that drops and re-adds the column (redefining the function doesn't
+  recompute stored rows), and the same change to `lib/cities.ts`. Index
+  `events_city_starts_idx (city, starts_at, id) where status = 'published'`
+  serves a city's published events in the feed's order.
+- **Summary** (`summary`, at most 100 characters, one line), **access
+  details** (`access_details`, at most 300 characters, short lines) and
+  **postcode** (`postcode`, four digits): optional, null when empty. The
+  database checks their shape only (the "Before you go" text rules: trimmed,
+  no double spaces, no control, invisible or text-direction characters);
+  refusing web and email addresses is the API's rule, as for the ticket note.
+  `create_event_draft`, `edit_event_draft` and `admin_edit_event` read
+  `summary`, `accessDetails` and `postcode` from `p_fields` (sent: as sent,
+  null or `''` clears; not sent: kept); `admin_edit_event` logs them as
+  `changes.summary`, `changes.accessDetails`, `changes.postcode`. A live edit
+  (`organiser_edit_live_event`) may change `summary` and `accessDetails`,
+  logged and limited like its other fields; the postcode is part of the
+  address, which is never changed live.
+
+**The API** (`lib/listing-fields.ts`, shared with the editor;
+`lib/server/event-input.ts` `parseSummary`, `parseAccessDetails`,
+`parsePostcode`): POST and PATCH `/events`, the admin's POST and PATCH
+`/admin/events` and (summary and access details only) the live edit take
+`summary`, `accessDetails` and `postcode`: absent kept, null or blank cleared.
+The summary is cleaned like the line on the ticket (every whitespace run, line
+breaks included, to one space: always one line), the access details like a
+custom section's body (lines kept); both 400 with web or email addresses, past
+100 / 300 characters, or with control or invisible characters (text-direction
+controls are removed first). The postcode is four digits once trimmed; a
+number is refused. Every event record and public event (`EventRecord`,
+`AdminEventRecord`, `PublicEvent` on every list and the single event) carries
+`city`, `summary`, `accessDetails` and `postcode`, each only when set.
+`records.ts` reads them as one `listing` object from the row's JSON
+(`LISTING_COLUMN`, `to_jsonb(e)`), so the same SQL runs before the migration
+(the fields are then absent); once every database has it, that can be the
+plain columns. The admin's log shows `changes.summary`, `changes.accessDetails`
+and `changes.postcode`. The feed's `city` filter: see `GET /events`.
+
+Before the migration (`lib/server/listing-fields.ts`, a catalogue check
+remembered per database only once the columns are there): the fields are
+absent everywhere, `city` matches nothing (an empty page), and a write that
+sends a non-empty one is a 503 `code: "listing_fields_unavailable"` with
+fieldErrors on each, nothing saved (the database's earlier functions would
+drop the keys, and its live edit refuses them); one that only clears them
+saves without them. `tests/server/event-listing-fields-before-migration.test.ts`.
+
+### Listing requirements
+
+What an organiser's event needs before it's published or sent for review
+(SEO round 3, owner decision; `lib/listing-requirements.ts`, shared by the
+API and the editor): a **summary**, **access details**, an **About** (the
+description) of at least 50 words, and an **age limit** (any value,
+All ages included).
+
+- **The API** (`lib/server/listing-refusal.ts` `refuseIncompleteListing`,
+  the source of truth): the organiser's `POST /events/{id}/publish` and
+  `POST /events/{id}/submit` of a **draft or rejected** event, after who
+  may and whose event and after the profile picture, before the database
+  call: 400 `code: "listing_incomplete"`, "Add the missing details before
+  you publish.", fieldErrors on each missing field ("Add a one-line
+  summary.", "Add the access details.", "Write at least 50 words about the
+  event (you have N).", "Choose an age limit."), nothing written. Like the
+  profile picture, **no migration** and nothing already live is touched: a
+  repeat publish of a live event is still the 200, live edits never need
+  them, and saving a draft never does. **Admins are exempt**: admin
+  authoring's create or edit with `publish`, and approving an event already
+  waiting for review (sent before the rule).
+- **Published before: exempt** (decision, 31 Dec 2026). An event with an
+  `approved` entry in its moderation log (published by an admin's approval,
+  the organiser's own publish or admin authoring; `EventRecord.ticketingLocked`,
+  `lib/server/records.ts` `EVER_APPROVED_COLUMN`, which every organiser's
+  and admin's read of the event has) goes back up without them, through
+  publish or submit: after an admin's unpublish, or its organiser's takedown
+  and reinstatement (there's no organiser unpublish). Nothing already live
+  is touched, and a legacy event with orders and no age limit couldn't choose
+  a stricter one (409 `age_restriction_tightened`), so it could only go back
+  up by wrongly saying All ages. `publishedBefore` in
+  `lib/listing-requirements.ts` is the one rule; `listingRequirementErrors`
+  asks nothing then (`publishedBefore: true`), for the API and the editor
+  alike. A rejected event that was never published still needs them. No
+  migration: the log entry is the evidence.
+- **Words** (`wordCount`): what `Intl.Segmenter` (word granularity, the
+  default locale) calls word-like, counted on the plain text (bold, italic
+  and underline markers removed), so Japanese, Chinese and Thai, written
+  without spaces, are counted by their words. Words joined by a hyphen alone
+  ("all-ages") count once; an apostrophe never splits one. Punctuation and
+  emoji alone aren't words. Without `Intl.Segmenter`: runs of letters or
+  digits, apostrophes and hyphens inside them included. The browser's and
+  Node's word breakers can differ on a rare word; the API's count decides.
+- **Blank** is as the API stores the summary and access details
+  (`isBlankShortText`, `lib/before-you-go.ts`): only spaces or invisible
+  characters (a zero-width space, say) is missing, in the editor too.
+- **Before the listing fields' migration** the summary and access details
+  can't be stored, so they aren't asked for (the API reads
+  `listingFieldsReady`; the editor after a 503
+  `listing_fields_unavailable`): About and the age limit still are.
+- **The editor** (`components/dashboard/EventEditor.tsx`,
+  `components/dashboard/editor/ListingFields.tsx`): Summary (one line, a
+  counter to 100 characters) under the title, the description (labelled
+  "Description", with a word count shown "14/50 words" and read "14 of 50
+  words" with the field) after it, and a "Good to know" card (Access
+  details with a counter to 300, then Age limit) before the venue; the
+  Manage page has the same fields in its Event page, the age limit in its
+  own place. **One order everywhere**: Summary, Description, Access
+  details, Age limit (the fields, the error summary, which is focused
+  first, Check it and the Manage Publish panel). Admins, a live
+  event's edits, and an event published before, see the fields without
+  "Needed to publish." (nor About's "/50" count) and are never stopped. Publish now and Submit for review check the same rule first:
+  each missing field says so, in the error summary too, the first is
+  focused, nothing is sent, and the line by the buttons says "Not
+  published yet. Fix the N things below." ("Not sent yet. …" when it was
+  going to review); the steps' Check it has a Good to know row, and the
+  Manage Publish panel lists each one with the way to it. The API's 400 is
+  shown the same way, by the fields it names.
+- **A 503 `listing_fields_unavailable`** (the database is older than the
+  code): "Nothing was saved: the summary and access details can't be saved
+  yet. What you typed is still here. Save again to save everything else."
+  Both fields keep what was typed and drop "Needed to publish.", each says
+  "We can't save this yet, and you can publish without it. Copy it
+  somewhere if you want to keep it. It's lost when you leave this page.",
+  and every save after it (the page stays open) leaves them out.
+- **Event photo at least 720 px wide**, organisers in the web editor only
+  (`MIN_POSTER_WIDTH`, `lib/image.ts` `prepareEventImage`'s `minWidth`):
+  "This photo is too small. Choose one at least 720 pixels wide.", said at
+  once (an alert), checked before upload; a wider one
+  is never shrunk below 720 px. The API doesn't refuse narrower photos
+  (admins, the app, and the upload tests' small fixtures), and photos
+  already saved are untouched. A server check in
+  `lib/server/event-image.ts` is a possible follow-up.
+- **Duplicate** copies the summary, access details and age limit with the
+  rest of the event page.
+- **Postcode** isn't asked for in the editor yet (owner, SEO round 3: "no
+  postcode yet"); the API takes it as before.
+
+## Event categories
+
+`public.event_category` has seven values; the app offers five, in this order
+(`lib/types.ts` `EVENT_CATEGORIES`, owner's list, Dec 2026): Fashion
+(`fashion`), Art (`art`), Music (`live-music`), Pop Ups (`pop-up`), Third
+Spaces (`third-space`, `20261231000050_event_category_third_space.sql`).
+Music and Pop Ups kept their old values, so stored events and
+`/events?category=live-music` links still work.
+
+- **Category pages** (the Australia pages): each home tab has its own page at
+  the root, a static folder each (`app/{slug}/page.tsx`, about ten lines:
+  `revalidate = 60` and its metadata, rendering
+  `components/events/ListingPage.tsx`), all from `lib/listing-pages.ts`:
+  `/fashion`, `/art`, `/live-music` (label Music), `/pop-ups`,
+  `/third-spaces`, each mapped to its stored value, and `/free`, which is the
+  `pricing=free` filter, not a category. Each has the SEO spec's title
+  ("… | Sheltüh", on these pages only), description (no page promises
+  booking: the spec's "book your tickets", "book your spot" and "save your
+  spot", in a description or an intro, are "get tickets", since some events
+  sell elsewhere), canonical, h1 (the
+  brand display style) and intro, and the `/events` listing with its category
+  or Free fixed (no Category or Price field; "Reset filters" keeps it) and
+  **upcoming events only**: the first screen is the cached `/events` server
+  read with `upcomingOnly` (part of the `unstable_cache` key), and the
+  browser's feed ("Load more", a filter change) asks `upcoming=1` without
+  `recent=1` too; demo mode lists the sample events that haven't ended.
+  `/events` has the spec's words (`EVENTS_PAGE_COPY`) and keeps its filters
+  and recently ended events. A row of links (`CategoryLinks`) joins the
+  pages, the current one `aria-current`. The home's category chips are plain
+  links to them ("All events" to `/events`; the owner, 31 Dec 2026): they no
+  longer filter the home, whose own filters are All events' Price and Date.
+  The search suggestions' categories open them too. **A page with no
+  upcoming events** ("No events yet") is `noindex, follow` and left out of
+  the sitemap; with one it's indexed and listed (see "Listing pages: the
+  read and indexing" below). `/events` is always indexed. In the sitemap, in the
+  Google tag's allowlist (exact paths only), and dropped from the cache with
+  the event pages (`Deps.revalidateEventPages`, one `revalidatePath` per
+  literal path). The old `/whats-on/{slug}` pages (PR 226) redirect for good
+  (308, `next.config.ts`): `music` to `/live-music`, the others to the same
+  slug, and `/whats-on` to `/events`; any other `/whats-on` address is a
+  404. `/events?category=` still works.
+
+- **City pages**: each Australia page again for each city with pages
+  (`lib/cities.ts`), plus the city's every-event page: `/melbourne`,
+  `/melbourne/art` … `/melbourne/free`, and the same for Sydney, Brisbane
+  and Perth (`lib/city-pages.ts`; 28 pages; the addresses alone, from the
+  slugs, are `lib/city-paths.ts`, which the header, the Google tag's
+  allowlist and every API route's `Deps` use without loading the cities'
+  centres or the pages' words). Static folders
+  `app/{city}/page.tsx` and `app/{city}/[category]/page.tsx`
+  (`dynamicParams = false`, `generateStaticParams` the Australia pages'
+  slugs, so any other address under a city is a 404), `revalidate = 60`,
+  rendering `ListingPage` with `city`. Their words are worked out from the
+  Australia page's (or `/events`'): "Australia" swapped for the city in the
+  title and h1, "across Australia" for "in Melbourne" in the description,
+  and the intro after the city's line (`City.line`); a copy change there
+  carries over. The words are worked out only when a page is
+  (`cityPage`), never at import: copy without those words throws for that
+  page, and `tests/CityPages.test.tsx` works out every page, so CI fails
+  first. The listing is
+  upcoming only and in the city (`events.city`, the API's `city` filter) on
+  the first screen (the cached `/events` read, the city part of the
+  `unstable_cache` key) and on "Load more"; demo mode works the city out from
+  the sample events' pins (`cityAt`). Rows of links: the city's own category
+  pages (`CategoryLinks` with `city`), and "By city" (`CityLinks`: the same
+  page for Australia and each city, the current one `aria-current`), which
+  `/events` and the Australia pages show too, so every city page is linked
+  from a crawlable page. **Indexing**: a city page with fewer than 3 upcoming
+  events is `noindex, follow` and left out of the sitemap (see "Listing
+  pages: the read and indexing"). Before
+  `20270105000000_event_listing_fields.sql` the city filter matches nothing,
+  so every city page is noindex and unlisted. In the Google tag's allowlist
+  (exact paths) and dropped from the cache with the event pages
+  (`revalidatePath` on `/{city}` and `/{city}/[category]`).
+
+- **Listing pages: the read and indexing.** The Australia pages
+  (`lib/server/listing-pages.ts`) and the city pages
+  (`lib/server/city-pages.ts`) work the same way, apart from their threshold
+  and what a failed read does:
+
+  | | Australia page (`/art`) | City page (`/melbourne/art`) |
+  | --- | --- | --- |
+  | Indexed when | at least 1 upcoming event | at least 3 upcoming events (cards: one event's dates count once) |
+  | Further page | a live first screen with a `nextCursor` counts as having events | the same: counts as enough, whatever its cards (a page of one city's recurring dates can show fewer than 3 cards with more after; indexing a page of one event's many dates is the lesser mistake) |
+  | Below it | `noindex, follow` (`NOINDEX_FOLLOW`), out of the sitemap | the same |
+  | **Read fails** | indexed **and kept in the sitemap** | indexable but **left out of the sitemap** until a read says it has enough |
+
+  The read is the page's own first screen: the cached `/events` first page
+  for its filters, upcoming only, and its city for a city page
+  (`readLiveEventsPage`, `unstable_cache` keyed by category, pricing,
+  upcoming-only and the city, `""` for Australia's); demo: the sample events
+  that haven't ended, narrowed to the page's (and the city's, from their
+  pins). The page body (`components/events/ListingPage.tsx`) and its
+  `generateMetadata` share one read per render through React `cache`, each
+  module with its own (`readListingFirstScreenOnce` keyed by the listing's
+  slug, `readCityFirstScreenOnce` by the city's and the listing's slugs);
+  the sitemap (`indexableListingPaths`, `indexableCityPaths`, run alongside
+  its database read) reads the same cached copies, so indexing costs no
+  read of its own and always matches what's shown. Why the failure rules
+  differ: an Australia page is almost never empty, so a passing error should
+  never take it out of the index or the sitemap; a city page often is below
+  its threshold, so it's listed only on a read that proves it, and leaving
+  it out of the sitemap takes nothing out of the index.
+
+- **Retired**: `workshop` and `theatre` (`RETIRED_EVENT_CATEGORIES`). Never
+  dropped and no event rewritten. Not offered in any picker, filter, chip or
+  search suggestion; an event that has one still shows its label
+  ("Workshop", `eventCategoryLabel`) and tint, and its editor shows it as an
+  extra chip, chosen, until the organiser picks another
+  (`eventCategoryChoices`): once changed it can't be picked again. The API
+  still accepts all seven (`lib/server/types.ts`), so saving such an event
+  unchanged never fails. `/events?category=workshop` opens unfiltered (the
+  page offers no such filter); `GET /api/events?category=workshop` still
+  filters.
+- **Before the migration runs**: the public filter compares `category::text`,
+  so `third-space` finds nothing rather than failing the cast; a write of it
+  is refused by the enum (22P02) and answered 400 "That category isn't
+  available yet" (`lib/server/route.ts` `isUnknownEventCategory`, reported to
+  error tracking).
+- **Organiser profile chips** have no Third Spaces item (adding one means
+  changing `organisers_profile_tags_check`): an organiser whose reviewed
+  categories include it shows "Community" until they choose
+  (`tagsForEventCategories`).
+
+## Live edits
+
+An approved organiser changes some details of their own published event
+while it's on sale, saved at once with no re-review (owner decision, 19 Dec
+2026): `PATCH /api/events/{id}/live` (`lib/server/handlers/live-edit.ts`,
+`updateLiveEvent`; client `updateLiveEvent` in `lib/api/events.ts`, body
+`LiveEventUpdateInput`; `private.organiser_edit_live_event`,
+`20261219000300_event_live_edit.sql`).
+
+- **What can change.** `description`, `category`, `beforeYouGo`,
+  `ticketNote`, `ageRestriction`, `sections`, `summary` and `accessDetails`
+  (the last two since `20270105000000_event_listing_fields.sql`; never the
+  postcode, part of the address), each optional (absent:
+  kept; null clears the optional ones), checked exactly as the editor's save
+  (`parseLiveEventEdit`, sections against the event's own ticketing). Never:
+  dates, venue and location, ticket types and prices (beyond the existing
+  release and lock routes), the seat map, ticketing mode and link, the
+  refund policy, fee policy, title or photo. Any other field in the body is a
+  400 naming it (`LIVE_EDIT_LOCKED`), and the database function raises on
+  any other key, so nothing else can be written through it.
+- **When.** The organiser is approved and owns it (403 / 404), its events
+  aren't under review (`event_review_required`), and the event is
+  published, not ended, and its latest approved / rejected / unpublished
+  log entry is `approved` (the gate `publish_event` uses): 409 `code`
+  `event_not_published` (a draft or rejected one is edited in the editor),
+  `event_ended` or `review_required`, nothing written.
+- **Concurrency.** `expectedUpdatedAt` is required (the
+  `EventRecord.updatedAt` read). The function share-locks the organiser,
+  then locks the event (for no key update), as `publish_event`, and
+  compares `updated_at` to the millisecond: of two edits of one version only
+  the first is saved; the second is 409 `code: "event_changed"`
+  (`fieldErrors.expectedUpdatedAt`, the editor's conflict message), as is
+  any edit after another write to the event (an admin's edit, a Who's Going
+  change: `PUT …/whos-going` returns the new `updatedAt`). Note the
+  editor's draft save uses `event_edit_conflict` for the same situation.
+- **Age.** Only relaxed (or kept) while `event_has_payable_orders`: 409
+  `age_restriction_tightened` (`fieldErrors.ageRestriction`), as the
+  draft and admin edits.
+- **Limits.** 60 edits an hour per account and 30 a day per event
+  (`take_rate_limit` / `take_event_rate_limit` bucket `live_event_edits`,
+  taken last, so refusals and no-ops use none): 429 `rate_limited` or
+  `event_rate_limited` with `Retry-After`.
+- **Log.** One `edited` entry by the organiser's own account with each
+  changed field's old and new values (`changes`, as an admin's edit), except
+  that a value whose JSON text is over 1024 bytes is logged as
+  `{omitted: true, bytes, sha256}` (`private.live_edit_log_value`,
+  `20261219000400_live_edit_log_digest.sql`; `LoggedValueDigest`,
+  `isLoggedValueDigest` in `lib/api/types.ts`): a long description or
+  sections, up to 30 times a day, would otherwise grow the log by megabytes,
+  and the event holds the newest value anyway. Whether anything changed is
+  judged on the whole values. An admin's edit still logs whole values. An
+  edit that changes nothing is a 200 with nothing written. The status
+  doesn't change, so no follower, waitlist or review email.
+- **Checking after the fact.** `GET /admin/events?status=published&edited=1`
+  ("Recently edited", `AdminEventRecord.organiserEditedAt`): published
+  events whose organiser changed them in the last 14 days (live edits and
+  Who's Going changes: `edited` entries by the owner's account), newest
+  first, ended ones included unless `upcoming=1`; the event's log says what
+  changed. Served by `event_moderation_log_edited_idx`.
 
 ## Support Sheltüh
 
@@ -1451,9 +2087,10 @@ Session, so a double click or a retry after a lost response made two of each
   included, is a 400 `invalid_idempotency_key`). It's **optional for now** (owner
   decision D8): without it, the server makes one up, so the request behaves
   exactly as before (a new order every time). Our own client always sends
-  one. Free checkouts ignore it. Plan for the next release: require it on
-  paid checkouts (a 400 without it) once the current client has been live
-  long enough that no cached old page still posts without it.
+  one. Free checkouts honour it too ("Free orders" below). Plan for the
+  next release: require it on paid checkouts (a 400 without it) once the
+  current client has been live long enough that no cached old page still
+  posts without it.
 - **The attempt** (`private.checkout_attempts`, one row per key; the key is
   unique on its own, so a key reused for another event is caught). Its
   fingerprint is a SHA-256 of the event, kind, the canonical basket (ticket
@@ -1471,7 +2108,7 @@ Session, so a double click or a retry after a lost response made two of each
     `Idempotent-Replayed: true`, `private, no-store`;
   - still being made by another request (a live lease): **409**
     `checkout_in_progress`, `Retry-After` and `retryAfterSeconds` (2);
-  - a different basket, buyer, tracking code or event: **422**
+  - a different basket, buyer, tracking code, promo code or event: **422**
     `idempotency_key_reused`;
   - its checkout ended (the order was cancelled, Back from the payment page,
     or failed, or the session or hold expired): **409** `checkout_expired`,
@@ -1525,7 +2162,7 @@ Session, so a double click or a retry after a lost response made two of each
   - **No answer** (connection error or timeout, Stripe's 429, or a 409
     because the same key is still running there): the outcome is unknown;
     the attempt is marked failed: **503** `payment_provider_unavailable`.
-    General admission keeps the order (it holds nothing): a retry with the
+    General admission keeps the order and its ticket holds: a retry with the
     same key reuses it and repeats the call with the same Stripe key, so if
     the first call did make a session, Stripe returns that one. A seated
     order is released at once, seats freed: the client never got its id, so
@@ -1583,9 +2220,11 @@ Session, so a double click or a retry after a lost response made two of each
   Seated checkouts keep their own limits (`SEAT_HOLD_LIMITS`: per client in
   `begin_checkout_attempt`, per event in `hold_seats`): nothing is counted
   twice.
-- **Client** (`lib/api/checkout-attempt.ts`, used by `createCheckoutSession`
-  and `createSeatedCheckout`; components unchanged): one key per event and
-  basket (`crypto.randomUUID()`), at most 15 minutes old (the pay window); a request in
+- **Client** (`lib/checkout-attempt-runner.ts`, shared with the native app;
+  the web's set is `lib/api/checkout-attempt.ts`, used by `createCheckoutSession`
+  and `createSeatedCheckout`, with `crypto.randomUUID()`; the app's is
+  `mobile/src/api/checkout.ts`, with expo-crypto's): one key per event and
+  basket, at most 15 minutes old (the pay window); a request in
   flight is shared, so a double click sends one request; a network failure
   or 503 is retried once, and an in-progress 409 after its Retry-After (each
   wait at most 5 seconds) up to 20 times and 35 seconds of waiting in all,
@@ -1605,32 +2244,86 @@ Session, so a double click or a retry after a lost response made two of each
   retries, purge; its concurrency cases need `TEST_DATABASE_URL`), and
   `tests/api-orders.test.ts` (the client's key lifecycle).
 
+### Free orders
+
+`supabase/migrations/20261225000000_free_order_keys.sql`,
+`lib/server/handlers/free-orders.ts`. Free checkouts used to ignore the key,
+so the client's automatic resend after a lost answer booked twice (or was
+refused for the tickets or seats its own first try had taken).
+
+- **One transaction, no lease.** A free order needs nothing outside the
+  database, so its attempt is written with the order
+  (`place_free_order_once`, `request_free_order_once`) and is never seen
+  half-made. Two requests at once queue on an advisory lock on the key; the
+  second gets the first's answer. A request refused (409) because its own
+  twin just took the last tickets or seats gets the twin's answer too.
+- **The same key and basket** (the fingerprint above): the first answer
+  again, the same status (201 or 202) and body, `Idempotent-Replayed: true`.
+  No second order, email or use of any allowance. Another basket, buyer or
+  event is a 422 `idempotency_key_reused`, and paid and free share the keys.
+  If a ticket's price changed between two tries, the key still answers for
+  the order it made.
+- **Who gets it.** A member's order goes only to the account that placed it
+  (`member_id`), from any connection: its URL holds the order id. Any other
+  account, or a request without a valid token, gets 409
+  `checkout_other_client` and nothing about the order. A token that couldn't
+  be checked, because Supabase Auth is failing, is a 503 `auth_unavailable`
+  instead (`Deps.checkAccessToken`, free checkouts only: everywhere else such
+  a request still counts as signed out), so the client keeps its key and can
+  try again. A guest's 202 names no order, so it isn't bound to a connection
+  (and none is recorded). It is recorded and repeated the same way when the
+  address had used up its hourly links, so the header doesn't tell the two
+  apart. Those rows are
+  bounded by a limit per visitor and address ("Free tickets", per visitor).
+- **A guest's link is sent once.** The booking is recorded before its email
+  goes out, so a request can keep the booking and never send the link (it
+  lost the database's answer, or stopped). A repeat then puts a new token on
+  the order and sends that (`renew_free_order_link`). Every sender first
+  claims the link with its token (`claim_free_order_link`): only the order's
+  current token can, and a claimed link is never renewed, so there is never a
+  second email. A claim that errors is tried again, a few times over about
+  four seconds, since the guest already has their "check your email".
+- **Refusals record nothing** (sold out, a limit, the 503 caps): the same key
+  can be tried again. If the confirmation email can't be sent, the order and
+  its attempt go together, so the same key books again.
+- **Later**: an order since refunded is `checkout_completed`; one that's gone,
+  or a guest's link past its 24 hours, `checkout_expired`.
+- **Without a key** nothing changes: every request books, and no attempt is
+  recorded.
+- **Deploy order**: either way round. Without the migration the key is
+  ignored, as before, with one warning in the log.
+- **Not covered**: a member whose session lapses between the two tries gets
+  the 409, and booking again then goes the guest way (they already have the
+  tickets by email). If the server dies between claiming a guest's link and
+  handing it to the mail server, a repeat of that key says "sent" although
+  nothing was: the price of never sending two. The client drops the key on
+  that answer, so booking again sends one.
+- **Tests**: `tests/server/free-order-idempotency.test.ts`,
+  `tests/server/auth-token-check.test.ts`.
+
 ### Accepted limits (checkout idempotency)
 
 - **The header is optional.** Until it's required, a client that sends no
   key (an old cached page, a script) still makes a new order per request;
   the per-client limits bound it.
-- **A distributed attacker can create unpaid sessions, but can't block
-  buyers.** The only event-wide bound on general admission checkouts is the
-  alert-only circuit breaker, so many addresses (each within its 20 per
-  event) can make many pending orders and unpaid Checkout Sessions. They
-  hold no general admission tickets (inventory is only taken at payment)
-  and are closed at their 15-minute pay deadline (the sweeper, every 2
+- **An unpaid checkout holds its general admission tickets, and a limited
+  promo code's use,** for as long as it's open ("General admission holds";
+  "Promo codes", accepted limits: buyers can still book at full price).
+  Checkouts are closed at their 15-minute pay deadline (the sweeper, every 2
   minutes: "Checkout pay deadline"; Stripe's `checkout.session.expired` at
-  33 minutes is the backstop); the cost is
-  Stripe API calls and rows, and the ops alert says it
-  is happening. Blocking it is a firewall or bot-check job (Turnstile, "Not
-  built yet"). Shared addresses share the per-client 20 (as for seat holds),
-  and an IPv6 /56 shared by a few customers of one ISP counts as one client.
+  33 minutes is the backstop). The event-wide limit on new checkouts only
+  alerts. Shared addresses share the per-client 20 (as for seat holds), and
+  an IPv6 /56 shared by a few customers of one ISP counts as one client.
 - **No IP header, no binding.** Off Vercel (or with
   `STRIPE_WEBHOOK_SECRET` unset), requests have no client key: the
   per-client limits are skipped and attempts aren't bound to a requester
   (null matches null), each logged. On Vercel the header is always set.
 - **A kept order can sit pending.** After a 503, if the buyer never retries,
-  a general admission order stays `pending` (holding nothing, with no
-  session, so it doesn't block a refund-policy edit: "Refund policy") until
-  the sweeper fails it at its pay deadline (or the payment page does, if
-  it's read). A seated one is released at once.
+  a general admission order stays `pending` until the sweeper fails it at its
+  pay deadline (or the payment page does, if it's read). It has no session,
+  so it doesn't block a refund-policy edit ("Refund policy"), and its
+  tickets are held only for the short first hold ("General admission
+  holds"). A seated one is released at once.
 - **A reload loses the key.** Keys live in page memory, so a reload starts a
   new attempt; a seated buyer may then see their own earlier hold as
   "taken" until it's released (Back from the payment page) or lapses.
@@ -1642,7 +2335,10 @@ admission and seated card checkouts alike
 (`supabase/migrations/20261123000000_checkout_pay_deadline.sql`,
 `lib/server/handlers/checkout-expiry.ts`, `getOrderPayment` and
 `closePendingCheckout` in `lib/server/handlers/orders.ts`,
-`CHECKOUT_PAY_MINUTES` and `SEAT_HOLD` in `lib/api/types.ts`).
+`CHECKOUT_PAY_MINUTES` in `lib/checkout-window.ts`, re-exported with
+`SEAT_HOLD` by `lib/api/types.ts`). The native app's checkouts keep the
+same deadline: their payment intent is cancelled where a session is
+expired (see "App checkout").
 
 - **The deadline** is the order's `created_at` plus `CHECKOUT_PAY_MINUTES`
   (15), judged by the database's clock. No column: it's derived. The order
@@ -1715,9 +2411,10 @@ admission and seated card checkouts alike
   warning (`20261124000000_checkout_expiry_missing.sql`). Each run also
   warns `stale_complete=N` (counts only) while any session it found
   complete still has a pending order an hour after the checkout started: a
-  webhook may have been lost. At most 50 orders per run and none started
-  after 25 seconds, so a run ends inside the route's 60-second
-  `maxDuration`. Two runs at once never take the same order. A claim that
+  webhook may have been lost (such orders are settled from half an hour on:
+  "Payment checks and alerts"). At most 50 orders per run and none started
+  after 25 seconds, so a sweep ends within 45 (the route's `maxDuration` is
+  120, for those payment checks). Two runs at once never take the same order. A claim that
   picked an order another claim leased and committed after the claim's
   snapshot (READ COMMITTED: the order no longer locked, the other's lease
   not yet visible) claims nothing for it at the insert's `on conflict`; it
@@ -1783,6 +2480,426 @@ admission and seated card checkouts alike
   2-minute cron. Without `CRON_SECRET` the sweeper refuses every call; then
   only the payment page's reads, Stripe's own expiry (31/33 minutes) and the
   hold's 20 minutes close abandoned checkouts.
+
+## General admission holds
+
+`supabase/migrations/20261230000000_ga_ticket_holds.sql`. A paid checkout
+holds its general admission tickets from the moment its order is made, as
+seats are held, so in a sell-out rush late payers are refused before they
+pay instead of being charged and refunded.
+
+- **Holding.** `create_ga_order` makes the pending order and its holds in
+  one transaction (`hold_order_tickets`); a seated order's general admission
+  lines are held by `hold_seats` with its seats. Each hold is a row in
+  `private.ticket_holds` (order, ticket type, people, `expires_at`). The
+  window is the seats' (`SEAT_HOLD.holdMinutes`, 20: the 15-minute pay
+  deadline plus time for a last-moment payment to be confirmed;
+  `GA_HOLD_LIMITS` in `lib/server/handlers/orders.ts`). The ticket type row
+  is locked (`for no key update`, id order, after the event's share lock and
+  any seat lock), then: fewer unsold than asked is `sold_out`; enough unsold
+  but not beside other orders' live holds is `held_by_others`. Either rolls
+  the order back. The API answers 409 with the early check's wording, the
+  second with `code: "tickets_held"` ("in other people's baskets ... try
+  again in a few minutes"), and gives back what the refused try took from
+  the client's checkout limits.
+- **Held or unheld.** An order can also be made `unheld`: kept with no hold
+  row (all or nothing). The API carries on as for a held one, and it goes to
+  whoever pays first, as every order did before holds: fulfilled if the
+  tickets are there, otherwise refunded in full. That's an order past its
+  client's limits, one made while the event's holds are stopped, or any while
+  `TICKET_HOLDS_OFF=1` (every event; "Limits"). A seated order's seats are
+  held either way.
+- **Short first, then full.** A general admission order's hold lasts
+  `GA_HOLD_LIMITS.firstHold` (3 minutes) until the order's Stripe session or
+  payment intent is recorded; the `orders_extend_ticket_holds` trigger then
+  gives it the full window in the same transaction. So a checkout Stripe
+  never answered, which nobody can pay for, doesn't keep tickets. The first
+  length covers the slowest checkout that can still succeed (a retry within
+  `CHECKOUT_ATTEMPT.gaReuseWithin`, then Stripe's timeouts): change them
+  together. If a hold did lapse first, it's made again when the tickets are
+  still free, and otherwise the answer doesn't say `ticketsHeld`.
+- **Paid, webhook late.** When the sweeper learns that Stripe already has an
+  order's payment, it keeps the order's tickets and seats until the order
+  settles, at most `PAID_HOLD_FOR` (2 hours) from when it was made
+  (`extend_order_hold`), and the order stops counting towards its client's
+  limits. The app's card payment still `processing` is kept as long, but
+  goes on counting until it's paid, as it can still fail. A Checkout Session
+  that's complete but unpaid (a delayed payment method, which
+  `docs/supabase-setup.md` keeps off) isn't held longer than any other: once
+  it clears it's fulfilled if its tickets are still there, refunded if not.
+- **Releasing.** A trigger on `orders` deletes the holds when an order
+  leaves `pending` for any reason: paid (the hold becomes the sale), Back
+  (the cancel route), the pay deadline (the payment page's read, the
+  sweeper), Stripe's `checkout.session.expired` / failure and
+  `payment_intent.canceled`, a money mismatch, the oversold path, and the
+  purge of abandoned attempts. A hold also lapses at `expires_at` without
+  anything running (every reader checks `expires_at > now()`); the next
+  hold on the tier deletes lapsed rows under its lock. A checkout kept for a
+  same-key retry after Stripe didn't answer keeps its first hold, and the
+  early check excludes the request's own order.
+- **Selling.** `fulfil_order` locks the tier, then takes a line the order
+  holds (live) if it's unsold, as ever: nobody else can take held tickets.
+  Any other line has to fit beside other orders' live holds:
+  `quantity_sold + people + held by others <= quantity_available`.
+  A payment that arrives after its own hold lapsed is still fulfilled if the
+  tickets are there, otherwise it takes the oversold path and is refunded
+  in full (the backstop, unchanged). Free bookings take their tickets the
+  same way (all go through `fulfil_order`), so none can take held tickets,
+  whether it races the hold or comes later. A member's is refused (409,
+  usually `tickets_held` from the early check). A guest's link answers 409
+  `tickets_held` ("in other people's baskets right now") and stays good for
+  its 24 hours: `confirm_free_order` leaves the booking as it was, as when a
+  promo code has no use left, and fails it as `sold_out` only when the
+  tickets really are sold. The API's early check is only the first,
+  friendlier refusal (`tests/server/ga-ticket-holds.test.ts`, with
+  real-Postgres races).
+- **Promo codes** ("Promo codes"). A code's use is its pending order, and
+  the discounted price is on the order's lines, so a hold and a use start
+  and end together: a checkout refused for its tickets undoes the order and
+  keeps no use, and one that runs out of time or is left gives back both. A
+  hold that lapses first (an order still pending past its deadline) changes
+  neither the price nor the count.
+- **Duplicates.** A request that finds its own twin (the same
+  Idempotency-Key, a double click) holding the last tickets is answered as
+  its twin was, not told they're in someone else's basket.
+- **Back on the web.** The checkout's answer (a same-key replay's and a
+  retry's too) says `ticketsHeld: true` when its tickets are held. The ticket selector then stores the pending order in
+  `sessionStorage` before going to the payment page
+  (`lib/seating/pending-checkout.ts`), and releases it through the cancel
+  route when the buyer comes back: the payment page's Back link (which also
+  stores it, for a payment page opened on its own), the browser's Back
+  (`pageshow`), a reload, or the next Checkout, which tries first if an
+  earlier try failed. A failed release never stops the new checkout; if that
+  one is then refused for want of tickets, it says the buyer's own last
+  checkout is still holding them. After a release the event is read again
+  past the shared cache (`GET /events/{slug}?fresh=<uuid>`), so the tickets
+  can be picked at once, before the page says they were released.
+- **Refused for what's on sale.** After a `tickets_held` or `ticket_locked`
+  409, the ticket selector and the seat page (its general admission tickets)
+  read the event again the same way and keep the message on screen, so the
+  page shows what can be booked now. A ticket type that isn't on sale any
+  more leaves the order, which its row could no longer take out
+  (`stillBookable`, `lib/ticket-limits.ts`).
+- **What buyers see.** Public `remaining` subtracts live holds, but is an
+  exact number only when the UNSOLD stock is at most the usual threshold
+  (`REMAINING_SHOWN_AT_MOST`, 10; a group ticket's `MAX_PEOPLE_PER_TYPE`
+  people), as before holds; above it, `remaining` is sent only as 0, when
+  every unsold ticket (or all but less than one group) is held, and
+  otherwise not at all, so the page doesn't show how large a stock is by
+  what's free beside the holds. The `tickets_held` 409 says "Only N ... left
+  right now" on the same rule, otherwise "There aren't that many ... left
+  right now". These are what's shown, not a secret: whether an order of a
+  given size goes through always says something about what's left. `soldOut`,
+  `sold_out_at`, `ticketsSold` and the waitlist stay sold-based (a tier whose
+  rest are all held isn't sold out: they may come back). The one thing holds
+  do decide is whether the next tier opens ("Sequential ticket releases").
+  The ticket selector says "The rest are in other
+  people's baskets" for such a tier (`lib/ticket-limits.ts`). The payment
+  page's `sold_out` counts other orders' holds, not the order's own. It says
+  "Going back releases your tickets." (the countdown has the time) when
+  `ticketsHeld` is true, and "These tickets aren't held for you: they go to
+  whoever pays first" when it's false: an order with a general admission line
+  and no live hold for it (made unheld, an admin's release, a lapsed hold, or
+  made before holds). A seated one says so of its other tickets.
+  Absent (seats only, or no holds on this database yet): nothing is said.
+- **Limits.** What one client (its keyed IP hash) can hold at once and over
+  time is limited, per ticket type and per event (`GA_HOLD_LIMITS.client`,
+  passed to the database as `p_limits`; its lock is per (event, client)).
+  Of a group ticket, one whole order (`MAX_PEOPLE_PER_TYPE` people) can always
+  be held, so an order for several groups isn't left to race for the last
+  places. The allowance over time shrinks with what's left, so the last tickets
+  keep coming back on sale whatever one client does.
+  Past a limit an order is made unheld, never refused, so a buyer on a
+  shared connection can always buy what's unsold. What's been paid for stops
+  counting. Without a client IP only the order itself is measured, as the
+  other per-client limits fail open. Each unheld order logs one info line
+  (the event id and a count).
+- **When much of an event is held.** The pay deadline's sweeper
+  (`GET /api/cron/checkout-expiry`) reads the holds on each run
+  (`private.watch_ticket_holds`; `TICKET_HOLDS_WATCH` in
+  `lib/server/handlers/checkout-expiry.ts`) and sends an ops notice
+  ("Payment checks and alerts", `raiseOpsNotice`) with the event, the ticket
+  type and counts, and a link to the event in Admin. It's sent when much of a
+  ticket type is held for a while; if one connection holds it, or it's all of
+  the last few, only for longer than one checkout can hold them. A busy
+  on-sale looks the same for a while, so look before acting. In Admin,
+  the published event's Details, "Ticket holds…"
+  (`components/admin/ReleaseTicketHolds.tsx`) shows what's held
+  (`GET /api/admin/events/{id}/release-holds`) and changes it (`POST`, body
+  `{reason?, release, stopMinutes}`; admin only: 401, 403, 404; bad or
+  missing fields 400, so an empty request changes nothing):
+  - `release: true` releases every hold of the event, and `stopMinutes` stops
+    new ones for that long (up to a day; the page offers an hour first);
+  - `release: false` only stops new ones, sparing the buyers paying now;
+  - `stopMinutes: 0` lets new checkouts hold again (with `release: false`,
+    nothing else changes).
+
+  It answers `{orders, people, stoppedUntil}`. Nothing is cancelled, failed
+  or refunded: the orders stay pending, go to whoever pays first, and their
+  payment page stops saying they're held. Logged in `event_moderation_log`
+  as `holds_released` (the admin, the reason, the counts), kept out of the
+  event's `moderationLog` (as `curated` is). Seats aren't affected. The
+  server-only env var `TICKET_HOLDS_OFF=1` stops new holds on every event.
+- **Per-buyer caps** (free tickets per order and per person) are unchanged
+  and checked before the hold.
+- **Deploying: either order.** On a database without the migration
+  (`lib/server/ticket-holds.ts`) everything answers as it did before holds:
+  orders are inserted by the app and hold nothing, whoever pays first gets
+  the tickets, the public counts show what's unsold, and the page says
+  nothing about holds. Each server remembers that the migration is missing
+  for 30 seconds, so holds start within half a minute of its being applied.
+  The other way round, the previous app inserts its orders itself and calls
+  the 20-argument `hold_seats`, so nothing is held and nothing changes.
+  While both versions run, a payment for an unheld order can't take tickets
+  a new checkout holds: it's refunded if there's no room beside them. A
+  guest's free booking confirmed by the previous app while its tickets are
+  held shows "Something went wrong" with "Try again"; the booking isn't
+  changed, and trying again works once they're free.
+
+### Accepted risks (general admission holds)
+
+- **Capacity lowered below what's held.** An admin edit that sets
+  `quantity_available` below sold plus held is saved, and gives what's left
+  to the held checkouts that pay first; the others are refunded at payment.
+  The answer says so (`belowHeld`: the ticket types this edit cut, with sold
+  and held) and the editor shows it. (An organiser's own release of tickets
+  only ever adds.)
+- **Shared addresses.** Buyers behind one NAT (a venue's or a campus's wifi),
+  or customers of one ISP sharing an IPv6 /56, are one client: past its limits
+  their orders are unheld. The limits are smallest when few tickets are left,
+  so that's when it's likeliest: such a buyer can still check out, but if
+  someone else gets the tickets while they pay, they're refunded in full. The
+  payment page says beforehand that the tickets aren't held.
+- **Unheld orders can be refunded.** One is fulfilled only if its tickets
+  are still there when it pays; otherwise it's refunded in full, as before
+  holds.
+- **A hold released early.** An admin's release also ends the hold of an
+  order whose payment is on its way: it's fulfilled if the tickets are still
+  there, refunded otherwise.
+- **Leaving without Back.** A buyer who closes the tab, or opens the event
+  in another tab, leaves the hold until the pay deadline's sweep (at most
+  about 17 minutes): the stored order is this tab's only.
+
+## App checkout
+
+The native app (`mobile/`) sells paid tickets with Stripe's PaymentSheet
+instead of the web's embedded form (this is the server side; the app's
+screens come separately). It is the same paid checkout, with a payment
+intent in place of the Checkout Session, and no migration.
+
+- **Off by default (dark launch).** `APP_PAYMENT_SHEET=1` (server-only,
+  never `NEXT_PUBLIC_`; `paymentSheetEnabled`,
+  `lib/server/payment-sheet-flag.ts`, read on each request) lets a
+  checkout ask for `paymentUi: "payment_sheet"`. Unset or anything else:
+  such a checkout (general admission or seated, paid or free) is a 503
+  `PAYMENT_SHEET_OFF`, "Paying in the app isn't available yet."
+  (`fieldErrors.paymentUi` too), thrown by `parsePaymentUi` after its 400
+  for an invalid value and before anything is written or Stripe is called:
+  no order, hold, checkout attempt, rate-limit hit or Stripe object. A
+  checkout without `paymentUi` (the web's, and the app's own web checkout,
+  `mobile/src/fan/checkout/options.ts` `opensWeb: true`) is unaffected.
+  A 503, like member photo uploads (a feature that exists but is switched
+  off), not ticket sending's 404. New checkouts only: an order already
+  paying by payment intent (which can exist only if the switch was on when
+  it was made) keeps `GET …/payment` (its client secret), Back, the
+  sweeper and the webhook, so switching it off never strands a buyer
+  part way through 3D Secure or a retried card; the payment intent is
+  cancelled at the order's pay deadline as ever, so the exposure after
+  switching it off ends within `CHECKOUT_PAY_MINUTES`. **Keep it off until
+  both** (1) the webhook endpoints (test and live) subscribe to
+  `payment_intent.succeeded` and `payment_intent.canceled` (below), and
+  (2) card-testing protection is in place for this path (a signed-in
+  requirement, a per-order or per-client decline limit, or Stripe Radar
+  rules): whoever holds the order id gets a raw client secret and the
+  publishable key and can confirm the payment intent again and again until
+  the pay deadline, which an anonymous caller could use to test stolen
+  cards.
+
+- **The request.** `POST /api/events/[eventId]/checkout` takes an optional
+  `paymentUi: "payment_sheet"` (`CheckoutPaymentUi`, `lib/api/types.ts`;
+  `parsePaymentUi`, `lib/server/order-input.ts`), general admission and
+  seated alike. Any other value is a 400 `fieldErrors.paymentUi` on any
+  checkout; a free order ignores a valid one. With it, `buyerEmail` and
+  `buyerName` are required (400 `fieldErrors.buyerEmail` / `buyerName`,
+  `requirePaymentSheetDetails`): the app has no Stripe form to collect an
+  email in. It's appended (tagged) to the attempt's fingerprint, only when
+  set, so a web basket hashes as before and the same `Idempotency-Key`
+  sent in the other mode is a 422 `idempotency_key_reused`: one attempt's
+  Stripe object is only ever of one kind. Everything else is unchanged:
+  the limits, the 503 without a matching publishable key, holds, the
+  response (`{url, orderId, orderAccess?, holdExpiresAt?}`; the app uses
+  `orderId`).
+- **The payment intent** (`paymentIntentParams`,
+  `lib/server/checkout-attempts.ts`), made after the order, from the stored
+  order, so a retry for the same order sends the same parameters:
+  `amount` = the order's `total_cents` (support included), `currency:
+  "aud"`, `payment_method_types: ["card"]` (`APP_INTENT_PAYMENT_METHODS`:
+  cards, which Apple Pay and Google Pay are to Stripe; never the
+  Dashboard's automatic methods, which would admit delayed methods that
+  need no redirect, such as BECS Direct Debit or PayTo, once switched on
+  there: a payment `processing` for days, then failing, would outlive the
+  pay deadline), `metadata: {orderId, eventId}`; a destination
+  order gets `application_fee_amount` (booking fee + support) and
+  `transfer_data.destination`, a `transfer` order (`DELAYED_PAYOUTS`)
+  `transfer_group: orderId` instead, as for a session. No `customer`,
+  ephemeral key, `setup_future_usage` or `receipt_email`: anyone holding
+  the order id can load the sheet, so no saved card is ever offered, and
+  the ticket email is ours. Stripe idempotency key
+  `payment-intent-<orderId>`, `STRIPE_SESSION_REQUEST`. The fee change
+  guard is kept: before Stripe is called, the order's lines are priced by
+  `lib/fees.ts` as a session's would be, and a kept order whose stored
+  total no longer matches is ended (409 `checkout_expired`). Stripe errors
+  are handled as for a session (503 and the order kept, or released for
+  seats; 500 and released; 500 and released without a client secret).
+  A payment intent that was made but never handed out, with its id known
+  (Stripe gave no client secret, or `finish_checkout_attempt` found the
+  order closed meanwhile: 409 `checkout_expired`), is cancelled, best
+  effort (`cancelUnusedPaymentIntent`, `UNUSED_INTENT_CANCEL_REQUEST`: 10
+  seconds, no retry; a failure is logged by type, code and short
+  reference, never thrown). Not on `lost` (another request holds the
+  attempt and gets the same payment intent back).
+  Tests: `expectIntentPaymentOptions` (`tests/server/helpers/api.ts`).
+- **One column.** The payment intent's id is recorded where a session's is,
+  `orders.stripe_checkout_session_id`, by `finish_checkout_attempt`. So the
+  refund policy lock (`event_has_payable_orders`), same-key reuse and
+  replay, the purge and the sweeper's claim cover it with no SQL change.
+  Code tells the two apart by prefix (`isPaymentIntentId`: `pi_` against
+  `cs_`) only where Stripe is called. The attempt replays until the pay
+  deadline (a payment intent has no expiry of its own). Anything reading
+  that column as "a Checkout Session id" (a runbook, a support query) must
+  allow for `pi_` ids.
+- **`GET …/payment`** for a `pi_` order, after the same rate limits and
+  deadline handling: the payment intent is retrieved
+  (`BUYER_STRIPE_REQUEST`). `requires_payment_method`,
+  `requires_confirmation`, `requires_action` → `open` (or `unavailable` /
+  `sold_out` as for a session), with the payment intent's `clientSecret`,
+  `expiresAt` = the pay deadline, and `paymentSheet: {publishableKey}`
+  (`OrderPaymentSheet`), the server's own key (`Deps.stripePublishableKey`,
+  matched to the secret key's mode by `checkPublishableKey`), so the app
+  never builds one in and test and live can't be mixed; a 503 when the
+  server has no matching key. `succeeded` → `processing`; `processing` →
+  `processing`, `delayed: true`; `canceled` → `closed` (`ended`). The web
+  payment page (`components/checkout/CheckoutPayment.tsx`) shows "This
+  checkout was started in the Sheltüh app" for an answer with
+  `paymentSheet` and never mounts Stripe's form for it.
+- **Closing** (`closeStripeSession`, `lib/server/handlers/orders.ts`, now
+  for either kind): a payment intent is cancelled
+  (`cancellation_reason: "abandoned"`); when Stripe refuses, it's read
+  back: `canceled` counts as expired (released), `succeeded` as complete
+  and paid (left to the webhook), `processing` as complete and not yet
+  paid (nothing released); anything else (a payment under way, 3D Secure
+  open) or no answer throws, so nothing is released. The cancel route
+  (Back), the deadline read (`unconfirmed` on a throw) and the sweeper
+  (`lib/server/handlers/checkout-expiry.ts`) all use it. The sweeper's
+  outcomes and back-off are as for sessions (a missing payment intent
+  counts as `missing`), except that a payment intent still `processing` is
+  recorded as an `error` (counted `failed`), not `complete`: it's looked at
+  again with the same back-off (2 minutes, doubling to an hour) until it
+  succeeds (then `complete`, left to the webhook) or fails, when Stripe
+  makes it payable again (`requires_payment_method`) and the next run
+  cancels it and releases the order. The deadline read and Back ask again
+  on their next call too. Cards rarely sit in `processing` at all; this
+  covers the few that do.
+- **The webhook.** `payment_intent.succeeded` and
+  `payment_intent.canceled` (`handlePaymentIntentEvent`) are acted on only
+  when the payment intent is the one recorded on the order its
+  `metadata.orderId` names; everything else is acknowledged and ignored,
+  above all each web Checkout Session's own payment intent (a `transfer`
+  order's carries the same metadata), which its `checkout.session.*`
+  events settle. `succeeded` takes the session's paths: an
+  `oversold_refund_required` order retries its refund; a `failed` order
+  (cancelled, closed at its deadline, or a money mismatch) is refunded in
+  full (`refundPaymentForFailedOrder`); a pending one is fulfilled only
+  when `amount_received` and `currency` are its stored total in AUD
+  (`moneyMismatch`, which now takes amounts so both kinds share it), else
+  `fail_mismatched_order` and a full refund. The order's own email is
+  used (the app always sends one). `canceled` fails a pending order and
+  releases a seated order's holds (`failPendingOrder`, shared with
+  `checkout.session.expired`). `payment_intent.payment_failed` isn't
+  subscribed to (and is ignored if sent): the buyer can try again in the
+  same sheet, and a payment intent that is still payable at the pay
+  deadline is cancelled by the deadline read, Back or the sweeper (which
+  rechecks one it found `processing`, above). `charge.refunded` and the
+  refund events need nothing new: fulfilment records the payment intent on
+  the order as for a session.
+  - **An outer bound.** A payment intent has no expiry of its own, so a
+    pending order whose payment succeeded later than a web Checkout
+    Session could have been paid (`APP_PAYMENT_LATEST_MINUTES` from the
+    order's creation: `GA_CHECKOUT_SESSION_MINUTES`, 33, for general
+    admission, `SEAT_HOLD_LIMITS.stripeSessionMinutes`, 31, seated) is
+    failed (seats released) and refunded in full
+    (`refundPaymentForFailedOrder`, reason `paid_after_order_failed`)
+    instead of fulfilled: our cancel at the deadline never landed (Stripe
+    unreachable, no sweeper). "When" is the Stripe event's own `created`,
+    so a redelivery days later is judged by when the payment happened.
+    Between the pay deadline and this bound a payment is fulfilled, as a
+    session's would be.
+  - **Not the order's payment intent.** One whose `metadata.orderId` names
+    an order that records no Stripe object, or another payment intent, is
+    logged by short reference (never its id) and, when it succeeded, a
+    `manual_refund_required` payment exception is raised (one open per
+    order, with the payment intent's id and `details.reason`
+    `unrecorded_payment_intent`) with an ops alert; nothing is fulfilled
+    or refunded automatically. An order that records a Checkout Session
+    (`cs_…`) is the web's: its payment intent is ignored silently.
+- **Deploy order:** the server with `APP_PAYMENT_SHEET` unset, then the
+  Stripe webhook endpoint's `payment_intent.succeeded` and
+  `payment_intent.canceled` events (test and live mode,
+  `docs/supabase-setup.md` §2, `docs/DEPLOYMENT.md`), then card-testing
+  protection for the path (above), then `APP_PAYMENT_SHEET=1` (tried on a
+  Preview deployment in test mode first), and only then an app build that
+  sends `paymentUi`. Without the events, app payments are taken but only
+  settled half an hour later, with an alert ("Payment checks and alerts"):
+  the payment page and the sweeper find the payment intent `succeeded` and
+  leave the order pending.
+- **Tests:** `tests/server/app-checkout.test.ts` (the switch off: the
+  503 for general admission, seated and free with nothing written or
+  asked of Stripe, the 400 kept, the web's checkout unaffected, an
+  existing app order still payable; the parameters,
+  destination, transfer, support and seated orders; the 400s, the
+  cross-mode 422, the 503s; Stripe errors, the kept order's retry and the
+  fee guard; each payment intent status on `…/payment`; the deadline, Back
+  and the sweeper; the webhook's paths, a web payment intent ignored,
+  `charge.refunded`; the card-only method list; an unused payment intent
+  cancelled; Stripe's `idempotency_error` for a kept order retried with
+  different parameters; a `processing` payment intent rechecked by the
+  sweeper until it fails (cancelled, released) or succeeds; the outer
+  bound; a payment intent that isn't the order's; logs; and, with
+  `TEST_DATABASE_URL`, the webhook
+  racing the sweeper, the payment page and Back, a double press, two
+  deliveries at once, and a seated release race), plus cases in
+  `checkout-attempts`, `checkout-expiry`, `payment-refunds` and
+  `order-transfers` (an app transfer order through the payouts job's
+  charge check).
+
+### Accepted risks (app checkout)
+
+- **No Stripe-side expiry.** A Checkout Session expires at 31 or 33
+  minutes whatever we do; a payment intent never does. Its bound is our
+  own cancel: the deadline read, Back, and the sweeper every 2 minutes
+  (without `CRON_SECRET` or Vercel Pro, only the first two). A payment
+  taken on an order we've failed is refunded in full automatically, and so
+  is one on a still-pending order past the webhook's outer bound
+  (`APP_PAYMENT_LATEST_MINUTES`, above).
+- **Cancelling mid-3D Secure** (a payment intent in `requires_action`
+  when the deadline passes): Stripe refuses or accepts the cancel; we
+  release nothing on a refusal (`unconfirmed`, retried). What Stripe does
+  with a challenge still open in the sheet is unverified: the owner's
+  sandbox run on an EAS build covers it.
+- **The order id is the credential**, as on the web: whoever holds it can
+  load the sheet (never a saved card) and pay for the order, nothing more.
+- **Orphan payment intents whose id we never learnt.** When Stripe didn't
+  answer the create call (timeout, connection error, 409, rate limit), it
+  may still have made the payment intent. A general admission order is
+  kept and its retry gets that same payment intent back (same idempotency
+  key); a seated order is released at once, and an order nobody retries is
+  closed by the sweeper with nothing to cancel. Either way the payment
+  intent stays in Stripe awaiting a payment method, uncancelled: we have no
+  id to cancel, and repeating the create to learn it would make one where
+  none exists. Nobody holds its client secret (only `GET …/payment` hands
+  one out, for the payment intent recorded on a pending order), so nobody
+  can pay it; were it somehow paid, the webhook raises
+  `manual_refund_required` (above). Ones whose id we know are cancelled.
 
 ## Buyer email checks
 
@@ -2030,6 +3147,118 @@ and the device that paid keeps a token for the order in its browser storage.
   break the SQL editor runbook's filename order. No project ran it under the
   old name.
 
+## Payment checks and alerts
+
+Alerts that have no payment exception behind them go through
+`lib/server/ops-notice.ts`: a log line, a Sentry issue (when it's on) and an
+email to `OPS_ALERT_EMAIL`, holding short order references and Stripe's own
+ids, never a buyer's details. A notice can name its own area and button (the
+default is payments, and Stripe). One that would repeat is logged each time,
+and told to Sentry and emailed once per window (`platform_rate_limits`, bucket `ops_notice:{key}`, kept a day, so no
+window is longer); a failed email gives its turn back. Where the alert mustn't
+be lost, `emailOpsNoticeOnce` sends it before going on and records it only
+once it has gone.
+
+- **Stripe's mode.** Every webhook event is checked against the secret key's
+  mode before anything is read or changed (`webhookModeAction`,
+  `lib/server/stripe-keys.ts`), by the event's `livemode` and its object's:
+  - a live event on a deployment with a test key is a **500** and an alert:
+    nothing is settled with the wrong key, and Stripe delivers it again for
+    up to 3 days, so it settles once the key is right;
+  - a test event where only live payments count (a live key, or Vercel's
+    Production) is a **200** that changes nothing, with an alert, unless it's
+    a connected account's (Stripe sends those to live Connect endpoints too).
+  - On Production a test secret key also turns card checkouts off (503), so
+    nobody starts a payment that wouldn't be fulfilled.
+    `STRIPE_ALLOW_TEST_MODE=1` allows test payments there for a smoke test.
+- **A payment whose webhook never settled its order** (the event was lost, or
+  kept failing here). From half an hour after the order, the
+  checkout-expiry cron (`settleUnreportedPayments`,
+  `lib/server/handlers/payment-recovery.ts`) asks Stripe about orders still
+  pending whose checkout the sweeper found complete, at most every 30
+  minutes each, for two weeks. Those paid are alerted about, then settled by
+  the webhook's own functions (the same amount check, `fulfil_order` and
+  refund keys), so the event arriving as well changes nothing twice. A session
+  stays `paid` whatever happens to the money later, so its charge is read
+  first (`findUnreportedPayment`):
+  - refunded: recorded as its `charge.refunded` would have been, so in full
+    the order becomes `refunded` and nothing is issued, and in part the
+    tickets are issued with a `partial_refund` exception ("Before the payment
+    is recorded", below);
+  - disputed (`payment_disputed`), for an event that has ended
+    (`event_ended`), or not readable, or whose session names another order
+    (`payment_unchecked`): a
+    `manual_refund_required` exception with that reason, alerted once.
+    Nothing is issued, emailed or refunded, and the order stays `pending`
+    until a refund in Stripe settles it or a person does. So does one that
+    still can't be checked or settled a day after the order
+    (`payment_unchecked`), unless it's flagged already. A `payment_unchecked`
+    exception closes by itself (`closeUncheckedPayments`) once the order's
+    tickets are issued or its refund is made, by its event or by this. It
+    never replaces an open one about another payment of the order
+    (`unrecorded_payment_intent`), nor closes when it's about one.
+  The charge is read again just before the order is settled. The alert leaves
+  out orders already flagged, and is waited for at most 5 seconds. A run stops
+  starting work at its time limit (15 seconds), but always settles one order
+  it found; one it didn't reach is the next run's. `docs/runbooks.md`, "Paid
+  orders that were never confirmed", lists what's waiting.
+- **Disputes (chargebacks).** `charge.dispute.created` and
+  `charge.dispute.closed` are each emailed to the admins once
+  (`lib/server/handlers/disputes.ts`; an event resent more than a day later is
+  emailed again): the order's reference, the amount,
+  Stripe's reason and the date to answer by. A dispute has a deadline, so if
+  the email can't be sent the webhook answers 500 and Stripe delivers it
+  again. It's also kept as a `payment_dispute` payment exception
+  (`record_payment_dispute`), resolved by itself when it's won. Nothing is
+  refunded, voided or taken from the organiser automatically. One closed in
+  our favour whose payment no order has on record says to look for an open
+  exception: its buyer may have paid without getting tickets.
+- **Checkouts nobody paid.** The name and email typed into a card checkout
+  that was never paid are cleared 30 days after it was made
+  (`UNPAID_DETAILS`, `lib/server/handlers/unpaid-details.ts`;
+  `clear_unpaid_order_details`), hourly after the checkout sweep. The order,
+  its choices and amounts stay. A pending one counts only when its checkout
+  was a test-mode one the sweep has given up on (Stripe says it doesn't
+  exist). Any order with a sign of a payment, and every other pending one, is
+  left alone.
+- **Connected accounts' events** come from a second endpoint with its own
+  signing secret (`STRIPE_CONNECT_WEBHOOK_SECRET`, optional, tried after the
+  first). An event with an `account` never touches an order:
+  `account.updated` re-reads that host's account and sets
+  `organisers.payouts_enabled` (`syncConnectedAccount`), as opening Payouts
+  does; anything else is a 200 that changes nothing. A host whose payouts
+  Stripe pauses can't sell paid tickets until they're back (checkout's 409),
+  so if they have a paid event on sale the admins are emailed, at most once a
+  day per host; if that email fails, the event is a 500 and comes again. An
+  event signed with this secret but with no `account` is our own, sent to the
+  wrong endpoint: a 500 and an alert until the endpoints or their secrets are
+  put right, so none is lost.
+- **Telling the buyer.** An order charged but not fulfillable (sold out, or
+  the event stopped taking bookings, before the payment) gets one email
+  saying so and that they'll get everything they paid back
+  (`lib/server/order-refund-email.ts`), queued before the refund is asked
+  for. It's the order's `ticket_email` job (one per order), which sends this
+  instead of tickets; a paid order refunded later in Stripe's dashboard
+  doesn't get it.
+- **Our own refunds that don't go through** (an order charged but not
+  fulfillable, or paid after it had failed). One that ends `failed`,
+  `canceled` or needing action is a `refund_not_completed` exception (below).
+  One Stripe refuses when asked (a 4xx) is a `manual_refund_required`
+  exception, reason `refund_refused`, alerted once per order however often
+  the event is redelivered; once a person refunds it in full in Stripe, its
+  `charge.refunded` marks the order `refunded` (`settleRefundByPerson`). One that never reached Stripe is tried again
+  hourly by the checkout-expiry cron
+  (`lib/server/handlers/payment-recovery.ts`, the same idempotency key) from
+  an hour to 16 days after the order, and becomes an exception, reason
+  `refund_unconfirmed`, after a day. One Stripe says was already refunded in
+  full is recorded on the order and not asked about again. Only one
+  `manual_refund_required` exception is open per order: raised again for
+  another reason, it takes that reason and is alerted about again. Once an
+  admin resolves a `manual_refund_required` exception for a payment, no automatic
+  refund of it is asked for again, however often its event comes
+  (`settledByPerson`): refund these only in Stripe, where a second refund of
+  the same payment is refused.
+
 ## Refunds made in Stripe
 
 Refunds of paid orders are made in the Stripe dashboard (there's no refund
@@ -2040,9 +3269,10 @@ carries its payment intent, its cumulative `amount_refunded`, and `refunded`
 
 - **Order states.** `pending` → `paid` (fulfilled) → `refunded` (refunded in
   full). The automatic path for orders that couldn't be fulfilled is
-  separate and unchanged: `oversold_refund_required` → `refunded`, settled by
+  separate: `oversold_refund_required` → `refunded`, settled by
   `refund.updated` / `refund.failed` by refund id. `charge.refunded` only
-  ever changes a `paid` order.
+  ever changes a `paid` order, or one whose refund was left to a person (a
+  `manual_refund_required` exception), refunded in full by hand.
 - **Full refund** of a paid order: it becomes `refunded`, the amount is
   recorded, and its inventory is released (each line item's quantity off its
   ticket type's `quantity_sold`), so the tickets can be sold again. Its ticket
@@ -2112,7 +3342,14 @@ carries its payment intent, its cumulative `amount_refunded`, and `refunded`
   order's short reference, amounts, statuses and Stripe's event id: never the
   buyer, the order id or the payment intent). Unset: logged with
   `console.error` and skipped; the exception is still listed. Sent straight
-  after the response and by the outbox cron.
+  after the response and by the outbox cron. Known limit: a long outage with
+  many paid orders can use up the day's 20. The exceptions past them aren't
+  emailed, so after an outage read the list, not only the emails.
+- **Known limit: a host whose Stripe account has changed.** A refund that
+  arrives before its order's payment is recorded is held only when the payment
+  went to an organiser's current account. For an older one it isn't matched:
+  the webhook logs and ignores it, and the check for payments that never
+  settled leaves the order to a person (`payment_unchecked`).
 - **Idempotent.** Stripe redelivers: a delivery for an order already
   `refunded`, or a partial one that doesn't raise the recorded amount, is
   `unchanged`. Two deliveries at once serialise on the order row, so
@@ -2155,9 +3392,9 @@ carries its payment intent, its cumulative `amount_refunded`, and `refunded`
 
 ### Accepted limits (refunds)
 
-- **Disputes (chargebacks) aren't handled.** `charge.dispute.*` is ignored: a
-  disputed order stays `paid`. Handle disputes in the Stripe dashboard; if
-  one is lost, refund-and-void isn't automatic.
+- **Disputes (chargebacks) are only alerted about** ("Payment checks and
+  alerts"): a disputed order stays `paid`. Handle disputes in the Stripe
+  dashboard; if one is lost, refund-and-void isn't automatic.
 - **Partial refunds don't void anything.** No ticket is cancelled and no
   inventory released for a partial refund, since we can't know which tickets
   (or whether the tickets at all, rather than Support Sheltüh) it was for.
@@ -2208,9 +3445,8 @@ carries its payment intent, its cumulative `amount_refunded`, and `refunded`
 
 ## Free tickets
 
-Free tickets are rate-limited without IP addresses (forwarded headers are
-only trustworthy when Vercel is the first hop, and shared Wi-Fi puts many
-people behind one address) and without a CAPTCHA
+Free tickets are rate-limited by account, by email address and platform-wide,
+with a generous limit per visitor beside them, and without a CAPTCHA
 (`lib/server/handlers/free-orders.ts`,
 `supabase/migrations/20261014000100_free_order_protection.sql`,
 `supabase/migrations/20261017000000_free_order_caps.sql`):
@@ -2248,13 +3484,44 @@ people behind one address) and without a CAPTCHA
   `@`, as for `+promo@…`, the whole local part is kept) under an advisory
   lock on (event, person); 3 unconfirmed links per address per hour; 60
   confirmation emails per hour and 400 per 24 hours platform-wide (503
-  either way; `FREE_LIMITS` in `free-orders.ts`). The platform caps are
+  either way, suggesting signing in, and an ops notice at most once a window;
+  `FREE_LIMITS` in `free-orders.ts`). The platform caps are
   checked (read-only) before anything about the address, so their 503 is
   the same whichever address asks, and they're only taken for a link that's
   about to be sent.
-- **No enumeration**: a guest is never told anything about an address's
-  history. Over the hourly link limit, the response is the same 202 and no
-  email is sent (the owner already has 3 links). The per-person cap is only
+- **Per visitor**: a guest's bookings also count against their connection
+  (its keyed IP address, `lib/server/client-limits.ts`): 300 a day
+  (`FREE_LIMITS.perClient`) of the platform's 400, so one visitor can't use up
+  the whole day. A queue at a door is one connection (the venue's Wi-Fi, or a
+  phone network's shared address), so there's no hourly limit per visitor:
+  the platform's own 60 an hour comes first, and 300 is five such hours in a
+  row. Only bookings sent a link count, so mistakes, refusals and one address
+  asked for repeatedly cost the people behind them nothing. They're counted
+  after the response, so a count that fails (logged) never costs a guest
+  their email, and bookings made at once can pass the 300 before they're
+  counted: by at most what's left of the platform's hour. The platform's caps
+  are the hard bound, taken atomically with each booking. Over it: 429 `client_rate_limited`, the same whatever the address, nothing
+  recorded.
+  A booking with an `Idempotency-Key` is recorded under it even when the
+  address had used up its links ("Checkout idempotency", "Free orders"), and
+  those take nothing from any cap, so one visitor also gets 10 keyed bookings
+  an hour per email address (`FREE_LIMITS.perClientAddress`), links sent and
+  used up counted alike and in the same transaction
+  (`request_free_order_once`). Past that: 429 `client_rate_limited`, nothing
+  written. It depends only on what that connection asked for, so it doesn't
+  say whether the address had used up its links, and nobody else on the
+  connection is held up.
+  Members booking with their own email aren't counted. The daily limit fails open without
+  a client IP or the secret, like the other per-client limits.
+- **No enumeration, but for the same connection**: a guest isn't told
+  whether an address has booked before or has used up its links. Over the
+  hourly link limit, the response is the same 202 and no email is sent (the
+  owner already has 3 links). The exception is the limit of 10 an hour per
+  connection and address: someone on the same connection who already knows an
+  address can, by booking with it until they're refused, count the bookings
+  made with it from that connection in the last hour. Accepted: it takes
+  sharing the connection, says nothing about which events, and the
+  alternatives would hold up a venue's Wi-Fi or leave the records unbounded. The per-person cap is only
   reported at confirmation, to whoever holds the emailed link.
 - The confirmation email is sent straight after the response (`Deps.defer`),
   so the 202 never waits on SMTP. If it can't be sent, the pending order is
@@ -2316,11 +3583,11 @@ people behind one address) and without a CAPTCHA
   check. **Recommended later step, not built and needing the owner's
   approval:** a bot check (e.g. Cloudflare Turnstile) on the guest free
   path only.
-- **Alerting is manual.** A burst of `platform_hourly_limit` or
-  `platform_daily_limit` refusals means guest free bookings are being
-  refused for everyone. Watch `private.free_order_refusals`
-  (`docs/supabase-setup.md`); an automated alert on those two reasons is
-  advised but not built.
+- **The admins are emailed when a platform cap is reached**, since guest
+  free bookings are then refused for everyone: an ops notice, at most one per
+  cap in its own window (`raiseCapReached` in `free-orders.ts`). The other
+  refusals are only counted: `private.free_order_refusals`
+  (`docs/supabase-setup.md`).
 - **Timing.** The platform-cap 503 doesn't depend on the address, and the
   link is emailed after the response, so no outcome waits on SMTP. What's
   left is a few milliseconds of database work: an address-limited request
@@ -2341,13 +3608,17 @@ UI states in `docs/design/brand-direction-one.md` §6.11).
 
 - **Sold-out data.** Public event payloads (the feed, `slug`, favourites,
   organiser profiles, trending) carry, per ticket type, `soldOut` and
-  `remaining` only when 10 or fewer are left (`REMAINING_SHOWN_AT_MOST`; 0
+  `remaining` only when 10 or fewer are unsold (`REMAINING_SHOWN_AT_MOST`; 0
   when sold out), so an exact large stock (and, through it, sales) is never
   shown; and the event's `soldOut`: every ticket type sold out (false with
   no ticket types, and always for an external event). What's left is
-  `quantity_available − quantity_sold`: pending orders, paid or free, hold
-  nothing (inventory is only taken in `fulfil_order`), so there are no holds
-  to subtract. `quantityAvailable` is still the capacity. Organiser and admin
+  `quantity_available − quantity_sold`, less the people in other checkouts'
+  live general admission holds (`ticket_left` in the event select; never
+  below 0), so a tier can show 0 left without being `soldOut`, which stays
+  sold-based ("General admission holds"). With more than 10 unsold,
+  `remaining` is sent only as 0 (all of them held), never as what's free
+  beside the holds. `quantityAvailable` is still the
+  capacity. Organiser and admin
   records are unchanged. The server computes no "from" price; the browser's
   `lib/pricing.ts` must skip sold-out tiers.
 - **Who can join.** Only a published, Sheltüh-ticketed event that hasn't
@@ -2376,7 +3647,9 @@ UI states in `docs/design/brand-direction-one.md` §6.11).
   only for a link that's about to be sent). The link is emailed straight
   after the response (`Deps.defer`), so the 202 never waits on SMTP; one
   that can't be sent is dropped (it doesn't use the address's cap) and
-  logged, with no address. Members joining with their own verified email
+  logged, with no address. Guest joins are also capped per visitor, 15 an
+  hour and 65 per 24 hours (429 with `Retry-After`), so one visitor can't
+  use up everyone's. Members joining with their own verified email
   send nothing and aren't capped.
 - **Status and leaving.** `GET …/waitlist/status` (signed in): on the list by
   account, or by exactly their verified email, ignoring case (a guest link
@@ -2499,7 +3772,9 @@ Who sees what:
 
 - The public sees only a count (`{count, closed, countHidden}`), and not even
   that below 3 people: `count` is then 0 with `countHidden: true`, so 0, 1
-  and 2 look the same.
+  and 2 look the same. The feed (`GET /events`) carries the same count as an
+  item's `goingCount`, only from 3 and only while open (absent otherwise), up
+  to the feed's CDN window (about 3 minutes) behind.
 - Verified members with a profile that isn't suspended see display names,
   paginated (at most 50 a page), with an opaque per-event `attendeeId`, and,
   only for a member who made their member profile visible, its `profileId`
@@ -2523,6 +3798,173 @@ Who sees what:
 
 An external-ticket event has a smaller, separate signal: see "Going on
 external events" under "External ticketing". It shares only the threshold.
+
+### Straight after buying
+
+The order's page offers it too (`components/whos-going/BookedGoing.tsx`,
+state in `useBookedGoing.ts`): "Who’s going", straight
+after the ticket (beside it from 768), so it's what the share prompt closes
+on. The same endpoints and rules as the event page, no others. With a profile
+it's one tap; without one, a display name (starting from the order's buyer
+name), the 18+ box (never ticked) and the button; signed out, "Sign in to show
+you’re going". Nobody is added without pressing the button. Someone already on
+the list is told so just after buying, and sees nothing on later visits.
+
+- **Hidden** when it can't work: `going` is `closed`, `/going/me` says neither
+  `going` nor `eligible` (another email, not verified, suspended), the event is
+  external, ended or unlisted, or any of those lookups fails. The share and the
+  ticket never wait for it. The faces are extra: refused or rate-limited, it
+  goes without them.
+- **Signing in** comes back with `/checkout/success?going=1`; the order id
+  stays in the tab (`lib/ticket-transfer-return.ts`, as for sending a ticket),
+  never in `next`. The page then drops `going` from the address, so a reload
+  starts at the ticket. If they came back with another email than the order's
+  (`lib/order-account.ts`, by what the page already shows) and that account
+  isn't eligible, it says which email it needs, with Switch account. Only
+  then: an ordinary visit, a suspended member or a failed lookup shows nothing.
+  In a tab that kept no order (the link opened in a new one), it says to open
+  the ticket from its email or My tickets.
+- **Its token** is the account's the page shows (`useAccountToken`), and it's
+  "on the list" only once the `PUT`'s answer says `going`.
+- **A guest needs an account** with the buying email: a profile and an opt-in
+  belong to a member, so there's no way to add an order without one.
+
+Tests: `tests/BookedGoing.test.tsx`, `e2e/easier-going-opt-in.spec.ts`.
+
+### The organiser's setting
+
+`events.whos_going_enabled` is no longer admin-only (Dec 2026,
+`20261219000200_event_whos_going_setting.sql`). The organiser's "Show Who's
+Going" (`PUT /api/events/{id}/whos-going {shown}`,
+`lib/server/handlers/whos-going-setting.ts`, `private.set_event_whos_going`)
+turns it off, or on again, for their own Sheltüh-ticketed event, at any
+status; it's saved at once (not part of the edit form) and returns
+`{eventId, shown, locked, updatedAt}` (the change moves `updatedAt`, so the
+editor's next `expectedUpdatedAt` is that). `whos_going_locked` is an
+admin's switch-off (`docs/supabase-setup.md`): turning it on is then 409
+`code: "whos_going_locked"` ("Sheltüh turned this off for this event.
+Contact support."); check `events_whos_going_locked_off` means locked is
+always off. The migration locked every event an admin had switched off. An
+external event is 409 `code: "external"`. Organiser share lock, then the
+event (for no key update); asking for the current value is `unchanged`
+(nothing written); then the account's allowance (30 an hour) and the
+event's (10 a day), taken last; the change is logged `edited` by the
+organiser's account (`changes.whosGoing`, old and new booleans). Opt-ins
+are kept while it's off, so turning it on restores them.
+`EventRecord.whosGoingShown` / `whosGoingLocked` are on the organiser's and
+admins' records. `PublicEvent.whosGoingShown` (Dec 2026, additive) is the
+same switch on every public event payload, the feed and every other list
+and the single event (`toPublicEvent`: `whos_going_enabled`, so false too
+while locked); never the lock or why. Always sent; absent (older payloads)
+means shown. The web's cards leave their going row ("Who’s going?", a count)
+out when it's false, as for ended and external events
+(`lib/event-card.ts` `cardHasGoingRow`). The Expo app (`mobile/`) reads the
+same payload and doesn't use it yet: its cards can read it the same way.
+
+### Interested (going without a ticket)
+
+Dec 2026: the app's "Are you going too?" sheet had "I'm going" for external
+events (`external-going`) and Who's Going for ticket holders (`going`), and
+nothing for a fan without a ticket on a Sheltüh-ticketed event. This is the
+"Going on external events" design applied to them
+(`20261231000000_event_interest.sql`, `lib/server/handlers/interest.ts`,
+client in `lib/api/going.ts`).
+
+- **What it is.** A signed-in member with a verified email taps "I'm going"
+  (and taps again to undo). Count only: no names, faces, messages, profiles
+  or ticket check, and a tap never puts anyone on the Who's Going list or in
+  its `count`. No response says who tapped, and the count moves on its own
+  (never in step with the names list; see "Counted separately"), but a
+  small total can still be narrowed down by someone who knows who might
+  have tapped: see "Accepted risks (interested)".
+- **When.** The event must be published, Sheltüh-ticketed and not ended.
+  Undo always works (an unpublished or ended event too). Not tied to the
+  organiser's "Show Who's Going" switch: that hides names, and this has
+  none.
+- **Counted separately.** A ticket holder may tap it too (the API doesn't
+  look up tickets for it). `interestedCount` is every live tap, with no
+  exclusion, so a member on Who's Going who also tapped is in both `count`
+  and `interestedCount`, and the two must never be added together. (Dec
+  2026 security review: it used to leave out members counted on Who's
+  Going, so when one of them left Who's Going `count` fell by one and
+  `interestedCount` rose by one at the same moment, which named their tap to
+  anyone watching the list.) Suspension, Who's Going being switched off and
+  leaving Who's Going change `count` only.
+- **Never a ranking signal.** `interestedCount` is shown on the event page
+  only. It isn't part of trending (`trending.ts`), the feed's `goingCount`
+  (`public-events.ts`) or any ordering, and mustn't become one: a tap needs
+  no ticket. `INTERESTED_COUNT` in `going.ts` says so.
+- **Data.** `private.event_interest` (see the tables above), changed only
+  through `set_event_interest` and `unset_event_interest`; the caller's
+  state read through `event_interest_state`; the count by `GET
+  /events/{id}/going` in its one statement (`INTERESTED_COUNT`, a correlated
+  count on the primary key's leading `event_id`). Deleted with the event or the account (on
+  delete cascade) and by `purge_social_data` 30 days after the event ends.
+- **API.**
+  - `GET /events/{id}/going` adds `interestedCount: number | null`: every
+    live tap (a person on Who's Going may be in it too), null below
+    `GOING_COUNT_THRESHOLD` (3, the same rule as `count` and the feed's
+    `goingCount`, applied by `shownCount`), and null for an external or
+    ended event. It is independent of `closed`. `GET
+    /events/{id}/external-going` never carries it.
+  - `GET`, `PUT` and `DELETE /events/{id}/interested/me` return
+    `{interested, open}` (`MyEventInterest`), `private, no-store`.
+    `interested` is the caller's tap (always false once `open` is false);
+    `open` is "Sheltüh-ticketed and not ended".
+  - PUT: 401 signed out, 403 unverified email, 404 not published (or a
+    malformed id), 409 `code: "external"` (use `external-going`) or `code:
+    "ended"`, 429 over 30 an hour. Idempotent: a second PUT is 200 with the
+    same body.
+  - DELETE: 401 signed out, 404 malformed id, 429; otherwise 200 whatever
+    the event's state (unpublished: `{interested: false, open: false}`).
+    Idempotent. No verified email needed.
+  - GET: 401 signed out, 404 not published.
+  - PUT and DELETE share a limit of 30 an hour per member (bucket
+    `event_interest`, separate from `external_going`).
+- **On the website** (Dec 2026, `components/WhosGoing.tsx`). On a
+  Sheltüh-ticketed event, a signed-in member whose verified email holds no
+  ticket sees the same "I'm going" toggle as an external event's
+  (`components/ExternalGoing.tsx`, sharing its `GoingToggle`), with a "Get
+  a ticket" link beside it. Ticket holders keep Who's Going's own "Add
+  yourself". Signed out: "Sign in to say you're going" with the same link
+  `ExternalGoing` uses; unverified email: the same message to verify
+  first. The button shows only while `GET /interested/me` says `open`, so
+  an external or ended event, a failed request, or a server before the
+  migration shows no button and no error. `interestedCount` is shown from
+  three, as "N people said they're going", apart from Who's Going's count.
+- **For the app.** On a Sheltüh-ticketed event: a ticket holder uses Who's
+  Going (`PUT /going/me`); anyone else uses `PUT /interested/me`. Show the
+  two numbers separately, each only when shown (null or hidden below 3):
+  `count` as the ticket holders on Who's Going, `interestedCount` as the
+  people who said they're going. Never add them (a person can be in both)
+  or show a difference between them.
+- **Deploy order.** Migration first. Until it's applied (`eventInterestReady`,
+  `lib/server/schema-ready.ts`), interest reads as closed and has no count
+  (`interestedCount` null; `GET` and `DELETE /interested/me`
+  `{interested: false, open: false}`), and `PUT` answers 503
+  `event_interest_unavailable`.
+- **Privacy Policy wording needed before go-live** (owner/legal), as for
+  external events: tapping "I'm going" records the member's account against
+  the event and shows other people only a total, from three, never their
+  name. The policy shouldn't promise more than that: a small total can
+  still let someone who knows the member guess they tapped (see "Accepted
+  risks (interested)"). The tap is deleted when the member undoes it,
+  deletes their account, or 30 days after the event ends.
+
+### Accepted risks (interested)
+
+- **The threshold can be pushed over with your own taps.** The under-3 rule
+  hides 0, 1 and 2 from the public, but anyone with two verified accounts
+  can tap from both: once the total shows, it minus their own two is how
+  many others tapped (1, or more). The same holds for Who's Going's
+  `count` with tickets, and for external-going. Accepted: it reveals a
+  number, never who, and a verified email per account plus the 30-an-hour
+  limit make it slow to repeat across events. Don't count on the threshold
+  alone to hide a single tap.
+- **The count is live.** A watcher who polls the count while someone they
+  know taps or undoes can link the change to them. Accepted for a count
+  with no names; it's why the count is never tied to the names list (see
+  "Counted separately").
 
 ## Messages
 
@@ -3057,7 +4499,9 @@ external events happen elsewhere: their sales figures are zero.
 `/events/{slug}?ref={code}`. A view or checkout carrying the code is counted
 under it. Deleting a link keeps its numbers (shown without a label); the URL
 still opens the event, but nothing more is counted under it. An event's QR code
-uses one of the 20, labelled "QR code" (see "Event QR codes").
+uses one of the 20, labelled "QR code" (see "Event QR codes"). They're at the
+end of the event's Insights page; the event's More menu links straight there
+(`…/analytics#links`), for a draft too, whose Insights tab is off.
 
 **Sales** come from `paid` orders only (free orders are A$0 paid orders;
 pending, failed, refunded and refund-pending ones are left out), counted on
@@ -3126,6 +4570,137 @@ buyer-paid or absorbed by the organiser, set per ticket type. Either way the
 platform keeps it. The Fees figure sums each order's recorded
 `application_fee_cents`, so a range spanning a fee change mixes both rates.
 
+## Pro plan
+
+(`supabase/migrations/20261229000000_host_plans.sql`,
+`lib/server/host-plan.ts`, `lib/server/pro-billing.ts`,
+`lib/server/handlers/host-plan.ts`, `lib/server/handlers/insights.ts`,
+`lib/api/pro.ts`.) A host is on Free unless an admin gave them Pro or they
+pay for it. Nothing that was free depends on the plan: Pro only adds reports.
+The ticket fee is the same on every plan (`lib/fees.ts`).
+
+**The check.** `getHostPlan` reads the two private tables; `requirePro`
+throws 402 with `code: "pro_required"`. A host has Pro while:
+
+- free access is running (up to the end of its last day in Melbourne), or
+- the copy of their subscription says `active` or `trialing` (a cancelled
+  one stays `active` in Stripe until the day it was paid to), and it isn't
+  more than 3 days past its renewal, or 1 day past a cancelled one's last
+  day: later than that Stripe's event was lost, and it reads as `ended`, or
+- it says `past_due`, for `PRO_GRACE_DAYS` (14) from when we first saw it.
+
+Any other status, one we don't know included, is Free. Pro is offered
+(`billing.available`) to any approved host who doesn't have it, whatever the
+copy says: checkout asks Stripe before refusing. Suspended hosts get
+none of the reports (`requireApprovedOrganiser`) but keep the plan and portal
+routes, so they can cancel. Suspending doesn't cancel a subscription.
+
+**Free access** (`POST /admin/organisers/{id}/pro` and `…/pro/end`): a last
+day (today to two years on) and a reason, both on the organiser's log as
+"Free Pro access". Only for approved organisers; ending works at any status.
+Giving it, and suspending a host, closes the checkout pages they have open.
+
+**Limits.** An account can load 60 of these reports a minute, and 120 of the
+free analytics (`REPORT_LIMITS`, `lib/server/report-limit.ts`): 429 with
+`Retry-After`, taken after every other refusal. One report runs two queries at
+a time, so it never holds the whole pool.
+
+**The reports** (`GET /organisers/me/events/{id}/insights` and
+`…/insights/compare`) are counts and times, never a buyer. Sales are defined
+as in "Organiser analytics": `paid` orders by when they were placed, tickets
+in people, money less partial refunds.
+
+- *Sales pace*: running totals by days before the event, in its own time
+  zone, beside the host's 5 newest earlier events that are over, still
+  published and sold here. `atThisPoint` compares at exactly the same
+  distance, in time that passes; it's null for an event that wasn't live yet
+  that far ahead. `usual` needs 3 earlier events of 30 or more tickets that
+  were.
+- *When tickets sell*: by hour and weekday in the event's zone. `enough` from
+  100 orders.
+- *Arrivals*: check-ins by quarter hour, with `door` (`lib/door-scans.ts`)
+  saying whether tickets were scanned at all. `enough` from 50 scanned.
+  Check-in times go 25 months after the event.
+- *Ticket releases*: when each type first went on sale, its first and last
+  sale, and when it first sold out. A type that was waiting when the event
+  went live opened when the one above sold out, or when it was stopped waiting
+  (the logged edits: a lock change or an admin's), whichever came first. What
+  wasn't recorded is `unknown` or null, never guessed: the order of types
+  changed, a change wasn't logged, or the event was taken down and published
+  again with no sale before. `sold_out_at` more than 25 hours after the last
+  order is the back-fill's time, not the sell-out's, unless a logged edit cut
+  the quantity at that moment.
+- *Side by side*: each event's whole life, through the same `totals()` as its
+  own analytics. No conversion rate unless views were counted all along.
+
+Below the minimums (`INSIGHT_MINIMUMS`) the counts are still sent, and the
+screen should draw no conclusion from them.
+
+**The screens** (`components/analytics/pro/`, `components/pro/`,
+`components/admin/OrganiserProAccess.tsx`; the sums and wording:
+`lib/insights.ts`). They read the plan through `useHostPlan`
+(`lib/auth/useHostPlan.ts`), one shared answer per account. Until it says the
+host has Pro, can buy it or has a subscription to manage, every page is
+exactly as it was, loading and failures included, and no report is asked
+for: `tests/ProHidden.test.tsx` compares the markup, and anything new about
+Pro should be added to it.
+
+- The four reports are at the bottom of an event's own analytics; side by
+  side is `/dashboard/analytics/compare`, linked from the overview. An
+  admin's view of someone's analytics has neither.
+- `/dashboard/pro` is the host's plan. With nothing to show it's the "not
+  here" page. Back from paying it asks for up to half a minute whether
+  Stripe has told us, and never offers Pro again meanwhile. A host who isn't
+  approved gets a link to it in place of their dashboard if they've ever
+  subscribed.
+- While Pro is on sale, a host without it sees one line where the reports
+  would be, in the event report and the overview. Nowhere else.
+
+**Billing is off** unless `PRO_BILLING=1` and `STRIPE_PRO_PRICE_ID` are both
+set (`proBillingFromEnv`). Off, `plan/checkout` is a 404 `billing_off`. It's a
+subscription on the platform's own account, bought on Stripe's Checkout page
+and managed on Stripe's customer portal; no connected account is involved.
+Before each checkout the Stripe price must be active, A$, monthly and
+exactly `PRO_PRICE_CENTS` (`lib/plans.ts`, what `/pricing` shows), or nothing
+is sold. The customer is recorded before the checkout opens, existing
+subscriptions are read from Stripe first, and an open page is reused, so a
+host isn't sold two. If it happens anyway the admins are emailed. A page
+stays open an hour at most, and one at another price is closed. Opening the
+customer portal reads the subscription again too.
+
+**The webhook** (the same endpoint). `customer.subscription.created`,
+`.updated` and `.deleted` only say it's time to look: `syncHostPlan` reads the
+customer's subscriptions from Stripe and saves the one that counts, so events
+may repeat or arrive in any order. Overlapping reads are numbered
+(`sync_started`), and an older one never overwrites a newer (`sync_applied`).
+If Stripe can't be read it answers 500 and the event comes again. A customer
+deleted in Stripe has no subscription, and the next checkout makes a new one.
+This runs
+whether or not billing is on. Subscription checkouts (`mode: "subscription"`)
+are never looked up as orders; a refund or payment intent that no order has
+is ignored, as before; a dispute of a Pro payment is emailed as one, not as
+an order that can't be found.
+
+**Order of release.** Before the migration every host is on Free, the reports
+are 402, giving free access is 503 `pro_unavailable`, and nothing can be
+sold (`hostPlansMissing`). An app without this code never reads the tables.
+Turning billing on: `docs/DEPLOYMENT.md`, "Selling Pro".
+
+### Accepted limits (Pro plan)
+
+- Access follows the last state read from Stripe; there's no timed check. If
+  its events stop arriving, a host whose subscription ended early (refunded
+  and cancelled at once, say) keeps Pro until 3 days past the renewal they
+  had paid to, and one whose subscription renewed loses it then, until they
+  open checkout or the billing page or the next event comes. The admins are
+  emailed (once a day at most) when that host next opens the plan page or a
+  report.
+- Suspending a host doesn't cancel their subscription.
+- A renewal's receipt and failed payment emails are Stripe's own (Dashboard
+  settings). The app sends none.
+- Free access and a subscription can overlap if the free access is given
+  second; it doesn't pause what they pay.
+
 ## Event QR codes
 
 A published event's poster code: `/dashboard/events/{id}/qr`
@@ -3187,7 +4762,10 @@ and nothing calls the API.
   size` prints on whatever paper its dialog has chosen.
 - **Slugs are permanent**, which is what keeps printed codes working: a slug
   is chosen once, on create (`withUniqueSlug` in
-  `lib/server/handlers/events.ts`), and no edit (the organiser's or an
+  `lib/server/handlers/events.ts`: the first free of `slugCandidates`, the
+  title's, then with the suburb, the start date in the event's zone, then
+  both, "thread-iv-brunswick-23-jan-2027", at most 87 characters; a random
+  6-character ending only when all are taken), and no edit (the organiser's or an
   admin's) writes it; `tests/server/admin-authoring.test.ts` checks an
   admin's retitle keeps it. Changing that would need redirects from old
   slugs first.
@@ -3327,7 +4905,7 @@ name and email under the buyers' rules).
   (A$), Refunded (A$), Status, Transferred to (the order's holders in one
   cell, "Sam Lee <sam@…> · GA; (hidden) <hidden> · VIP"; still one line per
   order; the page's note beside "Export CSV" says "Includes people tickets
-  were sent to." once sending is on). Built with `toCsv` (every cell quoted; text
+  were sent to." once sending is on), Promo code (the one the order used). Built with `toCsv` (every cell quoted; text
   starting with `= + - @`, a tab or a carriage return gets a leading `'`, so a
   buyer's "=HYPERLINK(…)" or an email starting with `+` is plain text; a BOM for
   Excel). The order of work: a cheap `count(*)` of the listed orders and of
@@ -3380,11 +4958,10 @@ The pages: the Overview is the dashboard's home, `/dashboard`
 `/dashboard/events`; the nav (`lib/organiser-nav.ts`) lists both. Both show
 only what the summaries say: no stand-in numbers, and what they can't say
 (Latte's unexplained "3", who follows) is left out. The Events tab's cards
-keep what the old list said for the undrawn stages (Sheltüh's note, the next
-step, the paid-draft payouts line) and its other actions (View public page,
-Orders, Analytics, Check-in) in a "···" menu per card
-(`lib/organiser-event-card.ts`) until the Manage tabs hold them; `?filter=`
-in the address opens a filter.
+keep what the old list said (Sheltüh's note, the next step, the paid-draft
+payouts line); an event's other places (Orders, Analytics, Check-in) are on
+its Manage page, which the card opens. `?filter=` in the address opens a
+filter. Design: `docs/design/organiser-dashboard.md`.
 
 - **Access.** `requireCaller`, then the caller's own approved organiser
   (`requireApprovedOrganiser`): signed out 401; a member, an applicant, a
@@ -3429,6 +5006,16 @@ in the address opens a filter.
   disputed payment: owner question 45. `free`: Sheltüh-ticketed with ticket
   types all priced 0, or external with `externalFree`. External events have
   no Sheltüh sales: 0 tickets, capacity and gross.
+- **Attendance** (Events tab only, Sheltüh-ticketed events only:
+  `attendance?: { tickets, checkedIn, transfers }`, `ATTENDANCE_SQL`, one
+  read for the page's events alongside the gross one). `tickets`: ticket
+  codes of `paid` orders (a group ticket is one code, unlike `ticketsSold`,
+  which counts people); `checkedIn`: those with `checked_in_at` set (the
+  check-in screen's own rule, `ticketTypeCounts`); `transfers`: accepted
+  `private.ticket_transfers` on paid orders. Counts only. Absent on external
+  events and on the Overview. Indexes: `tickets_event_type_idx`,
+  `ticket_transfers_event_idx` (tests/server/organiser-summary.test.ts "query
+  plans").
 - **The Overview.** `thisWeek` is the last 7 Melbourne days (today
   included): `ticketsSold`, `views` and `viewsUnreliable` from the analytics
   overview's own period query (`organiserPeriod`, so they equal
@@ -3441,7 +5028,9 @@ in the address opens a filter.
   `draftsCount`: the `drafts` filter's count. `performance`: up to 10 live or
   sold-out Sheltüh-ticketed events, soonest first, with lifetime gross and
   tickets sold this week against the 7 days before (`deltaPct` rounded; null
-  when the week before sold nothing). The Overview returns rows for at most
+  when the week before sold nothing). The Overview page no longer shows
+  `performance` (Latte's FINAL Overview, Figma 807:11407, has no Performance
+  column); the API still returns it until the contract is trimmed. The Overview returns rows for at most
   the 100 soonest live events: that caps what is returned, not the work (the
   stage of every one of the organiser's events is still derived to sort and
   filter, and the counts read them all).
@@ -3460,6 +5049,58 @@ in the address opens a filter.
   `tests/server/organiser-summary.test.ts` checks the plans with sequential
   scans discouraged.
 
+## Dates of the same event
+
+The same event on several dates, or in several cities, is one card in every
+list, and its page offers the other dates. It's worked out from the events
+themselves: no table, no step for the organiser (`lib/auto-event-groups.ts`
+is the rule, `lib/server/event-groups.ts` applies it). Each date stays its own
+event, with its own page, address, tickets, orders and payouts.
+
+**The rule**: published events by the same organiser whose titles are the
+same, ignoring case, spaces and trailing punctuation, or are the same once a
+place at the end is left off, if it's that event's own: its suburb, its
+state's capital, or its state ("Fashion Thrift Society Perth" in WA with
+"Fashion Thrift Society Canberra" in the ACT). Never different organisers,
+never a similar title: "Night 1" and "Night 2" stay apart. "Taste of Sydney"
+keeps its place: what's left wouldn't be a name.
+
+**The API**: `PublicEvent.group` `{id, moreDates, title?, cities?}` on the
+feed, trending, an organiser profile's upcoming events and followed
+organisers' events; the single event also has `dates`, soonest first.
+`moreDates` counts the other dates that are published and haven't ended, so a
+draft is never revealed. `title` is the shared name, only when the dates'
+titles differ, there's another date to come, and what's left is a name ("We
+Love Perth" keeps its full title on the card, though its dates still share
+one). `cities` is there only when every date is in a different
+state, when the number is certain. An event with no other date has no `group`.
+**Lists stay one item per event** (the phone app and paging rely on it): a
+client that shows one card per `group.id` folds what it has loaded. The group
+always comes from all the organiser's dates, in one more query for the page
+(`events_organiser_created_idx`), never from the page itself, so `id` and the
+counts are the same on every page and filter. Same CDN windows as before.
+**Grouping is optional**: if that query fails or takes over 2 seconds
+(`EVENT_GROUPS_TIMEOUT_MS`, which cancels it), the events are still answered,
+without `group`, and the error is logged and reported to error tracking.
+Favourites and member profiles don't carry `group`. In lists, an event
+whose other dates all ended in the last `RECENT_EVENT_DAYS` has `moreDates` 0,
+so /events, which lists those too, still shows one card.
+
+**On the web**: `lib/event-group.ts` `onePerGroup` folds a list after its own
+filters and sorting, so the card is the first date that matched. A sold-out
+date gives way to the group's next one with tickets, but never to one in
+another distance band or, with a saved state, another state. It folds /events,
+/search, the home, /swipe, /community, Nearby's list, an organiser's upcoming
+events, the event page's rows and the search suggestions. The map has one pin
+per place (`onePerPlace`). Saved events, past events and link addresses are
+still by date. The card says "5 dates" or "2 cities"
+(`datesLabel`). The event page shows the date on screen as one card, which
+opens the others under it as links (`components/events/EventDates.tsx`, a
+native disclosure); it starts open when that date is sold out or has ended.
+The feed's "Load more" reads past pages that hold only other dates of what's
+shown (at most 10 a press). The demo's sample events are all one-offs, so
+nothing groups there.
+
 ## Trending
 
 The home page's Trending section (`lib/server/handlers/trending.ts`,
@@ -3468,11 +5109,12 @@ The home page's Trending section (`lib/server/handlers/trending.ts`,
 Computed in the database into a snapshot, which the public endpoint serves.
 
 **Sheltüh-ticketed first** (owner decision, December 2026). On the home page,
-Popular right now gives its first two places to trending events ticketed
-through Sheltüh (not `external`), the best-ranked of them after the visitor's
-state preference; everything else keeps its order
-(`sheltuhTicketedFirst`, `lib/home-sections.ts`). The snapshot and the API
-order are unchanged.
+events ticketed through Sheltüh (not `external`) lead the carousel, both as
+Popular right now and as its Coming up fallback; everything else keeps its
+order (`sheltuhFirst`, `lib/home-sections.ts`). With a saved state, every one
+of ours in that state leads, but at most two from elsewhere, so the carousel
+still shows events near the visitor. The snapshot and the API order are
+unchanged.
 
 **Score** `S = R · P · B`, defined only in SQL (`private.trending_*`):
 
@@ -3524,13 +5166,9 @@ favourites).
 
 **Refresh**: Vercel Cron's email outbox run (`GET /api/cron/email-outbox`, after its drain; `GET /api/cron/trending` still works when called, but the payouts job took its `vercel.json` slot) (`CRON_SECRET`, through
 `lib/server/cron-auth.ts`) calls `private.refresh_trending()`. The project is
-on Vercel's Hobby plan, which allows daily crons only, so `vercel.json` runs
-the email run daily at 21:00 UTC (8:00 am AEDT, 7:00 am AEST), so Trending is
-refreshed then, ahead of the 21:30 UTC payouts run. **On the Pro plan, the 5-minute email run refreshes it every
-5 minutes, or add `/api/cron/trending` as a third cron at `*/15 * * * *`.** On Hobby, Supabase Cron can call
-`select private.refresh_trending();` more often instead
-(`docs/supabase-setup.md`). The public list works from a day-old snapshot:
-the read-time checks below keep it correct, it only reacts more slowly.
+on Vercel Pro and `vercel.json` runs the email run every 5 minutes, so the
+snapshot is refreshed every 5 minutes. The read-time checks below keep the
+public list correct whatever the snapshot's age.
 
 **Public read** (`GET /api/events/trending`): the snapshot in rank order,
 re-checked at read time (published, not ended, organiser approved, not
@@ -3621,8 +5259,13 @@ scanner at `/dashboard/[eventId]/check-in` (`components/check-in/*`,
   in, or Not verified (`lib/check-in/door-copy.ts`). An answer the client
   doesn't recognise fails closed (Not verified). A scan that wasn't verified
   keeps its request id for a minute, so scanning that code again replays the
-  server's original answer. The panel for `already_checked_in` offers "Undo
-  check-in" for the ticket's current admission (the result's `checkInId`),
+  server's original answer. While live, the camera and the reader are
+  watched for stopping without an error (`lib/check-in/camera-watch.ts`): the
+  scanner restarts itself once, then says it stopped and offers Resume
+  camera, rather than looking live. A reader that keeps answering but never
+  finds a code can't be told from an empty frame; the door's notice that few
+  tickets are checked in (`lib/check-in/low-scans.ts`) is the backstop. The
+  panel for `already_checked_in` offers "Undo check-in" for the ticket's current admission (the result's `checkInId`),
   as well as Undo on undoable rows in Recent scans.
 - **The app's door** (`mobile/src/door/`, the native app plan) uses the
   same endpoints and the same rules: `scan-machine.ts` is a port of the
@@ -3782,10 +5425,11 @@ scanner at `/dashboard/[eventId]/check-in` (`components/check-in/*`,
     (synced let-ins, reviewed ones, and the guard's record of the server's
     answers), so the guard can forget the oldest codes it saw at a very
     large event.
-  - **Unsynced let-ins exist only on that phone.** Signing out (after a
-    warning with the number) or another account signing in deletes them,
-    and Sheltüh never checks them. A session that simply expires keeps
-    them, encrypted, for the same account.
+  - **Unsynced let-ins exist only on that phone.** Signing out on
+    purpose, from the door or from the app's Me tab (the same account and
+    session; both warn with the number first), or another account signing
+    in deletes them, and Sheltüh never checks them. A session that simply
+    expires keeps them, encrypted, for the same account.
   - **At most 2,000 per event per phone** are kept; when every one of
     them is still waiting to sync or needs review, the phone refuses new
     offline let-ins rather than drop any.
@@ -3934,7 +5578,8 @@ signal. Not for Sheltüh-ticketed events, which keep the real Who's Going.
   `lib/api/going.ts`): `GET /events/{id}/external-going` is public and
   cached like the event page (`PUBLIC_EVENT_CACHE_CONTROL`), `{count, closed,
   countHidden}` (`closed` for a Sheltüh-ticketed or ended event; 404 unless
-  published). `GET`, `PUT` and `DELETE /events/{id}/external-going/me`
+  published). The feed (`GET /events`) carries the same count as an item's
+  `goingCount`, from 3 and until the event ends. `GET`, `PUT` and `DELETE /events/{id}/external-going/me`
   return `{going, open}`, `private, no-store`. PUT needs a verified email
   (403), refuses a Sheltüh-ticketed or ended event (409) and an unpublished
   one (404). PUT and DELETE share a limit of 30 an hour per member (429,
@@ -3942,9 +5587,9 @@ signal. Not for Sheltüh-ticketed events, which keep the real Who's Going.
 - **UI.** `components/ExternalGoing.tsx` sits where Who's Going sits on a
   Sheltüh event (tickets, About, "Who's going", Location, Refunds). Signed
   out, "I'm going" links to sign-in with `next` back to the event. The demo
-  shows a sample count and a disabled button. Event cards show no count for
-  an external event (their going signal comes from the trending snapshot,
-  which has none for them).
+  shows a sample count and a disabled button. The web's event cards have the
+  same going row as every other event's (owner, 25 Dec 2026): the feed's
+  `goingCount` from three, else "Who's going?" (`cardRowGoing`), never faces.
 - **Privacy Policy wording needed before go-live** (owner/legal to add; the
   legal pages are not edited here): that tapping "I'm going" on an event
   whose tickets are sold elsewhere records the member's account against
@@ -4063,6 +5708,178 @@ featured banner crops the photo or shows it whole.
   with a photo goes in `.scene-marker`. `e2e/map-image-focus.spec.ts` checks
   the box the photo actually fills, as well as its `object-position`.
 
+## Event photo sizes
+
+Cards, the feed, the event page and the app used to download every
+organiser photo as stored (up to 2 MB; typically a 1600 px JPEG of
+200 to 550 KB from the browser's downsizer, `lib/image.ts`). Each photo now
+also has WebP copies at fixed widths, made on the server when it's
+uploaded, and every surface asks for the copy its box needs
+(`lib/event-photo-sizes.ts`, `lib/server/event-image.ts`,
+`lib/server/event-image-sizes.ts`,
+`supabase/migrations/20261221000300_event_image_sizes.sql`; tests
+`tests/server/event-image-sizes.test.ts`,
+`tests/server/event-image-sizes-backfill.test.ts`,
+`tests/event-photo-sizes.test.ts`, `e2e/event-photo-sizes.spec.ts`).
+
+- **The copies.** 320, 640, 1280 and 1920 px wide (`EVENT_PHOTO_WIDTHS`),
+  WebP at quality 80, scaled down to fit inside the width by twice the
+  width (`EVENT_IMAGE_SIZE_MAX_ASPECT`, so a very tall image can't make a
+  copy of many megapixels), keeping the photo's shape (never enlarged: a
+  photo smaller than the box is that copy at its own size), sRGB,
+  transparency kept, first frame only, no metadata (sharp writes none).
+  Made from the stored photo (`encodeEventImageUpload`: the upload's
+  re-encode, then its copies, in the same decode slot; the stored photo is
+  decoded once, into the widest copy's box, and each copy is scaled from
+  that, one after another). The stored photo itself is unchanged (its own format, size and
+  `?v=`), and so is the EXIF strip: copies are made from the stripped
+  photo, with the EXIF orientation applied again for rows stored before
+  re-encoding.
+- **Storage.** `private.event_image_sizes`, one row per photo and width,
+  recording the photo version it was made from (`source_updated_at`).
+  Both photo writers (`PUT /events/{id}/image`, `PUT /admin/events/{id}/image`)
+  write the photo as before, then its copies in a statement of their own
+  (`storeEventImageSizes`): only while the stored bytes are still the ones
+  the copies were made from (SHA-256 of `event_images.data`), with the image
+  row held `for share`. That conflicts with a replacement's
+  `for no key update` and a deletion's `for update` (key share, the foreign
+  key's own lock, wouldn't conflict with a replacement): a replacement or
+  removal under way makes the copy writer wait, re-check the row at its
+  newest version and write nothing (the hash no longer matches), and one
+  arriving while copies are being written waits for them, so old copies
+  never land after the new photo's. No deadlock: photo writers take the
+  event row, then the image row, then (a deletion's cascade) the copies;
+  the copy writer takes no event row, and the image row before any copy,
+  upserting copies smallest width first. **Best effort**: if the copies can't be made or
+  saved, the upload still succeeds (a warning is logged with no ids or
+  image data) and the photo is served at every size until the backfill
+  makes them. A separate table rather than columns, so writing copies fires
+  no `event_images_touch_event` (no new event version, no stale admin
+  editor) and no existing writer or function changed.
+- **Serving.** `GET /api/events/{id}/image?v={version}&w={width}`: the same
+  handler, query and access rule as the photo (public once published;
+  before that the owner or an admin with a token, `private, no-store`, 404
+  to anyone else, a matching ETag included). A copy is served only when its
+  `source_updated_at` equals the photo's `updated_at`. **Made on demand**:
+  a photo with no current copy at the width asked for (one stored before
+  copies were made, or replaced by something that makes none: the previous
+  app, `scripts/backfill-event-image-metadata.ts`) has all four made on
+  that first request, from the stored bytes the read already holds, with
+  the upload's own encoder (`encodeSizes`: the same loader check, pixel
+  limit, timeout and output), after the access check, and stored with
+  `storeEventImageSizes` (`makeEventImageSizeOnDemand`,
+  `lib/server/event-image-sizes.ts`); the answer is the copy. So no page
+  depends on the backfill, and a phone never downloads the full-size photo.
+  The cost is one decode and four small encodes of CPU on the first request
+  for a photo, never again. Bounded: only the four fixed widths; slots of
+  their own (`EVENT_IMAGE_ON_DEMAND_CONCURRENCY`, apart from the uploads');
+  requests for the same photo share one encode; a photo that can't have
+  copies (animated, or it doesn't decode) is remembered for an hour per
+  instance. Where no copy can be made (those photos, or the on-demand queue
+  full right now) the photo as stored stands in, with its own type, ETag
+  and hour (`EVENT_IMAGE_CACHE`), so a sized URL always works. A copy at the current `v`:
+  `public, max-age=86400, s-maxage=3600` (`EVENT_IMAGE_SIZED_CACHE`), ETag
+  `"<version>-w<width>"`, 304 on a match (an owner's or admin's 304 on an
+  unpublished event's copy stays `private, no-store`). Any other `v` is a 307
+  to the current one, `w` kept, as for the photo. The URL without `w` is
+  unchanged. Extra event photos have no copies: they're served as stored.
+- **Why a day in the browser and an hour at the CDN (owner's manager
+  decision, not a year or `immutable`).** A copy at a URL never changes (a
+  new photo is a new `v`), so a day spares repeat views the download, and
+  after it a browser revalidates for a 304 without the bytes. The CDN keeps
+  it an hour, as the photo itself, so an unpublish or takedown stops it
+  being served to new visitors within about an hour without a purge, and a
+  browser that already has it stops showing it within a day: the takedown
+  ends everywhere within a day ("CDN windows").
+- **Versions are whole seconds.** An admin's replacement (the only way a
+  published photo changes) moves `updated_at` on by at least a second
+  (`20261221000400_admin_event_image_version.sql`), as the metadata
+  backfill does, so two replacements never share a `v` and a browser can't
+  keep a copy of the first under the second's URL.
+- **The web.** `responsivePhoto` (`lib/responsive-image.ts`) turns an
+  organiser photo's `imageUrl` into `src` (the 1280 copy) plus a `srcset`
+  of the four copies, with the box's `sizes`, wherever `EventArt` or the
+  dashboard card is given `sizes` (cards, the feed, the home banner, the
+  event page, tickets, map pins and rows, swipe screens). Without `sizes`
+  (the editor's preview, the focus control) the photo is used as stored. A
+  clip's poster uses the 1280 copy. Stock photos keep going through Next's
+  optimizer; organiser photos never do (next.config.ts). The link-preview
+  card and wallet passes still read the stored photo from the database
+  (they render their own images server-side).
+- **Measured** (local, `e2e/event-photo-sizes.spec.ts`, a 1600 × 1068
+  upload with a phone's grain, 377 KB as stored; the copies 12, 37, 142
+  and 242 KB): the home at 1280 × 800, 1x: 13 photos, 4,906 KB as stored,
+  490 KB as copies; at 390 × 844, 3x: 7 photos, 2,642 KB, 1,291 KB (the
+  banner takes the 1920 copy); the event page, either: 377 KB, 142 KB.
+- **The cost.** About as much again as the photo in database storage
+  (roughly 300 to 450 KB of copies for a typical upload), and about half a
+  second more CPU per upload. No new service, secret or vendor.
+- **Vercel Image Optimization instead** (not used): Next's optimizer on
+  `/api/events/{id}/image` would resize per request and cache per width
+  without the copies' storage, but it's billed per transformation and per
+  cache read and write on top of bandwidth (check Vercel's current pricing),
+  it would need the API route opened to the optimizer (query strings
+  included), and above all its cached copy can't be taken down: a failed
+  revalidation keeps serving the previous entry, so an unpublished event's
+  photo would outlive its hour with no end (next.config.ts). Copies made at
+  upload cost a little storage, have no per-request charge, and keep the
+  photo's own access rule and CDN hour. Revisit (with Supabase Storage and
+  its image transformations, or a CDN) if storage grows past the plan.
+- **Backfill.** Optional since copies are made on demand: it only saves each
+  old photo's first visitor the wait. Photos stored before this have no
+  copies until one is asked for, or the owner runs
+  `scripts/backfill-event-image-sizes.ts` (runbook: `docs/supabase-setup.md`,
+  "Event photo sizes"). Dry run by default; `--apply` writes each photo's
+  copies with `storeEventImageSizes`, one statement per photo, skipping a
+  photo replaced meanwhile; never touches the photo, its version or the
+  event's. Idempotent: a photo whose four copies are current isn't read
+  again. Animated photos (only rows stored before re-encoding) are left
+  without copies.
+
+### The app's contract (sized event photos)
+
+For the native app (`mobile/`), which today loads `imageUrl` as it is:
+
+- **URL.** Every event shape's `imageUrl` stays
+  `/api/events/{eventId}/image?v={version}` (absent: no photo). Append
+  `&w={width}`, with `width` one of `320`, `640`, `1280`, `1920`, to get
+  that copy. Any other `w` (another number, `0640`, `640px`) is a 400; don't
+  build one. `lib/event-photo-sizes.ts` (import-free, browser- and
+  React-Native-safe) has `EVENT_PHOTO_WIDTHS`, `eventPhotoUrl(imageUrl,
+  width)` and `isEventPhotoUrl`; to share it, add it to
+  `mobile/shared-modules.json` and `mobile/src/shared/index.ts`. Only
+  append to an `imageUrl` that `isEventPhotoUrl` accepts; pass any other
+  URL through unchanged.
+- **Which width.** The smallest copy at least as wide as the box in pixels
+  (points times the screen scale): rows and thumbnails (up to about 100
+  points) 320; a phone's card or the feed's 2:1 image 1280 at 3x, 640 at
+  1x to 2x on narrow boxes; the event page's photo 1280 (a tablet's full
+  width 1920). expo-image can choose for you: give `source` an array of
+  the four, `[{ uri, width: 320 }, { uri, width: 640 }, …]`, and it loads
+  the best fit for the view's size. A copy is never wider than the photo,
+  so the width you asked for is a maximum, not a promise: read the loaded
+  image's own size (`onLoad`'s `source.width` / `height`, as `EventImage`
+  does for its portrait check) rather than assuming it.
+- **What comes back.** `image/webp` (supported by expo-image on iOS and
+  Android), or, for a photo whose copies don't exist yet, the photo as
+  stored (`image/jpeg`, `image/png` or `image/webp`), so always decode by
+  the content, not the URL. Same access rule as the photo: a published
+  event's is public; a draft's needs the owner's or an admin's bearer token
+  and is never cached.
+- **Caching.** A sized URL at the current `v` is cacheable for a day
+  (`public, max-age=86400`, ETag for a 304 after that) and its bytes never
+  change; a new photo arrives as a new `imageUrl` (a new `v`). The day is
+  the takedown bound: an unpublished or taken-down event's photo must stop
+  showing within a day. expo-image's `cachePolicy="disk"` keeps a file by
+  URL whatever the HTTP headers say, which is fine only because the app
+  shows a photo just for an `imageUrl` the API has given it in a current
+  response (a taken-down event isn't in any): don't keep event lists or
+  their `imageUrl`s offline, or prefetch photos, for longer than a day, and
+  if they ever are, drop those files from the disk cache
+  (`Image.clearDiskCache()` or per key) when the event is no longer
+  returned. The URL without `w` (what older app versions use) is
+  unchanged: the photo as stored, cached an hour.
+
 ## Story card
 
 The "I’m going." card a ticket holder posts to an Instagram story or feed
@@ -4071,8 +5888,12 @@ The "I’m going." card a ticket holder posts to an Instagram story or feed
 route that serves it is `GET /events/{slug}/story-card?format=story|square`
 (`app/events/[slug]/story-card/route.ts` over
 `lib/server/handlers/story-card.ts`): a JPEG, 1080 × 1920 (story) or
-1080 × 1080 (square). The share buttons that use it come later (only on
-ticket-holder pages); this is just the image.
+1080 × 1080 (square). A story also takes
+`&template=photo|statement-photo|statement` (the Figma's three templates;
+Photo when none is named; a 400 for any other value, a repeat, or a
+template on the square). The share screens in `components/share/` use it
+(the ticket page's "Share to your story" box, its dialog, and
+`/events/{slug}/share`).
 
 - **A page route, not `/api`, and no image extension.** The demo build may
   make no `/api/*` call (`e2e/demo.spec.ts`), and `/events/[slug]/…` follows
@@ -4175,6 +5996,49 @@ ticket-holder pages); this is just the image.
   `.next/server/app/events/[slug]/story-card/route.js.nft.json`. The route
   runs on the Node runtime (the default; sharp and `fs` need it), never edge.
 
+### The share prompt after buying
+
+As soon as an order is confirmed, its page (`/checkout/success`) opens on
+the share prompt (`components/share/BookedSharePrompt.tsx`), in two moments:
+
+1. **"You’re in."**: the event, its date and "Ticket sent to {email}". It
+   moves on by itself after about 1.8 seconds (`YOURE_IN_MS`), or at once with
+   a tap, Enter or Escape. With reduced motion it doesn't animate. The rest of
+   a double tap, or a finger held across the change, presses nothing on what
+   follows (`SETTLE_MS`).
+2. **"Share that you’re going."**: the event's story card inside a plain story
+   screen (`StoryFrame`: progress bars, "Your story", a message box; no app's
+   name or logo), Share to story, the email line again, and "View your
+   ticket", which leaves the ticket focused (✕ and Escape too). The frame is
+   drawn on our page only: the file shared is the card alone.
+
+On a phone or tablet the card is downloaded from the first moment on, so the
+tap opens the share sheet at once (iOS Safari refuses one asked for after a
+slow download), with "Choose Instagram, then Story." under the button, since a
+website can't open Instagram with a picture; where a file can't be shared, the
+image is saved and the event link copied, without that line. With a mouse: Download image, Copy event link and the QR of
+`/events/{slug}/share`.
+
+- **Who sees it.** Only the tab that checked the order out, once per order.
+  `lib/share-prompt.ts` notes the order (a short fingerprint in
+  `sessionStorage`, never the id) when checkout starts (`TicketSelector`,
+  `SeatPicker`), when Stripe's form opens (`CheckoutPayment`) and when a
+  guest confirms free tickets (`FreeOrderConfirm`); `CheckoutConfirmation`
+  takes the note once the order is `paid`. The ticket opened from its email
+  or My tickets, maybe at the door, goes straight to the QR code. Without
+  storage, a full page load loses the note: no prompt, and the ticket page's
+  own box still offers the share.
+- **When not.** An order that's pending, failed or refunded, an event no
+  longer listed or already ended (`orderShareEvent`, the ticket page box's
+  rule too), or a `?send=` link. The demo has no orders, so no prompt.
+- **What's shared** is the public card and the event's public link, as
+  everywhere else: no ticket code, order, name or email.
+- **Sharing only.** Who's Going is on the ticket page the prompt leaves: see
+  "Straight after buying" under "Who's Going".
+
+Tests: `tests/share-prompt.test.ts`, `tests/BookedSharePrompt.test.tsx`,
+`e2e/share-after-buying.spec.ts`.
+
 ### Accepted risks (story card)
 
 - **Anyone with an event's link can make its card.** It holds only public
@@ -4270,6 +6134,30 @@ Admins create events themselves, for any organiser
   from a version loaded before it is stale (409): an admin can't publish a
   photo they haven't seen. The photo routes answer with the event, and the
   editor takes its next `expectedUpdatedAt` from that answer.
+- **Extra event photos** (`POST /admin/events/{id}/photos?description=`,
+  `DELETE …/photos/{photoId}`; `lib/server/handlers/event-extra-photos.ts`):
+  an event has one main photo; admins can add up to 6 more, any event, any
+  status, by the main photo's upload rules (errors under
+  `fieldErrors.extraPhotos`), 409 past 6. The same image again adds nothing,
+  so a retried upload is safe; with a different description it's a 409
+  rather than quietly keeping the saved one. Logged `edited` with `changes.extraPhotos`,
+  and a new version of the event, like any photo change. `extraPhotos` is on
+  single-event reads only (the event page's `GET /events/slug/{slug}` and the
+  admin's), never in lists. `GET /events/{id}/photos/{photoId}`
+  (`handlers/event-extra-photo-view.ts`, apart from the admin code) serves one
+  under the main photo's access rule and cache. The admin editor sends them
+  one at a time after the event and its main photo are saved. If a photo or
+  clip request then gets no answer (or a 5xx), the event may have a version
+  the editor hasn't seen, so the next save reads it again first: with the same
+  details it goes on from the photos (saving the details only if they were
+  edited here), and with different ones it's refused as stale. The event page
+  shows them under "More photos", leaving out any that don't load. No reordering, and organisers can't add
+  their own yet. **Before the migration** no event has any: the event page,
+  the lists, the admin editor and its saves answer as before, and only adding
+  one is refused (503). `lib/server/event-extra-photos.ts` runs the read again
+  without the photos, only for an undefined-table or -function error that the
+  catalogue confirms; the answer isn't remembered, so the first read after
+  the migration finds the table.
 - **Photo focus and banner fit** (`PATCH /admin/events/{id}/image`,
   `PUT …/image?fx=&fy=`): see "Photo focus"; logged `edited` with
   `changes.imageFocus` (`{x, y}` or null, each side) and/or
@@ -4440,13 +6328,17 @@ Admins create events themselves, for any organiser
   queue) and the public profile; `organiserLogoThumbUrl` on every event
   (public shapes included) while the organiser is approved. Absent with no
   logo.
-  **Moderation**: admins remove it with a reason
+  **Moderation**: admins add one for an approved organiser that has none
+  (`POST /admin/organisers/{id}/logo`), and remove it with a reason
   (`POST /admin/organisers/{id}/remove-logo`), logged as the Sheltüh team's
   edit; a takedown hides it (the route needs approved). The organiser can
   delete it at any time, also when suspended (`DELETE /organisers/me/logo`,
   idempotent). **Privacy**: a logo is business content, public once
   approved; the Organiser Agreement should say uploads are public and kept
   until removed (deleted with the organiser).
+  **Required to publish** since 21 Dec 2026 (see "Publishing events", "A
+  profile picture first"); the field says "Profile picture or logo
+  (required)".
   **UI**: the organiser picks it on Dashboard → Public profile
   (`components/dashboard/OrganiserLogoField.tsx`, approved only; shrunk in
   the browser by `lib/image.ts` first, saved at once); the event page shows
@@ -4476,11 +6368,41 @@ Admins create events themselves, for any organiser
   public profile, absent with no cover (not on events). **Moderation**:
   `POST /admin/organisers/{id}/remove-cover` with a reason; `DELETE
   /organisers/me/cover` at any status. Only the organiser's own account
-  uploads one: platform-managed organisers have no cover (owner decision).
+  uploads one, or an admin (below).
+- **Banner library** (`lib/server/handlers/cover-library.ts`,
+  `supabase/migrations/20270103000000_cover_library.sql`, `/admin/banners`):
+  default banners (covers) admins upload for hosts to pick from (owner,
+  30 Dec 2026). Each is re-encoded exactly as a host's cover, and needs a
+  name (1-60, shown to hosts under it) and alt text (1-200). Admins add (at
+  most 24; uploads share the `admin_cover_uploads` bucket, 200 a day), rename,
+  reorder, hide and delete them. **Copy-on-pick**: picking one copies its
+  bytes into the host's `organiser_covers` row and records
+  `library_cover_id`, so serving, caching, moderation and the public profile
+  don't change, and hiding or deleting a banner never changes a host's page
+  (they keep it until they choose another; the admin list says how many use
+  each). Chosen over a reference to the library because a delete must never
+  break a live page, and over blocking deletes because an admin should
+  always be able to stop offering one; the cost is up to 1.25 MB per host
+  using one. A host's own upload clears `library_cover_id`. **Hosts**: the
+  cover field in the profile editor lists the visible banners under the
+  upload (`GET /organisers/me/cover-choices`) and says which is theirs; it
+  isn't shown when there are none. A pick is `PUT
+  /organisers/me/cover/library` (approved only, 30 a day, bucket
+  `organiser_cover_picks`; a hidden or deleted banner is a 404). **Admins
+  change any approved host's banner** from the organiser queue ("Add banner…"
+  / "Change banner…"): a library banner (hidden ones too) or an upload,
+  replacing theirs, logged as the Sheltüh team's edit; removal stays
+  "Remove cover…" with a reason. **Images**: `GET
+  /cover-library/{id}/image[?size=small]`, public while visible with a
+  cover's cache rules, admin-only (bearer token, `no-store`) while hidden, 404
+  otherwise. **Before the migration** the library reads empty (`setUp:
+  false`: `/admin/banners` says it isn't set up, hosts see no picker) and every
+  write is a 503 `code: "cover_library_unavailable"`. The demo has no library.
+  No artwork ships with the code: admins upload the supplied artwork.
 - **Categories** (profile chips; `lib/api/organiser-tags.ts`,
   `lib/server/handlers/organiser-tags.ts`,
   `supabase/migrations/20261128000100_organiser_tags.sql`). Not the reviewed
-  `categories` (5 event categories, chosen in the application and fixed at
+  `categories` (event categories, offered as in "Event categories" below, chosen in the application and fixed at
   approval): an approved organiser chooses up to 5 chips from a list of 18
   (`ORGANISER_TAGS`: live music, DJ & club nights, festivals, art,
   exhibitions, theatre, comedy, dance, film, fashion, photography, design,
@@ -4539,8 +6461,10 @@ Admins create events themselves, for any organiser
   does (`EVENT_DETAIL_SELECT`, one query), and not from the feed, the
   organiser profile's lists, favourites, trending or follows, which use
   `toPublicEventFromRow` without them.
-- **Public profile** (`GET /organisers/{id}/profile`): only approved
-  organisers. Only `organiserId`, `displayName`, `description`,
+- **Public profile** (`GET /organisers/{id}/profile`, the segment the id or
+  the organiser's address, see "Organiser addresses"): only approved
+  organisers. Only `organiserId`, `slug` (their address; absent before its
+  migration), `displayName`, `description`,
   `categories`, `profileTags` and `customTags` (see "Categories"),
   `websiteUrl`, `socialLinks`, `memberSince` (Melbourne
   `YYYY-MM` of the application), `featuredVideo` (`{provider, id}` or null),
@@ -4556,6 +6480,68 @@ Admins create events themselves, for any organiser
   personalised, so it's sent without `private, no-store`, like the event feed.
   Like the other public reads, it isn't rate-limited (no IPs or cookies):
   each request is three indexed queries and a bounded response.
+
+## Organiser addresses
+
+An organiser's public page is at a short readable address,
+`/organisers/mkay-presents`, rather than their id (owner request, Dec
+2026; `supabase/migrations/20270104000000_organiser_slugs.sql`,
+`lib/server/organiser-slug.ts`, `app/organisers/[organiserId]/page.tsx`).
+
+- **Set once, by the database.** `organisers.slug` is given by a trigger
+  (`organisers_assign_slug`) the first time the organiser becomes approved,
+  however that happens (an admin's approval, an organiser link, an
+  admin-created organiser), from their display name at that moment, and
+  never changes after (`organisers_slug_stable` refuses it): a renamed,
+  suspended or reinstated organiser keeps theirs, so a shared or indexed
+  address never moves. A pending or rejected applicant has none (their name
+  can still change, and their page isn't public). No API writes it.
+- **From the name** (`private.organiser_slug_base`): lower case; accents and
+  umlauts dropped (Sheltüh → sheltuh, Café → cafe), and ß ss, æ ae, œ oe, ø o,
+  þ th, đ/ð d, ł l; apostrophes and dots join ("M.Kay" → mkay, "Mia's" →
+  mias); `&` is "and"; any other run of characters a hyphen; cut to 60 at a
+  word. Nothing left (emoji only, a non-Latin script): `host`. Taken, reserved
+  (`apply`, `join`, `submit`, `me`, `new`, `edit`, `settings`, `dashboard`,
+  `admin`, `api`) or shaped like a uuid: `-2`, `-3`, ... The format is a check
+  constraint; `isOrganiserSlug` (`lib/organiser-profile.ts`) is its copy.
+  Two approvals at once take an advisory lock in turn, so the second sees the
+  first's address as taken; the unique constraint backs it.
+- **Backfill.** The migration gives every organiser approved then an address,
+  oldest application first: of two organisers with the same name (say
+  "M.Kay Presents"), the earlier keeps `mkay-presents` and the other is
+  `mkay-presents-2`.
+  `updated_at` is left as it was.
+- **Old links keep working.** `/organisers/{id}` finds the organiser as
+  before and answers a permanent redirect (308) to `/organisers/{slug}`;
+  unknown, pending, rejected or taken down is a 404 at either address
+  (`not-found.tsx`: "This organiser isn't available", noindex). The public
+  profile route (`GET /api/organisers/{id or slug}/profile`) and the link
+  preview card take either; the logo, cover and follow routes stay by id. If
+  the page's read fails (a database error) it renders the browser-loaded
+  shell as before, with no redirect.
+- **Links.** Every link to a host page uses the address when it's known
+  (`organiserProfilePath(id, slug)`, `organiserPageLink(siteUrl, id, slug)`),
+  falling back to the id: the event page's host card, "More from", JSON-LD's
+  `organizer.url`, the organiser page's `Organization` `url`, the profile's canonical URL, share button and report
+  email, the sitemap, the following list, the dashboard's "View public
+  profile", the admin's campaign links, and the ticket, follower and holder
+  message emails. Payloads carry it as `slug` on the organiser's own record,
+  the admin queue, the public profile and the following list, and as
+  `organiserSlug` on every event shape (only while the organiser is
+  approved, like `organiserLogoThumbUrl`).
+- **The app keeps the id.** Its shared host links and the links it opens
+  (`mobile/app.config.ts`: Android's `pathPattern` takes `/organisers/` plus
+  a uuid only, so that `/organisers/apply` and the like stay on the web)
+  are by id; those redirect on the web. Taking slug links into the app
+  needs a new app build with wider link filters.
+- **Before the migration.** The code runs on a database without it: the
+  column is read as `to_jsonb(o) ->> 'slug'` (`organiserSlugOf`, null then),
+  a lookup by slug finds nothing (an undefined-column error confirmed against
+  the catalogue, warned once per process), and every link is the id one.
+  Once every database has it, `organiserSlugOf` can become plain `o.slug`.
+- **Changing an address** (a rebrand, a mistake) is SQL only and breaks the
+  old one (no redirect table): it needs `organisers_slug_stable` disabled for
+  that statement. The id's address always works.
 
 ## Formatted text
 
@@ -4634,6 +6620,39 @@ server):
   page itself. The organiser application and admin-created organiser forms
   have no toolbar, but what they save is shown formatted the same way.
 
+### Text direction in event text
+
+Text-direction (bidi) controls change the order text is shown in without
+being seen, so a title or description could read differently from what it is
+("Trojan Source"). `lib/text-direction.ts` (pure) defines them once: U+061C,
+U+200E, U+200F, U+202A–U+202E and U+2066–U+2069. Not the zero-width joiners
+U+200C / U+200D (emoji sequences and several scripts need them), nor U+200B
+(a word break in Thai, Khmer, Lao and Burmese) or U+FEFF: neither reorders
+text.
+
+- **Saving**: `parseEventInput` removes them from the title, description,
+  venue name and address, suburb, and each ticket type's name and description
+  (`requireTicketTypes`) before the other checks, so every event write
+  (organiser create and edit, admin create and edit) saves text without them.
+  Removed, not refused: event text is often pasted from elsewhere, and none of
+  these fields refused anything before. A field of nothing else is blank (the
+  usual required error); lengths count the text without them. Organiser names
+  and bios, custom tags, clip descriptions, "Before you go" and the line on
+  the ticket keep their own, stricter rule: control, invisible and
+  text-direction characters are refused (400).
+- **Reading**: `mapEvent` and `toPublicOrganiserProfile`
+  (`lib/server/records.ts`) remove them too (event text, ticket types, the
+  organiser's name and bio, the Host card's excerpt), so a row saved before
+  this shows safely in every API response built from `EVENT_SELECT` (public
+  list and page, organiser profile, favourites, trending, the organiser's and
+  admin's views, follower emails). The stored row isn't changed until it's
+  next saved, and the moderation log keeps what was saved. **Not covered** for
+  such older rows: reads that select event text themselves, such as the
+  calendar file (`handlers/event-calendar.ts`), share metadata
+  (`share-metadata.ts`), the story card (`story-card-data.ts`), the wallet
+  pass and an order's `event_title` snapshot; email subjects (and the
+  reminder's title and venue) are cleaned anyway (`subjectLine`).
+
 ## Following organisers
 
 Members follow organisers (owner request, 21 Oct 2026;
@@ -4655,8 +6674,12 @@ Members follow organisers (owner request, 21 Oct 2026;
 - **The home's "From organisers you follow"**: `GET /me/following/events` (published, upcoming events of
   followed approved organisers, soonest first, paginated, public event
   shape); `GET /me/following` lists the organisers (taken-down ones drop out;
-  the follow is kept).
-- **New-event emails.** Chosen when following (off unless chosen), and only
+  the follow is kept), and `GET /me/following/ids` just their ids (`{organiserIds}`,
+  newest follow first, at most 500; what `GET /favourites/ids` is for hearts,
+  for Follow buttons).
+- **New-event emails.** Off unless the member ticks them: beside Follow on
+  the event page, or in the "Following" panel once they follow on the
+  organiser's profile (where Follow itself never asks for them). Sent only
   to an account whose email Supabase Auth has confirmed
   (`email_confirmed_at`: checked when queueing and again when sending). When an event is
   published for the first time (an approval, an organiser's own publish, an
@@ -4842,8 +6865,8 @@ approval). Each is sent at most once per account, ever.
   retried, not logged as an error). An organiser's welcome is skipped if the
   organiser was rejected meanwhile, and picks its variant from the status then
   (approved before the welcome went out: the approved wording only); the next
-  steps are skipped unless the organiser is still approved. The recipient is
-  always the account's own address from Supabase Auth, never the organiser's
+  steps ("Before you publish") are skipped unless the organiser is still
+  approved, and once they've published an event. The recipient is always the account's own address from Supabase Auth, never the organiser's
   public `contact_email`. Logs carry the job id only. After a response that
   queued one (apply, invite accept, admin approval, organiser link join) the
   app drains due `onboarding` jobs (`sendOnboardingEmailsSoon`); the next steps
@@ -4886,6 +6909,391 @@ approval). Each is sent at most once per account, ever.
   is sent is skipped, not held (applying doesn't itself require a verified email; with Supabase's "Confirm email" setting on, as `docs/supabase-setup.md` asks, an account can't sign in before confirming).
 - A job being sent when the process dies is sent again (at-least-once, as
   elsewhere), so a very rare second copy is possible.
+
+## Sale emails
+
+An email to an event's host when tickets to it sell
+(`20261227000000_host_sale_emails.sql` and `20261227000100_host_sales.sql`,
+`lib/server/host-sales.ts`, `lib/server/host-sale-email.ts`,
+`deliverHostSaleEmail` in `lib/server/email-outbox.ts`): the event, what sold
+by ticket type, the host's share, tickets sold so far out of the total, and a
+link to the event's Orders tab. It never names a buyer or an order.
+
+- **Recording a sale.** Trigger `orders_host_sale` writes one row to
+  `private.host_sales` in the transaction that makes an order `paid`, so it
+  covers the webhook, free bookings, guest confirmations and any path added
+  later. That row is all a payment does: no email, no outbox write, no lock
+  beyond the order's own, and an error is caught, so an order always
+  completes. Orders paid before the migration have no row and are never
+  emailed.
+- **When it goes.** After the response, once the order's own ticket email has
+  gone (`sendOrderEmailsSoon`, that event's email only), and by the outbox
+  cron. `private.queue_host_sale_emails` queues at most one live job per
+  event: due at once if the event has had no sale email in the last
+  **30 minutes** (**3 hours** for an event whose tickets are all free),
+  otherwise when those are up. Every sale made meanwhile joins it, so a
+  sell-out is one email for the first order and one for the rest. A sale more
+  than **48 hours** old is never emailed.
+- **Limits** (`HOST_SALE_LIMITS`, `HOST_SALE_EMAILS_DAILY`). Per event,
+  **10 in any 24 hours**; the tenth says so, and the next covers everything
+  since. Per host, **30 in 24 hours**, of which up to 20 about free bookings
+  only (the same numbers bound what's queued for a host at once), and hosts
+  take turns in the queue. For
+  the platform, **200 a day**, of which up to 100 about free bookings only:
+  all email shares one mailbox, and buyers' tickets come first. Over the
+  host's or the platform's, a job waits an hour without using an attempt, and
+  sales made meanwhile join it. An email known not to have been delivered
+  gives its place back (`returnSaleAllowance`). The admins get one ops
+  alert a day when the platform's runs out (`raiseOpsNotice`,
+  `lib/server/ops-notice.ts`: a log line, a Sentry issue when it's on, and an
+  email to `OPS_ALERT_EMAIL`).
+- **After every buyer's email.** A run leases `host_sale` jobs last, after
+  tickets, reminders and organisers' messages, at most 20 a run.
+  `lease_outbox_jobs` without a kind never takes one.
+- **At most once per sale.** Other outbox emails may very rarely arrive twice;
+  a second "you sold 2 tickets" would read as a second sale, so this one errs
+  the other way. `start_host_sale_email` marks the sales just before the mail
+  server is called. If nothing was delivered (it refused, or the connection
+  failed before the message was handed over: `messageNeverSent`,
+  `lib/server/email.ts`), the mark is cleared and the job retries as usual;
+  after the last attempt its sales go in the event's next email. If the
+  message was handed over and the answer never came, or the worker died, it
+  may have been delivered, so it isn't sent again; the Orders tab has every
+  sale.
+- **Refunds.** Read again at send time and once more just before the mail
+  server is called: an order refunded in full by then isn't reported, and an
+  email with nothing left isn't sent. A later refund isn't emailed. A partial
+  refund doesn't change the amount: the email says it's before any refunds.
+- **The amount** is the host's share, after fees: ticket sales less the
+  booking fees the host absorbs, as the dashboard counts it, never Support
+  Sheltüh. The email shows the ticket prices, any fees the host covers, and
+  says it is after fees. Free orders say "Free". A group ticket counts as the
+  people it admits.
+- **Who.** The organiser account's own confirmed address from Supabase Auth,
+  as the welcome emails use, never the public `contact_email`; only while the
+  organiser is `approved`. An organiser with no account gets none.
+- **The switch.** On by default; Settings, "Notifications", "Sale emails"
+  (`components/dashboard/SaleEmailsCard.tsx`,
+  `/dashboard/profile#sale-emails`), linked from every sale email's footer.
+  Off forgets the sales not reported yet, and sales made while it's off are
+  never reported later.
+- **Spam Act 2003 (Cth).** A service message: facts about the host's own
+  sales, with no offer or promotion, so it needs no consent or unsubscribe
+  link; the switch is there anyway. Nothing promotional may be added to it.
+- **Deploy order.** The app and the migrations in either order. Without them,
+  or with only the first, there are no sale emails, the switch isn't shown
+  and everything else is unchanged (one warning in the log). Run the two files
+  one after the other, each on its own and off-peak: neither locks both
+  `public.orders` and the outbox, so they can't deadlock with a payment or a
+  send. Each waits at most 5 seconds for a lock and changes nothing if it
+  times out, so it can be run again. The first adds its kind to the outbox's
+  checks around the rules already there; a later migration that retypes
+  `email_outbox_kind_check` or `email_outbox_kind_key` must keep `host_sale`.
+- **Rolling back the app.** Delete the pending jobs, which the earlier release
+  never sends and which would show as overdue: `delete from
+  private.email_outbox where kind = 'host_sale' and status = 'pending';`.
+  Sales recorded meanwhile are only emailed if the app is back within 48
+  hours of them.
+
+## Sales tracker
+
+`/admin/sales` (`components/admin/sales/`, `lib/sales.ts`): who the team is
+talking to about selling tickets, hosting events in their venue, sponsoring or
+funding. Four views, kept in the address: Today (the day's targets and one
+queue, most urgent first), Pipeline (a board for each track), List (search and
+filters) and Numbers. Every admin sees the same people.
+
+- **The sales role.** An account with `app_metadata.role = "sales"` (granted
+  in the SQL editor, docs/supabase-setup.md, "Give someone the sales role")
+  uses the tracker as an admin does and nothing else. `requireSalesOrAdmin`
+  (`lib/server/auth.ts`) guards only `/api/admin/sales/*`; every other admin
+  route keeps `requireAdmin` (403 for it), and nothing else reads
+  `Caller.isSales` (tests/server/sales-role.test.ts holds the list). In the
+  browser `AdminShell` frames `/admin/sales` and the pages under it for the
+  role, with Sales as the only place, and refuses every other admin page as
+  it does a member's. What it can't do there: search organisers to link an
+  account, open one, or link one by id (403: a linked account shows its
+  ticket sales; an admin links them, and it can unlink), give a new email
+  address, main or other, to someone it didn't add (403: Gmail reads an
+  address in a mailbox by who added the person, below; naming, swapping,
+  removing or clearing one is fine), see or answer an offer from "found in
+  Gmail" that wasn't found in a mailbox it linked (not listed; answering one is
+  404), and disconnect a mailbox someone else linked (404). It counts as the team: it
+  can own people and is listed with the admins as an owner
+  (`SALES_TEAM`, `handlers/sales-board.ts`; the board's field is still
+  `admins`). It gets no review emails (`adminReviewRecipients` is admins only).
+- **Tables** (`20261229000200_sales_crm.sql`): `private.sales_people`,
+  `private.sales_log` (what happened, by hand) and `private.sales_targets`.
+  RLS on, no grants; read and written only by `/api/admin/sales*`
+  (`lib/server/handlers/sales.ts`), which `requireSalesOrAdmin` guards (an
+  admin or the sales role, above).
+- **What's next** is worked out, not stored (`stepFor`): a date someone set or
+  a reply first, then a follow-up on day 4 and day 11, then stop. A day's
+  target counts people first contacted that day in Melbourne, once each. An
+  email scheduled for a day is that date with the words "Send email"
+  (`EMAIL_STEP`): on the day it's the step to write it, never before, and
+  sending it clears the date as any contact does. The server refuses one for
+  someone closed, marked do not contact or without an email.
+- **It sends no email.** "Open in Gmail" opens Gmail's own window with the
+  text filled in, in whichever account is signed in there; a follow-up or an
+  answer is copied, and Gmail opens on the emails with that person. The admin
+  then says it was sent, unless Gmail is linked (below).
+- **Spam Act:** writing to anyone needs where their address was
+  found and a line saying how to stop; someone marked do not contact can't be
+  written to, or logged as contacted (409).
+- **The pipeline** (`20261229000500_sales_pipeline.sql`; design:
+  `docs/design/sales-crm.md`). Four tracks (`host`, `venue`, `sponsor`,
+  `funding`), each with its own columns (`TRACK_COLUMNS`, `lib/sales.ts`). A
+  column is one of the five stages or, inside `talking`, a `step`: send
+  `placeOf(column)` to move someone there. The rules for what's next
+  (`stepFor`), today's queue, the board and the numbers are pure functions in
+  the same file; a host's value is worked out from `lib/fees.ts`, never stored.
+- **Where someone is around their own event**
+  (`20261230000200_sales_event_cycle.sql`; `eventCycle`, `lib/sales.ts`) is
+  worked out, not stored: an event within 6 days is "Event this week", within
+  21 "Event soon", up to 14 days after "Just had an event", further off "Event
+  later", else "No date known". It goes by the day an admin typed
+  (`sales_people.event_on`, with `event_name` and `event_link`) and, for someone
+  linked to an approved organiser, the day their next live event starts and the
+  day their last published one ended, whichever is nearer; one coming up counts
+  before one just been. Today puts replies first, then anyone with an event
+  coming up (soonest first), then one just been, then the longest overdue
+  (`eventOrder`, `todayQueue`); new people the same way. An event in that
+  window is also a step by itself when nothing else is due (`eventStep`:
+  "Pitch now" or "Follow up", due today, never late), until we've been in touch
+  since it came within 21 days or since it was; not while a reminder is set, and
+  never for anyone won, closed or marked do not contact. The List filters by it
+  (`?event=`). Without that migration everyone is read with no event and only
+  saving one answers 503, so the code may go live first.
+- **A trigger** (`private.sales_people_rules`) runs on every write, whoever
+  makes it. It clears a step the column has no place for and the closing
+  details of someone open, gives a new person to whoever added them and an
+  unowned one to whoever first contacts them, and records each change of track,
+  stage or step in `private.sales_moves`. Who did it travels in
+  `sales_people.moved_by`, which is always emptied again: a query is one
+  statement (`lib/server/db.ts`), so nothing else could carry it.
+  `sales_moves.by_hand` says whether an admin did it, also once their account
+  is gone. A move Gmail made isn't contact by itself: only what it logged is,
+  so removing that entry takes the contact back.
+- **Its API** (`/api/admin/sales`, admins only, `private, no-store`):
+  `GET board` is everyone as a card, with what's been done summed up
+  (`SalesActivity`) but no history; `GET people/{id}` adds their log, moves and
+  `marks` (below);
+  `PATCH people/{id}` takes `was`, what the changed fields showed on screen, and
+  saves nothing if one has changed since (409, `code: "person_changed"`).
+  Closing needs a reason, "not now" a later day, and "other" a note. A linked
+  organiser account shows totals from `organisers`, `events` and
+  `ticket_types`: orders and buyers are never read. The board has the first 500
+  characters of someone's notes (`notesCut` says there's more), which only the
+  List's search reads, and the first 300 of their latest entry's: whole ones
+  could pass Vercel's 4.5 MB limit on an answer. Every other answer has them
+  whole, and only those may be shown as the notes or edited: changing long notes
+  without `was.notes` is 409 `person_changed`. `GET /api/admin/sales` is what the page
+  before this one loads: it's kept only for tabs open during the deploy, and
+  can go in the release after.
+- **`updated_at`** is what Gmail compares an email's time with, so only a change
+  an email could undo moves it: stage, closing, reminder and address
+  (`TIMED_FIELDS`, `lib/server/handlers/sales.ts`). Moving it for a note would
+  hide a reply that hasn't been read yet.
+- **Someone closed** opens again when they reply or we meet, logged by hand or
+  read from Gmail. Our own email, call or message opens only someone who said
+  "not now", from the day they said. Gmail's reply opens them at once, even with
+  Claude off or down. If Claude then says it was automatic, `sort_sales_reply`
+  closes them exactly as they were (`sales_people.reopened_from`), as if it had
+  never come, unless an admin has moved them or set a reminder since. A reply
+  Claude never sorts, like an organiser's, leaves them open.
+- **Without that migration** the page and its API answer 503. Emails with people
+  in the tracker are still logged, and a venue found in Gmail is offered as a
+  sponsor. Run the SQL before deploying the code.
+- **One inbox is one person**, however its address is written
+  (`private.email_key`): a unique index, `sales_people_inbox_key`. A second one
+  is refused (409), or skipped and counted in a pasted list, and Gmail doesn't
+  offer one either.
+- **More than one address** (`20261231000060_sales_named_emails.sql`;
+  `lib/server/handlers/sales-emails.ts`): `sales_people.email` stays someone's
+  main address, with a short name in `email_label` ("CEO"); their others are
+  `private.sales_person_emails`, each with its name and where it was found, in
+  order, at most 10 (`MAX_SALES_EMAILS`). `/api/admin/sales/people/{id}/emails`
+  adds one (`POST`); `…/emails/{emailId}` changes it or, with `{main: true}`,
+  swaps it with the main one, names and sources included
+  (`private.make_sales_email_main`; not for someone marked do not contact, and
+  `updated_at` doesn't move), or removes it (`DELETE`). One inbox is still one
+  person, main or not: a unique index on the others' `email_key` and a trigger
+  on each table (`sales_people_address_free`, `sales_person_emails_rules`),
+  under a lock on the address, refuse it (409), and a new person at someone's
+  other address is skipped as one at their main address is. Someone with others
+  keeps a main one (400). Do not contact covers every address: any of theirs
+  asking to stop marks them (`private.stop_sales_address`), one that asked and
+  was deleted can't be another address of anyone who may be contacted, nor can
+  someone with one be unmarked (409), and when someone marked loses one, or is
+  deleted, each is remembered as the main one is. Gmail reads every address of
+  each person: what we send to any of them and what comes back from any is
+  theirs (an email to two of them is logged once), a reply counts once we've
+  written to any of their addresses, a request to stop counts for the address
+  that wrote, and none of them is offered as someone new. A person's addresses
+  are read as one (`sales_mail_checks.email` holds them sorted), so one added or
+  changed is read from the start. Without that migration everyone has one
+  unnamed address and the board reads `emails: []`; saving another, or a name,
+  answers 503.
+- **Do not contact:** everyone who marks or unmarks someone is kept in
+  `private.sales_marks`, with when, and shown in their record (`marks`; `by` is
+  null when their own email asked). Only a caller whose screen showed the mark
+  can take it off: `was.doNotContact` must be `true`, or it's 409
+  `person_changed`. Nobody who may be contacted can have an address or phone
+  number that asked us to stop (below): `private.sales_people_stopped` checks
+  it in the transaction that saves, so it holds whatever else is being saved.
+  A stop read from Gmail counts for the address that wrote it
+  (`private.stop_sales_address`), even if its person was given another address
+  or deleted while it was being read.
+- **Personal details:** names and work contact details of people we approach.
+  Deleting a person (`private.delete_sales_person`) deletes their history and
+  any offer of them from Gmail. Nothing is deleted by itself.
+- **Who added and deleted whom** (`20270106000000_sales_people_history.sql`):
+  `private.sales_people_history` keeps one row for each person added (a
+  trigger, `sales_people_added`, by `created_by`, however they were added) and
+  each deleted (`private.delete_sales_person(person, by)`, in the same
+  transaction as the deletion; `lib/server/sales-history.ts`): when, by which
+  account, their track and a keyed hash of their main address
+  (`private.sales_address_hash`), never the address or a name. It's never
+  changed or removed (a trigger refuses both) and no API reads it: the owner
+  reads it in the SQL editor. The one-argument `delete_sales_person`, which the
+  code from before it calls, records a deletion by nobody known. Without that
+  migration people are deleted as before and nothing is recorded (logged once).
+- **What outlives a deletion** is a hash of the address, in
+  `private.sales_found` (`20261229000400_sales_mail_privacy.sql`), so Gmail
+  doesn't offer them again. If they were marked do not contact it's marked
+  `stopped`, and adding that address again is refused (409), or skipped and
+  counted in a pasted list. So is their old address when it's changed or
+  cleared, by a trigger (`sales_people_address_changed`), also when the same
+  change unticks do not contact. The phone number of someone marked
+  who has no email is refused for anyone else who may be contacted, while they're
+  in sales and, remembered the same way, once they're deleted or it's changed.
+  However it's written: `private.sales_phone_key` (+61 as 0, a mobile's missing
+  0, no extension; two numbers in one field aren't told apart). Someone with an
+  email is remembered by that alone: a venue's number can be a colleague's too.
+  An address is a hash of `private.email_key`, so one Gmail address written with other dots or a `+tag` is the same person. Both are
+  keyed with a random key the migration made (`private.sales_hash_key`): it works
+  with the Gmail link off and no setting changes it. Never delete that row, or
+  everyone who asked us to stop is forgotten. If one of them asks us to write
+  after all: `delete from private.sales_found where address_hash =
+  private.sales_address_hash('<their address>')`, or
+  `private.sales_phone_hash('<their number>')`. `20261229000500` needs that
+  migration and stops, changing nothing, without it. With neither, someone marked
+  do not contact can't be deleted (409), as nothing would remember them.
+
+### Sales tracker: Gmail
+
+Off until `SALES_GOOGLE_CLIENT_ID`, `SALES_GOOGLE_CLIENT_SECRET` and
+`SALES_MAIL_KEY` are set; Claude's part until `SALES_CLAUDE_API_KEY` is
+(docs/DEPLOYMENT.md, "Sales tracker's Gmail link"). Off, the page shows only
+the week's counts and the cron does nothing.
+
+- **Read-only.** The one permission asked for is `gmail.readonly`
+  (`lib/server/sales-mail.ts`). An admin links a mailbox at the site's own
+  domain through Google's page and comes back to `/admin/sales/connected`
+  (never one of the site's own, `Deps.siteAddresses`: `EMAIL_FROM` and the
+  support address. Those are refused, and one that becomes one stops being
+  read. The account in `SMTP_USER` can be a person's own with those as aliases,
+  so it can be linked, and the site's mail in it is left alone as below;
+  `Deps.smtpLogin`); the
+  link is signed for that admin, lasts 10 minutes and uses PKCE. The refresh
+  token is stored encrypted (AES-256-GCM, bound to the mailbox). Disconnecting
+  deletes it with the people only found in that mailbox, and takes back
+  Google's permission; when Google can't be told, the page asks the admin to
+  remove it in the mailbox's Google account.
+- **Only sales mail.** Left alone, whoever is in the tracker:
+  - mail from one of the site's own addresses, or written to one and not to the
+    linked mailbox (tickets, orders, support), and anything marked automatic
+    that we sent;
+  - mail from someone this mailbox hasn't written to before. That's per
+    mailbox: write to someone and have them answer in the same one. Someone who
+    writes first is logged by hand;
+  - in the mailbox that is `SMTP_USER`, everything sent that wasn't written in
+    Gmail itself (a Message-ID at `mail.gmail.com`), and its bounces: the
+    site's older emails aren't marked automatic, and Gmail can put the
+    mailbox's own address in their From;
+  - for Claude, replies from people won, marked do not contact, linked to an
+    organiser account or at an organiser's contact or sign-in address (logged,
+    never opened; checked again just before each is, so one of these asking us
+    to stop has to be marked do not contact by hand), and, when looking for new people, answers to someone else's email.
+
+  Known limits: a sender is who Gmail delivered the email as from (bounces only
+  count from Google's own address, and for someone this mailbox wrote to);
+  sales emails sent from the `SMTP_USER` mailbox with another mail app aren't
+  counted, as they look like the site's; and an out-of-office reply without the
+  usual headers counts as a reply until Claude sorts it.
+- **Whose emails a mailbox is read for** (`searchedIn`,
+  `lib/server/sales-sync.ts`): by who added each person (`created_by`), as
+  they are at the time of the run. A mailbox is searched for someone its
+  linker (`connected_by`) added, and, when an admin linked it, for anyone an
+  admin added. So a sales account's people are read only in its own mailbox,
+  and an admin's mailbox is never read for an address a sales account chose:
+  only an admin, or whoever added someone, can give them a new address
+  (`mayGiveAddress`, `handlers/sales.ts`). That covers the cron and the runs
+  straight after linking or adding someone from "found in Gmail". Logging, bounces and Claude's sorting all go by it. Someone whose
+  adder is no longer on the team (another role, banned, deleted, or gone so
+  `created_by` is null) isn't read in any mailbox, and a mailbox whose linker
+  isn't on the team isn't opened at all: disconnect it, or it shows as not
+  read for over an hour (below).
+- **Each run** (`runSalesMail`, `lib/server/sales-sync.ts`; the `sales-mail`
+  cron, and right after linking) takes one mailbox at a time under a lease:
+  1. logs emails to and from the addresses in the tracker it's read for (a
+     year back the first time), matched on the headers, once per person by Message-ID
+     (`private.log_sales_mail`), and moves the person on. An email to several
+     of them is logged for each, and counts as one in the week's total. An
+     entry logged by hand takes on its email instead of being counted twice;
+  2. notes automatic replies, newsletters (`List-Unsubscribe`, `List-Id`,
+     `Precedence: bulk`) and bounces, which aren't replies. One that came
+     through a group address at the site's own domain is an ordinary email;
+  3. has Claude sort each reply into a label and one line
+     (`private.sort_sales_reply`); a request to stop sets do not contact. It's
+     given what they wrote, above or below the quoted email, or all of it when
+     that leaves nothing. Its line is kept without links, codes, addresses and
+     phone numbers;
+  4. has Claude look at the start of sent emails (90 days back the first time,
+     or from when it was linked for the `SMTP_USER` mailbox) to one person who isn't in the tracker, and offers the sales ones under
+     "found in Gmail". Members, buyers and organisers are never looked at.
+     Someone added from there has their emails read straight away. An admin
+     sees and answers every offer; a sales account only those found in a
+     mailbox it linked (`offersOnlyFrom`, `handlers/sales-mail.ts`: the list,
+     and so its count, leaves the others out, and answering one is 404), as
+     an offer sums up someone's sent email.
+- **A lot of mail** is read the oldest first, in stretches of at most 100
+  emails (`readSince`). Each finished stretch moves the person's
+  `sales_mail_checks.checked_at`, or the mailbox's `searched_at` for sent mail,
+  so a run that's out of time carries on from there next time.
+- **The site's own emails** all say `Auto-Submitted: auto-generated`
+  (`mailOptions`, `lib/server/email.ts`).
+- **Spam and Trash aren't read:** Gmail leaves them out of a search. A reply
+  that went to Spam is only picked up if someone moves it to the inbox within
+  about an hour.
+- **What's kept:** the date, a hash of the Message-ID, Gmail's id and Claude's
+  line. Never an email's subject or text. An address that isn't sales is kept
+  as a keyed hash only (`private.sales_found`), so it isn't looked at again.
+- **What Claude gets:** the reply's own words, or a sent email's subject and
+  start, and not who it was to; addresses and phone numbers are taken out. It
+  can only answer in a fixed shape, so nothing written in an email can make it
+  do anything (`lib/server/sales-claude.ts`).
+- **Failure:** a check that doesn't finish is tried again next run, from the
+  same place: the mailbox's `checked_at` only moves once everything was read.
+  A token Google refuses shows "connect it again" and is reported to Sentry
+  once. When the last good check is over an hour old (`STALE_MAILBOX`), the
+  page says since when, and Sentry gets a report once a day. Claude failing is
+  separate (`sorting_failed_since`, `SORTING_DOWN`): the emails still count as
+  read, and after an hour the page says replies have no summary, with a Sentry
+  report once a day. Nothing from an email is logged or reported.
+  - One email Gmail can't give (asked twice) is passed over; more than three in
+    a stretch, and the check fails.
+  - Bounces are read from the last good check on, so none is missed when a run
+    is out of time before them. Hostile mail can't hold a run up: the patterns
+    in `sales-mail.ts` take time in step with the length, which is capped.
+  - Claude down, over a limit or refusing the key stops its part for that run
+    and uses up nothing. When it only fails on some emails, it's asked about a
+    fixed test line (`claudeWorks`): if it answers, it was the emails. A reply
+    is then given up on after three tries and stays without a summary; a batch
+    of sent emails is halved until each one behind it is alone, and only those
+    are left out. At most 60 questions a run (`MAX_CLAUDE_CALLS`), plus that
+    test, and one email at a time in the run after a failed one.
 
 ## Hand-sent admin emails
 
@@ -5159,9 +7567,9 @@ and a link has none.
   to 120 characters, known categories), plus, as nobody reviews them: no
   control, invisible-format (zero-width, bidi), line or paragraph separator
   characters in the name (`\p{Cc}`, `\p{Cf}`, `\p{Zl}`, `\p{Zp}`: 400
-  "Use letters, numbers, spaces and punctuation only."), at most 5
+  "Use letters, numbers, spaces and punctuation only."), at most 6
   categories as sent (one of each: all the picker offers; 400 "Choose up to
-  5 categories."), repeats dropped. Only on this path: the application's
+  6 categories."), repeats dropped. Only on this path: the application's
   own contract is unchanged.
 - **The admins are told**: each join queues an `organiser_joined` email to
   every admin (as the review emails: `ADMIN_NOTIFY_EMAILS` or every admin
@@ -5300,16 +7708,21 @@ dependent tier (`opens_after_previous`, never the first, never a seated one:
 `private.set_ticket_lock`).
 
 - **Waiting.** A tier is waiting while `opens_after_previous` is set, there is
-  a tier above it and that tier has no `sold_out_at` and isn't sold out now
-  (`quantity_sold >= quantity_available`, the public `soldOut`).
+  a tier above it, and something in that tier is free to buy: it has no
+  `sold_out_at`, and its unsold tickets less those held by live checkouts
+  ("General admission holds"; seats for a seated tier) are more than 0.
   `private.ticket_type_locks(event)` is the only definition; everything below
   calls it. `sold_out_at` is sticky (trigger `ticket_types_sold_out_at`, never
   cleared), so releasing more of the first tier, or a refund giving a ticket
   back, doesn't shut the next tier again. A chain waits link by link: the
   third tier opens when the second sells out, and the second is waiting for
-  the first. General admission reserves nothing, so a pending or abandoned
-  checkout never opens the next tier; whoever loses the race for the last
-  ticket gets the existing `oversold_refund_required` refund.
+  the first.
+- **Held isn't sold.** While everything left above is in people's checkouts,
+  the next tier opens, so one abandoned checkout can't stop an event's
+  sales. If a hold ends unpaid, the first tier can be bought again and the
+  next waits again (`sold_out_at` is set only by real sales). An order
+  already made keeps going: a retry of it isn't checked again. On a database
+  without the holds migration only sold tickets count, as before.
 - **Enforcement.** The `orders_tiers_open` trigger (before insert on
   `orders`, after `orders_sheltuh_only`; it share-locks the event itself too,
   so it never depends on trigger order) refuses
@@ -5443,8 +7856,8 @@ UI, the emails, the organiser's view and the admin log (below) are in;
 reminders to holders and recipients' wallet passes follow.
 
 **The emails** (`lib/server/ticket-transfer-email.ts`, on the shared 1120 kit
-`lib/server/email-kit.ts`, to Latte's frames; the full ticket is the ticket
-email's own orange-outline card, owner decision). Each is an outbox job
+`lib/server/email-kit.ts`, to Latte's frames; the ticket is the ticket
+email's own poster ticket, `ticketCard`, Figma "Ticket email v3"). Each is an outbox job
 (`transfer_offer`, `transfer_accepted`, `transfer_declined`,
 `transfer_expired`, `transfer_ticket`), drained after the organiser emails in
 the cron and, kind by kind, straight after a send, accept or decline
@@ -5453,9 +7866,10 @@ the cron and, kind by kind, straight after a send, accept or decline
 quoted in them are held to the person-name rules (`parsePersonName`) and,
 for the sender's and the holder's, refused if only Sheltüh may use them
 (`isReserved`, as for member names: "Sheltüh Support", "Admin"):
-- **The offer**, to the address typed: the ticket card *locked* (a faded
+- **The offer**, to the address typed: the poster ticket *locked* (a faded
   pattern that doesn't decode, `public/email/ticket/qr-locked.png`, checked
-  with ZXing; no code of any kind), Accept and Decline
+  with ZXing; no code of any kind; no organiser's ticket note, which is for
+  holders), Accept and Decline
   (`/tickets/accept#token=…`, `&decline=1`), "How it works", "Don't forward
   this email: whoever accepts first gets the ticket.", the event's details
   ("View event page"), host and "Before you go" (the organiser's rows as plain
@@ -5468,14 +7882,20 @@ for the sender's and the holder's, refused if only Sheltüh may use them
   on."), to the order's current
   `buyer_email` (a holder's re-send: the address they accepted with).
 - **The recipient's ticket**, to the accepting account's address, in the
-  offer's pattern: "From {sender}", "Your ticket to {EVENT}.", the live card
-  with their issued code and its QR (`cid:`), "Show this at the door", their
+  offer's pattern: "From {sender}", "Your ticket to {EVENT}.", the live poster
+  ticket with their issued code and its QR (`cid:`), their
   received page, the details and "Before you go"; no order, amounts, or
   "ticket n of N". Its footer, like the offer's, names the sender ("…because
   {sender} sent you a ticket on Sheltüh.").
-- **The buyer's ticket email** shows a sent ticket as sent ("Sent to {name} ·
-  accepted {date}", "This QR code no longer works"): no code, no QR, no wallet
-  link; the full card is the first ticket still theirs; numbers are kept.
+- **The buyer's ticket email** (built or resent after the send) shows a sent
+  ticket as sent ("Sent to {name} · accepted {date}", "This QR code no longer
+  works"): no code, no QR, no wallet link; the wallet badges are the first
+  ticket still theirs; numbers are kept. It offers "Send a friend their
+  ticket" only while sending is open (`ticketSendingOpen`: the flag, the
+  ticket's price allowed, before the cut-off). Accepted risk (owner decision,
+  14 Dec 2026, "all QRs in the email"): the buyer's original ticket email,
+  sent before the transfer, keeps every ticket's original QR; the door refuses
+  a sent-on ticket's old code as `transferred`.
 
 Every kind is checked against its transfer's state when the job is read and
 again straight before the mail provider (`stillToSendTransfer`: the lease,
@@ -5623,7 +8043,7 @@ let the old address's account through. `tests/server/ticket-transfer-races.test.
 refund, an opt-in and the sweep, two accepts of one account at the cap less
 one, and two sends.
 
-**The UI** (Latte's 1120 frames; owner rule: the full ticket is the orange-outline one everywhere):
+**The UI** (Latte's 1120 frames; the full ticket is the poster ticket, `components/tickets/FullTicket.tsx`, which the emails draw too since Dec 2026):
 - **Sending**, on the ticket page (`/checkout/success`, `components/CheckoutConfirmation.tsx` and
   `components/tickets/MyTicketView.tsx`): Manage order's "Send ticket to a friend" and the full-screen ticket's
   Send, for a ticket the API says `canSend`, open `components/tickets/SendTicketDialog.tsx` (the 480 dialog
@@ -5728,13 +8148,15 @@ job kind `event_reminder`, one job per recipient, no new cron route.
   An order must be at least 6 hours old (the ticket email isn't followed by a
   reminder minutes later); a buyer who comes later is reminded in a later run
   if their order is 6 hours old while the event is still more than 3 hours
-  away, otherwise gets none. `p_from_hour` (`EVENT_REMINDER_FROM_HOUR`,
-  default 0) holds events that are *tomorrow* (not today) until the event's
-  local clock reaches that hour. **Owner decision:** with 0, a frequent runner
-  (every 5 minutes) sends the reminder just after local midnight; with the
-  daily 21:00 UTC Vercel run (8 am in Melbourne in summer, 7 am in winter; owner decision, Nov 2026: a morning reminder the day before) it goes out at that run.
-  Setting 8 with a 5-minute runner sends it in the morning; setting it with
-  only the daily run would delay the reminder to the morning of the event.
+  away, otherwise gets none. `p_from_hour` (`Deps.eventReminderFromHour`:
+  `EVENT_REMINDER_FROM_HOUR`, default 8) holds events that are *tomorrow*
+  (not today) until the event's local clock reaches that hour. With the
+  5-minute runner (`vercel.json`, Pro), the reminder for a Friday-night event
+  goes out from 8 am on Thursday in the event's own zone, never just after
+  midnight (owner decision, Nov 2026: a morning reminder the day before). An
+  event that is already today never waits: an order that turns 6 hours old
+  after local midnight for an event that morning can still be reminded in the
+  night (rare; docs/schedules.md).
 - **Once.** `private.event_reminders (event_id, recipient_hash)` is unique and
   the outbox job hangs off it (`email_outbox.reminder_id`, unique); the row
   and its job are inserted by one statement, under a transaction-level advisory
@@ -5745,7 +8167,8 @@ job kind `event_reminder`, one job per recipient, no new cron route.
 - **Sending.** `lease_outbox_jobs` is unchanged: without a kind it leases only
   the original allowlist, so an older release never takes an `event_reminder`
   job. The drain order is ops alerts, the original kinds, the admin kinds,
-  onboarding, then `event_reminder` and `holder_message` last, within a shared
+  onboarding, then `event_reminder` and `holder_message`, and last
+  `host_sale` (at most 20 a run). The two before it are within a shared
   sub-budget: of a run's `maxJobs` (100) they may take at most 60% (60)
   between them (`BULK_SHARE_OF_DRAIN`), so a day-before burst can never take a
   run's whole budget from ticket, waitlist, review or onboarding emails, which
@@ -6148,7 +8571,7 @@ limiters (`take_rate_limit`, `take_client_rate_limit`,
 `take_event_rate_limit`, `take_platform_rate_limit`) are fixed windows
 started by their first hit that answer only allowed or not, so the value is
 the window's length (`windowSeconds(limit.window)`), the longest the reset
-can be: 60 for the per-minute ones (payment page, GA checkout per minute,
+can be: 60 for the per-minute ones (reports, payment page, GA checkout per minute,
 wallet passes, invite resend cooldown, organiser dashboard summaries), 300 check-ins (and an email resent
 in the last 5 minutes), 600 the per-10-minute ones (checkout per client,
 seat-hold attempts, Who's Going list, member profiles and photos, Orders
@@ -6167,23 +8590,47 @@ messages, `event_total_cap`; an invite link's 10 sign-up tokens) are
 without one. The UI keeps showing the API's words, which already say when
 ("Try again tomorrow", "Wait a minute"); it doesn't read the header.
 
+**Editing a draft: version check.** The organiser's `PATCH /events/{id}` is
+last write wins unless the body carries the optional `expectedUpdatedAt`: the
+event's `updatedAt` as the client read it (an ISO 8601 instant with a zone;
+anything else, `""` included, is 400 `fieldErrors.expectedUpdatedAt`; absent
+or `null` saves as before). With it, the save goes through only if the event
+is still that version, compared to the millisecond (the column has
+microseconds; `updatedAt` has milliseconds), whatever moved it since (another
+device or tab, a photo change, an admin, a review); otherwise 409 `{error,
+fieldErrors: {expectedUpdatedAt}, code: "event_edit_conflict"}`
+(`EVENT_EDIT_CONFLICT_CODE`) and nothing is written: reload, then edit again.
+The handler refuses a version already stale as it read the event (before any
+Google check), and the write checks again in its own statement
+(`EDIT_IF_CURRENT_SQL`, `lib/server/handlers/events.ts`): a CTE locks the
+event row (`for no key update`, the lock `private.edit_event_draft` takes
+first, so the lock order is unchanged), compares, and only then calls
+`private.edit_event_draft`; a concurrent write is waited for and its committed
+`updated_at` compared, so two saves of one version can't both succeed. No
+migration: the function is unchanged. Another organiser's event stays 404,
+never 409; a current version doesn't lift the other refusals (not editable,
+ticketing frozen, refund policy). The admin's `PATCH /admin/events/{id}`
+already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
+`EventUpdateInput` in `lib/api/types.ts`; the web editor doesn't send it yet.
+
 | Method & path | Who |
 |---|---|
-| `GET /events?q&category&pricing&onOrAfter&upcoming&cursor&limit` | public (published only), soonest first. `onOrAfter` (`YYYY-MM-DD`, 400 otherwise): events starting on or after that date in each event's own zone (`(starts_at at time zone time_zone)::date`, with a coarse `starts_at` bound a day earlier for `events_status_starts_idx`). `upcoming=1` (or `true`): only events that haven't ended (`ends_at > now()`, in progress included); the home page and /events always send it. `recent` (`1`/`true`, `only`, `0`/`false`; additive, needs `upcoming=1` else 400; any other value 400): also lists events that ended within the last 14 days (`RECENT_EVENT_DAYS`, `lib/recent-events.ts`), after every upcoming one and most recently ended first (`only`: just those; the app no longer asks for it since the home's "Recently on" was removed in redesign PR 3, and the server still answers it; /events sends `1`, except in near-a-suburb mode). They stay openable by slug but can't be bought (`orders_not_ended`); their cards say "Ended". The map stays upcoming-only. `pricing=free`: has ticket types, all free, or is external with `externalFree`; `paid`: has a paid ticket type (an event with no ticket types is neither, and so is an external event that isn't free: its price isn't known). 400 for an unknown `category`, `pricing` or `upcoming` value. Every item carries `ticketingMode`, `externalFree`, `externalProvider` and, for external events only, `externalTicketUrl` (see "External ticketing"). 200: `public, max-age=0, s-maxage=60, stale-while-revalidate=120` (shared at the CDN: "CDN windows"), except with a non-empty `q`: `private, no-store` (a search is never shared). With `upcoming`, the page's ids are selected first (`lib/server/upcoming-page.ts`) |
+| `GET /events?q&category&pricing&onOrAfter&city&upcoming&cursor&limit` | public (published only), soonest first. `city` (a `lib/cities.ts` slug exactly: `melbourne`, `sydney`, `brisbane`, `perth`; 400 otherwise, empty ignored): only events in that city (`events.city`, `events_city_starts_idx`; see "Event listing fields"); before that migration it matches nothing. `onOrAfter` (`YYYY-MM-DD`, 400 otherwise): events starting on or after that date in each event's own zone (`(starts_at at time zone time_zone)::date`, with a coarse `starts_at` bound a day earlier for `events_status_starts_idx`). `upcoming=1` (or `true`): only events that haven't ended (`ends_at > now()`, in progress included); the home page and /events always send it. `recent` (`1`/`true`, `only`, `0`/`false`; additive, needs `upcoming=1` else 400; any other value 400): also lists events that ended within the last 14 days (`RECENT_EVENT_DAYS`, `lib/recent-events.ts`), after every upcoming one and most recently ended first (`only`: just those; the app no longer asks for it since the home's "Recently on" was removed in redesign PR 3, and the server still answers it; /events sends `1`, except in near-a-suburb mode). They stay openable by slug but can't be bought (`orders_not_ended`); their cards say "Ended". The map stays upcoming-only. `pricing=free`: has ticket types, all free, or is external with `externalFree`; `paid`: has a paid ticket type (an event with no ticket types is neither, and so is an external event that isn't free: its price isn't known). 400 for an unknown `category`, `pricing` or `upcoming` value. Every item carries `ticketingMode`, `externalFree`, `externalProvider` and, for external events only, `externalTicketUrl` (see "External ticketing"). An item carries `goingCount` (feed only: not the event page or other lists) only when it's at least 3 (`GOING_COUNT_THRESHOLD`): Who's Going's public count while it's open (opt-ins of members who aren't suspended, as `GET /events/{id}/going`), or for an external event that hasn't ended its "I'm going" taps (as `GET /events/{id}/external-going`); absent otherwise, never 0 or a smaller number. Read in the page's one statement (a correlated count per row, as the trending read does; no query per event), and as stale as the feed's CDN window. The web doesn't show it (for the app). 200: `public, max-age=0, s-maxage=60, stale-while-revalidate=120` (shared at the CDN: "CDN windows"), except with a non-empty `q`: `private, no-store` (a search is never shared), at most 120 a minute per visitor (`SEARCH_RATE_LIMIT`, 429). With `upcoming`, the page's ids are selected first (`lib/server/upcoming-page.ts`) |
 | `GET /events/slug/{slug}` | public (published only); a list item's shape plus, for an approved organiser, the Host card's `organiserWebsiteUrl`, `organiserSocialLinks` and `organiserBio` (see "Organiser profiles"). 200: `public, max-age=0, s-maxage=15, stale-while-revalidate=45` ("CDN windows"). Query parameters are ignored (the seat page's `?seatMapVersion=` only makes a new cache key). Every public event (list, slug, favourites, organiser profile, trending) carries `soldOut`, and per ticket type `soldOut` and `remaining` (only when 10 or fewer are left): see "Waitlist" |
 | `GET /events/{slug}/calendar.ics` (a page route, not under `/api`: `app/events/[slug]/calendar.ics/route.ts`) | public (published only; demo mode: the sample events). The event as an iCalendar file (`lib/calendar.ts` `buildIcs`, its URL from `NEXT_PUBLIC_SITE_URL`), `text/calendar; charset=utf-8`, `Content-Disposition: inline`, `public, max-age=300, s-maxage=300`. 404 (JSON, `private, no-store`) otherwise. No personal data |
 | `GET /events/{slug}/story-card?format=story\|square` (a page route, not under `/api`: `app/events/[slug]/story-card/route.ts`) | public (published and not ended; demo mode: the sample events at the demo clock). The "I’m going." story card as `image/jpeg`, 1080 × 1920 or 1080 × 1080. 200: `public, max-age=0, s-maxage={N}` (N at most an hour and never past the next tag change), ETag and 304. 400 for any other query; 404 (one body) for anything not published or ended; 429 (20 draws per 10 minutes per client), 503 (render slots), all `private, no-store`. No token read, no personal data. See "Story card" |
 | `POST /events/{eventId}/waitlist` `{email?}` · `DELETE /events/{eventId}/waitlist` | POST: public (a member's token is read, optionally). 201/200 `{status: "joined", maskedEmail, alreadyJoined}` for a member's own verified email; 202 `{status: "confirmation_sent", expiresInHours}` for anyone else, whatever the address's history; 400 email; 404 not published; 409 external, ended or not sold out; 503 busy (the platform caps; the link is emailed after the response, so a failed send isn't reported). DELETE: signed in, leaves (204, idempotent) |
 | `GET /events/{eventId}/waitlist/status` | signed in: `{joined, maskedEmail?}`; 404 not published |
 | `POST /waitlist/confirm` `{token}` · `POST /waitlist/leave` `{token}` | public (the emailed token is the credential). Confirm: 200 `{status: "joined", eventTitle, eventSlug, ticketsAvailable}` (also when already on the list); 400; 404; 410 expired or used; 409 closed. Leave: 200 `{status: "left", eventTitle?}` (the title only while the event is published; idempotent); 400; 404 |
-| `POST /events/{eventId}/checkout` | public (a member's token is read, optionally, for free orders). Optional `buyerName` (here and for seated checkouts; see "Organiser orders"): 400 `fieldErrors.buyerName` if invalid; part of the basket for the key (a replay with another name is 422). Optional `Idempotency-Key` header (a random v4 UUID; see "Checkout idempotency"). 409 for an external event, before anything else is read; 409 for a paid order from a platform-managed organiser. 201 `{url}` (a paid order: `{url, orderId, orderAccess?}`, `private, no-store`, `url` being the payment page `/checkout/pay?order={orderId}`, `orderAccess` the order access token, left out without a signing secret or in a replay bound to no client; see "Payment flow", "Buyer email checks" and "Reserved seating", "Back from the payment page"); a paid order's key again: 200 the same `{url, orderId, orderAccess?}` while its session is open, 409 `checkout_in_progress` (Retry-After) / `checkout_expired` / `checkout_completed` (worded for a paid, refunded or being-refunded order) / `checkout_other_client` (the key is another client's: no URL or order id), 422 `idempotency_key_reused`; 400 `invalid_idempotency_key`; 503 `payment_provider_unavailable` (Stripe didn't answer: retry with the same key); 202 free order waiting on its emailed link; 400 (incl. over 4 free tickets in any order, paid or free; `buyerEmail` refused by the typo list or DNS: `code: "email_typo"` / `"email_no_mail"`, `suggestion`, see "Buyer email checks"); 404; 409 sold out or the person's free allowance for the event; 429 member's daily free allowance, or this client's paid checkouts used up (10 a minute, and 20 per event and 60 in all per 10 minutes; `code: "client_rate_limited"`, nothing written; past 600 per event per 10 minutes only an ops alert is queued, nobody is refused); 503 free bookings busy (the guest's link is emailed after the response), or card payments not configured (a paid order, before anything is written: the publishable key is missing or isn't the secret key's mode). Optional `supportCents` (see "Support Sheltüh"): 400 `fieldErrors.supportCents` while it's paused (the default) for anything but none. 409 for too many of a ticket type names the number left only when it's 10 or fewer |
+| `POST /events/{eventId}/promo-code` `{code}` | public, `private, no-store`: 200 `{code, prices: [{ticketTypeId, priceCents}]}`, the prices before the booking fee of the ticket types the code makes cheaper; reserves nothing. 400 `fieldErrors.promoCode` without a code; 404 not on sale; 409 external or ended; 409 `code: "promo_code_invalid"`, one answer for every code that can't be used; 429 `client_rate_limited` over 60 of those per client per 10 minutes, checkouts included, or 600 lookups of any code. See "Promo codes" |
+| `POST /events/{eventId}/checkout` | public (a member's token is read, optionally, for free orders). Optional `promoCode` (see "Promo codes"): 400 if it isn't a string, or `promo_code_free_tickets_alone` (free tickets beside ones to pay for), 409 `promo_code_invalid` or `promo_code_busy`, 429 as the lookup; part of the basket for the key. Optional `buyerName` (here and for seated checkouts; see "Organiser orders"): 400 `fieldErrors.buyerName` if invalid; part of the basket for the key (a replay with another name is 422). Optional `Idempotency-Key` header (a random v4 UUID; see "Checkout idempotency"). 409 for an external event, before anything else is read; 409 for a paid order from a platform-managed organiser. 201 `{url}` (a paid order: `{url, orderId, orderAccess?}`, `private, no-store`, `url` being the payment page `/checkout/pay?order={orderId}`, `orderAccess` the order access token, left out without a signing secret or in a replay bound to no client; see "Payment flow", "Buyer email checks" and "Reserved seating", "Back from the payment page"); a paid order's key again: 200 the same `{url, orderId, orderAccess?}` while its session is open, 409 `checkout_in_progress` (Retry-After) / `checkout_expired` / `checkout_completed` (worded for a paid, refunded or being-refunded order) / `checkout_other_client` (the key is another client's: no URL or order id), 422 `idempotency_key_reused`; 400 `invalid_idempotency_key`; 503 `payment_provider_unavailable` (Stripe didn't answer: retry with the same key); a free order's key again: the first 201 or 202 again, `Idempotent-Replayed: true` ("Checkout idempotency", "Free orders"); 202 free order waiting on its emailed link; 400 (incl. over 4 free tickets in any order, paid or free; `buyerEmail` refused by the typo list or DNS: `code: "email_typo"` / `"email_no_mail"`, `suggestion`, see "Buyer email checks"); 404; 409 sold out or the person's free allowance for the event; 429 member's daily free allowance, or this client's paid checkouts used up (10 a minute, and 20 per event and 60 in all per 10 minutes; `code: "client_rate_limited"`, nothing written; past 600 per event per 10 minutes only an ops alert is queued, nobody is refused); 503 free bookings busy (the guest's link is emailed after the response), or card payments not configured (a paid order, before anything is written: the publishable key is missing or isn't the secret key's mode). Optional `supportCents` (see "Support Sheltüh"): 400 `fieldErrors.supportCents` while it's paused (the default) for anything but none. 409 for too many of a ticket type names the number left only when it's 10 or fewer. Optional `paymentUi: "payment_sheet"` (the native app; see "App checkout"): 400 `fieldErrors.paymentUi` if invalid, 503 "Paying in the app isn't available yet." while `APP_PAYMENT_SHEET` isn't `1` (before anything is written) |
 | `POST /events/{eventId}/checkout` with `seats: {mapVersion, seatIds}` | public: a seated checkout (see "Reserved seating"). Paid: 201 `{url, holdExpiresAt, orderId, orderAccess?}` (private, no-store; `url` and `orderAccess` as above), or 503 when card payments aren't configured (before any hold or hold attempt). Free: as above (201 member, 202 guest). 400 (bad seats, over 10, a seated tier in `lineItems`, no map); 404; 409 `seats` taken (body `code`, `seatIds`) or `seatMapVersion` changed; 429 too many seats held or hold attempts for the event, or this client's hold attempts used up (`code: "client_rate_limited"`; body `seatIds`); the `Idempotency-Key` answers as above (200 replay with `holdExpiresAt`) |
 | `GET /events/{eventId}/seat-map?v=` | public once published (`public, max-age=31536000, s-maxage=3600, immutable`, only at the current `v`; any other `v` or none is a `307` to `?v={current}`, `no-store`, no body); before that the owning organiser or an admin (bearer), private. `SeatMapRecord`. 404 no map or not visible |
 | `GET /events/{eventId}/seat-availability` | as above: `SeatAvailability` (the bitmap), `public, max-age=0, s-maxage=5` once published |
 | `PUT /events/{eventId}/seat-map` `{template}` · `DELETE …` | organiser (own event, draft or rejected, never approved). Up to 1 MB. 200 `SeatMapRecord` / 204; 400 `fieldErrors["template.…"]`; 404; 409 not editable, locked, external or has orders |
 | `PUT /admin/events/{eventId}/seat-map` `{template, reason}` · `DELETE …` `{reason}` | admin, any status, no orders. 200 `SeatMapRecord` / 204; 400; 404; 409 has orders (`fieldErrors.template`) or external |
 | `POST /orders/by-session/{orderId}/cancel` | public (the order id is the credential; only the client that made the order gets it: the checkout's 201, the payment page's URL and Stripe's `return_url`, or a pre-embedded hosted session's cancel URL): expires the Stripe session, then cancels the order and releases its seats; a paid order is never changed. 200 `{status: "released" \| "paid" \| "processing", eventTitle, eventSlug?}`; 404; 409 still being set up |
-| `POST /orders/confirm` `{token}` | public (the emailed token is the credential). 200 `{url}` (also when already confirmed, within 24 hours); 400 malformed; 404 unknown; 410 expired (confirmed or not); 409 sold out, allowance used, or a ticket type no longer free |
+| `POST /orders/confirm` `{token}` | public (the emailed token is the credential). 200 `{url}` (also when already confirmed, within 24 hours); 400 malformed; 404 unknown; 410 expired (confirmed or not); 409 sold out, allowance used, a ticket type no longer free, or its promo code turned off; 409 `promo_code_busy` while that code has no use left (the link still works) |
 | `GET /orders/by-session/{orderId}` | public (id is the credential). `CustomerOrder` only (see "Payment flow"), `private, no-store`; `wallet: {google, apple}` when the tickets can be added to a wallet (see "Wallet passes"). With the order's token in `x-order-access` (a paid order, the paying browser), also `emailChange`, and `email` until the event ends, except once support has changed the email: then `emailChange: {allowed: false, reason: "changed_by_support"}` and neither `email` nor `maskedEmail`, even before the event ends (expected, not a malformed answer); without it, `maskedEmail` is left out once the order's email has been changed (see "Buyer email checks") |
 | `POST /orders/by-session/{orderId}/email` `{email}` | public, the paying browser only: the order's token in `x-order-access` (and optionally the buyer's bearer token: their own confirmed address is allowed). 200 `OrderEmailChangeResult` `{result: "changed" \| "unchanged", order}`; 404 malformed (no query), unknown, not a card order, or a missing or wrong token (one body for all); 400 `fieldErrors.email`, or `code: "email_typo"` / `"email_no_mail"` with `suggestion`; 409 `order_not_paid`, `changed_by_support` ("Contact support to change this email again"), `event_ended`, `ticket_scanned`, `email_already_changed`, `email_has_account` ("Contact support to use this address"), `email_change_busy` (Retry-After 2); 429 `rate_limited` over 10 an hour from this client or 5 a day for this order. `private, no-store`. See "Buyer email checks" |
 | `POST /orders/by-session/{orderId}/ticket-transfers` `{ticket, name, email, senderName}` | public, with control of the order: the paying browser (`x-order-access`) or a signed-in, verified account whose email is the order's `buyer_email` exactly (ignoring case). Sends ticket number `ticket` (see "Ticket transfers"). 404 malformed (no query), sending off (`NEXT_PUBLIC_TICKET_TRANSFERS`) or unknown; 429 per client (20 an hour) and per order (10 a day); 400 `fieldErrors` (every field at once; `senderName` also refuses a name only Sheltüh may use), or `email_typo` / `email_no_mail`; 403 `order_owner_only` (naming the buying address masked); 409 `order_not_paid`, `event_unlisted`, `transfers_closed`, `ticket_type_not_transferable`, `ticket_checked_in`, `transfer_pending`, `ticket_already_sent`, `own_email` (with `fieldErrors.email`), `transfer_attempts_used`, `transfer_pending_cap`; 429 `rate_limited` (the account's, the recipient address's or the platform's daily allowance). 201 `TicketTransferCreated` `{transferId, order}`, `private, no-store` |
@@ -6194,11 +8641,13 @@ without one. The UI keeps showing the API's words, which already say when
 | `GET /me/received-tickets/{transferId}` | verified, the account that accepted it (404 otherwise). `ReceivedTicket`, `private, no-store`: the recipient's own code only while valid (order paid, not sent on), never the order's id or reference, the buyer, amounts or other tickets |
 | `POST /me/received-tickets/{transferId}/ticket-transfers` | verified. 409 `resend_not_allowed` while recipients may not re-send (the owner's rule); the route exists so the rule is a one-line change |
 | `GET /orders/by-session/{orderId}/wallet/google?ticket={n}` · `…/wallet/apple?ticket={n}` | public (id is the credential, as the ticket page; see "Wallet passes"). Google: 302 to `https://pay.google.com/gp/v/save/{jwt}`; Apple: 200 `application/vnd.apple.pkpass`. `private, no-store`. 404 malformed (no query), the wallet not configured (no query), unknown, not paid, the event not published, or no ticket `n`; 400 `fieldErrors.ticket`; 429 over 30 a minute from this client, or 60 a minute for this order |
-| `GET /orders/by-session/{orderId}/payment` | public (id is the credential), read-only. `OrderPaymentLookup` (see "Payment flow", step 2), `private, no-store`: `{status: "open", clientSecret, expiresAt, …summary}`, `{status: "processing", delayed}`, `{status: "done"}`, or `{status: "closed" \| "sold_out", eventTitle, eventSlug?, seated}` (`closed` also when the event is no longer published or has ended while the session is open); 404 malformed (no query), unknown or a guest's free booking; 409 still being set up; 429 over 30 reads a minute from this client, or 20 Stripe reads a minute for this order; 500 an open session without a client secret |
-| `GET /cron/email-outbox` | Vercel Cron, and on Hobby Supabase Cron + `pg_net` (`Authorization: Bearer $CRON_SECRET`, 401 otherwise): sends due outbox jobs (ops alerts first, then tickets, waitlist, followers, admin review emails, then the admins' `event_published` and `organiser_joined` emails, then event reminders, messages to ticket holders and the welcome emails), first queueing member welcomes (`queue_member_welcomes`) and event reminders (`queue_event_reminders`), records the run, then refreshes Trending and sweeps stale clip objects (see "Trending"), returns counts `{claimed, sent, retrying, failed}`. Daily at 21:00 UTC |
+| `GET /orders/by-session/{orderId}/payment` | public (id is the credential), read-only. `OrderPaymentLookup` (see "Payment flow", step 2), `private, no-store`: `{status: "open", clientSecret, expiresAt, …summary}`, `{status: "processing", delayed}`, `{status: "done"}`, or `{status: "closed" \| "sold_out", eventTitle, eventSlug?, seated}` (`closed` also when the event is no longer published or has ended while the session is open); 404 malformed (no query), unknown or a guest's free booking; 409 still being set up; 503 `code: "payment_provider_unavailable"` when Stripe can't be asked; 429 over 30 reads a minute from this client, or 20 Stripe reads a minute for this order; 500 an open session without a client secret |
+| `GET /health` | public, for an uptime monitor: one hit on a per-client limit (30 a minute per keyed IP, `client_rate_limits` bucket `health`; fails open like the others), then `select 1`, both within a 3-second limit after which the queries are cancelled; 200 `{ok: true}`, 429 `{ok: false}` with `Retry-After` past the limit, else 503 `{ok: false}` (the failure logged with its SQLSTATE only); `no-store`, nothing else in the body (`lib/server/handlers/health.ts`; docs/DEPLOYMENT.md, "Uptime monitoring") |
+| `GET /cron/email-outbox` | Vercel Cron, and on Hobby Supabase Cron + `pg_net` (`Authorization: Bearer $CRON_SECRET`, 401 otherwise): sends due outbox jobs (ops alerts first, then tickets, waitlist, followers, admin review emails, then the admins' `event_published` and `organiser_joined` emails, then the welcome emails, event reminders, messages to ticket holders and hosts' sale emails), first queueing member welcomes (`queue_member_welcomes`), event reminders (`queue_event_reminders`) and hosts' sale emails (`queue_host_sale_emails`), records the run, then refreshes Trending and sweeps stale clip objects (see "Trending"), returns counts `{claimed, sent, retrying, failed}`; after a run that sent something, reports still-overdue jobs to Sentry. Every 5 minutes |
 | `GET /cron/trending` | The same secret, 401 otherwise: rebuilds the trending snapshot, returns `{eligible, ranked}`. Callable but no longer scheduled in `vercel.json`: the email outbox's daily run refreshes trending (and sweeps stale clip objects) after its drain, since the payouts job took trending's slot (the Hobby plan allows two crons) |
-| `GET /cron/payouts` | Vercel Cron, daily 21:30 UTC (same secret, 401 otherwise): sends the organiser shares that are due (see "Delayed payouts"), returns `{claimed, sent, retrying, held, failed, leaseLost}`, records the run for `GET /admin/transfers` |
-| `GET /organisers/me/payouts?limit&cursor` | organiser (404 without an application). `OrganiserPayouts`: per event paid out / pending / sent, `private, no-store` (see "Delayed payouts") |
+| `GET /cron/payouts` | Vercel Cron, hourly at :30 UTC (same secret, 401 otherwise): sends the organiser shares that are due (see "Delayed payouts"), returns `{claimed, sent, retrying, held, failed, leaseLost}`, records the run for `GET /admin/transfers` |
+| `GET /organisers/me/payouts?limit&cursor` | organiser (404 without an application). `OrganiserPayouts`: per event paid out / pending / sent, before refunds, refunded, fees absorbed, paid at; this year's totals and the statement years; 429 over 60 a minute; `private, no-store` (see "Delayed payouts") |
+| `GET /organisers/me/payouts/statement.csv?year=YYYY` | organiser (404 without an application). One year's statement as CSV: per event, gross, refunds, fees absorbed, amount, paid or due date; no buyer data; 400 bad year; 429 over 20 an hour; `private, no-store` (see "Delayed payouts") |
 | `GET /admin/transfers?status&limit&cursor` · `POST /admin/transfers/{transferId}/action` `{action}` | admin. The delayed payouts queue and its retry / release / cancel (see "Delayed payouts"); 409 `code`: `transfer_in_progress`, `transfer_state_conflict`, `transfer_not_payable`, `transfer_exists_in_stripe`; 503 `transfer_stripe_unavailable` |
 | `GET /events/trending` | public: `{items: [{event, label, goingCount?}]}` (see "Trending"), at most 24, best first; `items: []` with fewer than 3. `cache-control: public, max-age=0, s-maxage=300, stale-while-revalidate=600` |
 | `GET /admin/emails?status&cursor` · `?reference` · `POST /admin/emails/{jobId}/resend` | admin. Status `failed` (default), `pending`, `sending`, `sent`; `reference` (an order's 8-character reference, with or without `#`, any case; else 400): that order's ticket email in any status. Each job has `emailChanges` (newest 5, masked). Resend: 404 unknown, 409 being sent, 429 resent in the last 5 minutes or over 20 an hour |
@@ -6210,19 +8659,24 @@ without one. The UI keeps showing the API's words, which already say when
 | `POST /organisers/apply` · `GET /organisers/me` · `PATCH /organisers/me` | signed in. GET: `private, no-store`; the record carries `eventReviewRequired` (an admin's review switch: "Publishing events"). PATCH: a rejected application is resubmitted in full (back to pending); an approved organiser edits their profile (see "Organiser profiles"); pending is a 409 |
 | `GET /organisers/{organiserId}/profile` | public (approved organisers only; anything else, or a non-uuid id, is a 404). 200: `public, max-age=0, s-maxage=60, stale-while-revalidate=120` ("CDN windows") |
 | `POST /organisers/me/connect/onboard` · `…/connect/refresh` | organiser |
-| `POST /events` · `PATCH /events/{id}` · `POST /events/{id}/submit` | organiser (own events). Body adds optional `state` and `timeZone`, together or neither (see "Events: state and time zone"). Body adds `ticketingMode` (absent: `sheltuh` on POST; on PATCH, the stored ticketing is kept), `externalTicketUrl`, `externalFree`, `externalPriceFromCents` (see "External ticketing"). Body adds optional `location` (`{source: "places", placeId, pin?}`, `{source: "manual_pin", pin}` or `null`; absent: none on POST, kept on PATCH; see "Venue location"): 400 `fieldErrors.location` (shape, bounds, too far from the suburb, unknown or non-Australian Google place, or a kept Google place in another state after the suburb or state changed) or `fieldErrors.suburb` (a new Google place is in another state); 503 `fieldErrors.location`, `code: "places_unavailable"` (a new Google place couldn't be checked). PATCH: 409 unless draft or rejected; 409 (fieldErrors on the field) changing the mode or link of an event that has been approved before. Submit (always to review; the publish route below is the editor's): 409 `payouts_required` or `location_required` (`fieldErrors.location`) |
-| `POST /events/{id}/publish` | organiser (own events; see "Publishing events"). No body. 200 `PublishEventResponse` (`EventRecord`, `private, no-store`): `status` `published` (live now) or `pending_review` (sent to review, with `reviewReason`: `review_required`, `removed_before`, `seated`, `unknown_ticket_site`, `first_paid_event` or `daily_limit`); an event already published is a 200 too, unchanged. 403 not an approved organiser; 404 not theirs; 409 with `code`: `payouts_required`, `location_required` (`fieldErrors.location`), `event_ended`, `in_review` (already waiting), `event_changed` (its ticket link changed meanwhile: reload and retry). Emails after the response (`maxDuration` 60) |
+| `GET /organisers/me/payout-account` | organiser (404 without an application). `PayoutAccount`: `{ account: { bankName, last4 } \| null }`, the AUD bank Stripe pays into (`accounts.listExternalAccounts`, the default for AUD, else the first AUD one), read from Stripe each time, never stored or logged; null when not approved, no account, payouts off, no AUD bank, or a Stripe error (logged as type/code only); 429 over 30 in 10 minutes (`payout_account`); `private, no-store`. Changing the bank stays on the onboarding link |
+| `GET /organisers/me/sale-emails` · `PUT /organisers/me/sale-emails` `{enabled}` | approved organiser (403 otherwise), their own setting. 200 `SaleEmailsSetting`: `{available, enabled}` (`available: false` while the database lacks the migration; PUT is then 503). PUT: 400 fieldErrors `enabled` (exactly one boolean); 429 over 30 changes an hour. `private, no-store`. See "Sale emails" |
+| `POST /events` · `PATCH /events/{id}` · `POST /events/{id}/submit` | organiser (own events). Body adds optional `state` and `timeZone`, together or neither (see "Events: state and time zone"). Body adds `ticketingMode` (absent: `sheltuh` on POST; on PATCH, the stored ticketing is kept), `externalTicketUrl`, `externalFree`, `externalPriceFromCents` (see "External ticketing"). Body adds optional `location` (`{source: "places", placeId, pin?}`, `{source: "manual_pin", pin}` or `null`; absent: none on POST, kept on PATCH; see "Venue location"): 400 `fieldErrors.location` (shape, bounds, too far from the suburb, unknown or non-Australian Google place, or a kept Google place in another state after the suburb or state changed) or `fieldErrors.suburb` (a new Google place is in another state); 503 `fieldErrors.location`, `code: "places_unavailable"` (a new Google place couldn't be checked). PATCH: 409 unless draft or rejected; 409 (fieldErrors on the field) changing the mode or link of an event that has been approved before; optional `expectedUpdatedAt`: 409 `event_edit_conflict` when the event changed since (see "Editing a draft: version check" above). Submit (always to review; the publish route below is the editor's): 409 `payouts_required` or `location_required` (`fieldErrors.location`); 400 `code: "logo_required"` (`fieldErrors.logo`) for a draft or rejected event whose organiser has no profile picture (logo) |
+| `POST /events/{id}/publish` | organiser (own events; see "Publishing events"). No body. 200 `PublishEventResponse` (`EventRecord`, `private, no-store`): `status` `published` (live now) or `pending_review` (sent to review, with `reviewReason`: `review_required`, `removed_before`, `seated`, `unknown_ticket_site`, `first_paid_event` or `daily_limit`); an event already published is a 200 too, unchanged. 403 not an approved organiser; 404 not theirs; 400 `code: "logo_required"` (`fieldErrors.logo`): a draft or rejected event whose organiser has no profile picture (logo); 409 with `code`: `payouts_required`, `location_required` (`fieldErrors.location`), `event_ended`, `in_review` (already waiting), `event_changed` (its ticket link changed meanwhile: reload and retry). Emails after the response (`maxDuration` 60) |
 | `POST /events/{eventId}/ticket-types/{ticketTypeId}/release` `{quantityAvailable}` | organiser (own event; see "Releasing more tickets"). 200 `{eventId, ticketTypeId, quantityAvailable, quantitySold}` (`private, no-store`). 400 `fieldErrors.quantityAvailable` (not a whole number, not above the current total, over 100,000); 403 not an approved organiser; 404 not theirs or no such ticket type; 409 not published, ended, external or a seated tier; 429 over 30 releases an hour. The waitlist's emails are sent after the response (`maxDuration` 60) |
 | `PUT /events/{eventId}/ticket-types/{ticketTypeId}/lock` `{opensAfterPrevious}` | organiser (own event; see "Sequential ticket releases"). 200 `{eventId, ticketTypeId, opensAfterPrevious, opensAfter?}` (`private, no-store`; `opensAfter {ticketTypeId, name}` only while the tier is waiting). 400 `fieldErrors.opensAfterPrevious` (not a boolean, or the first ticket); 403 not an approved organiser; 404 not theirs or no such ticket type; 409 not published, ended, external or a seated tier; 429 over 30 changes an hour. Asking for the current value is a 200 and changes nothing |
+| `PATCH /events/{eventId}/live` | organiser (own published, not ended event; see "Live edits"). Body `LiveEventUpdateInput`: `expectedUpdatedAt` (required) and at least one of `description`, `category`, `beforeYouGo`, `ticketNote`, `ageRestriction`, `sections`. 200 `EventRecord` (`private, no-store`; also when nothing changes). 400 fieldErrors (any other field is named: it can't change live); 401; 403 not an approved organiser; 404 not theirs; 409 `code` `event_not_published`, `event_ended`, `review_required`, `event_changed` (stale, `fieldErrors.expectedUpdatedAt`) or `age_restriction_tightened`; 429 `rate_limited` (60 an hour per account) or `event_rate_limited` (30 a day per event) |
+| `PUT /events/{eventId}/whos-going` `{shown}` | organiser (own event, any status; see "Who's Going", "The organiser's setting"). 200 `{eventId, shown, locked, updatedAt}` (`private, no-store`; also when unchanged). 400 `fieldErrors.shown` (not a boolean, or other keys); 403 not an approved organiser; 404 not theirs; 409 `code: "external"` or `code: "whos_going_locked"`; 429 over 30 changes an hour per account or 10 a day per event |
 | `GET /events/{eventId}/holder-messages` · `POST /events/{eventId}/holder-messages` `{requestId, subject, body, attest: true, expectedRecipients}` | organiser (own event; see "Messages to ticket holders"). GET 200 `HolderMessagesState` (`audienceCount`, `canSend`, `blockedReason`, `limits`, `remaining`, `messages`; never an address). POST 201 `{messageId, recipientCount, createdAt, replayed: false}` (200 with `replayed: true` for a repeated `requestId`); the emails are sent after the response (`maxDuration` 60). 400 `fieldErrors` `requestId`, `subject`, `body`, `attest`, `expectedRecipients`; 403 not an approved organiser; 404 not theirs or a bad id; 409 `code` `not_published`, `external`, `outside_window`, `no_recipients`, `too_many`, `audience_changed` (`audienceCount`); 429 `code` `event_day_cap` (1 per rolling 24 hours), `event_total_cap` (3), `rate_limited` (2 per 24 hours per account) |
 | `GET /admin/holder-messages?eventId&cursor&limit` · `GET /admin/holder-messages/{messageId}` · `POST /admin/holder-messages/{messageId}/cancel` | admin. The list has no text; the detail has the text and counts (`sentCount`, `skippedCount`); cancel stops what hasn't gone out (200 also when already stopped). 400 bad `eventId`; 404 unknown or malformed id |
 | `POST /places/autocomplete` `{input, sessionToken}` · `POST /places/details` `{placeId, sessionToken}` | approved organiser or admin (401, 403); `private, no-store` (see "Venue location"). Autocomplete: `input` 2–120 characters after control characters are removed; `sessionToken` `^[A-Za-z0-9_-]{8,36}$`, one per search. 200 `{suggestions: [{placeId, primaryText, secondaryText}]}` (at most 5, in Australia and its external territories). Details (ends the search's session): 200 `{placeId, formattedAddress, streetAddress, locality, state, postcode, googleMapsUrl}`, never a position. 400 fieldErrors (`input`, `sessionToken`, `placeId`: malformed, unknown to Google, or not in Australia); 429 per account (autocomplete 100 an hour and 400 a day; details, shared with event saves' place checks, 30 an hour and 120 a day); 503 `code: "places_unavailable"` (no key, Google unreachable, over quota, a bad key or disabled API, over 5 s, or the platform's cap for Google's day used: autocomplete 1,800, details 450). Bodies at most 4 KB. Nothing about the search is logged |
 | `GET /organisers/me/events` · `GET /organisers/me/events/{id}` | organiser (own events), `private, no-store` |
 | `PUT /events/{id}/image[?fx=&fy=]` · `PATCH /events/{id}/image` (`{focus?, bannerFit?}`, at least one) · `DELETE /events/{id}/image` | organiser (own events, while draft or rejected). The photo is re-encoded with no metadata before it's stored (see `event_images`): 400 if it doesn't decode (or takes over 10 seconds), 413 over 2 MB, 429 (PUT) over 50 uploads a day per account (`Retry-After`), 503 when the decode queue is full. Admins: `…/admin/events/{id}/image`. See "Photo focus". PATCH: 200 with the event; 400 `fieldErrors.imageFocus` / `bannerFit`; 404; 409 locked or no photo |
-| `GET /events/{id}/image?v=` | public once published: at the current `v` (as `imageUrl` gives it) `public, max-age=3600, s-maxage=3600`, with any other `v` or none the same image but `private, max-age=3600` (never shared: a guessed future version can't be cached ahead of a replacement); before that, the owning organiser or an admin, `private, no-store`. ETag `"<version>"` and Last-Modified; a matching `If-None-Match` (RFC 9110 §13.1.2: any tag of a list, weak or strong, or `*`; parsed by `lib/server/if-none-match.ts`, which ignores headers over 1 KB or 32 tags) is a 304 with the same headers (after the same access check, and without reading the bytes) |
+| `GET /events/{id}/image?v=[&w=]` | public once published: at the current `v` (as `imageUrl` gives it) `public, max-age=3600, s-maxage=3600`, any other `v` or none (an old link) is a 307 to the current one, `w` kept (`no-store`, the bytes not read), so a guessed future version can't be cached ahead of a replacement; before that, the owning organiser or an admin, `private, no-store`. ETag `"<version>"` and Last-Modified; a matching `If-None-Match` (RFC 9110 §13.1.2: any tag of a list, weak or strong, or `*`; parsed by `lib/server/if-none-match.ts`, which ignores headers over 1 KB or 32 tags) is a 304 with the same headers (after the same access check, and without reading the bytes). `w` (additive; `320`, `640`, `1280` or `1920`, else 400 `fieldErrors.w`): the photo's WebP copy that wide, under the same access rule; at the current `v` `public, max-age=86400, s-maxage=3600` with ETag `"<version>-w<width>"`; a copy that doesn't exist for the photo's current version is answered with the photo as stored (its type, ETag `"<version>"`, the hour above). See "Event photo sizes" |
+| `GET /events/{id}/photos/{photoId}` | as the photo above: public once published (`public, max-age=3600, s-maxage=3600`), before that the owning organiser or an admin (`private, no-store`). An extra photo (see "Extra event photos"); its bytes never change, so its id is its ETag (a match is a 304). 404 |
 | `GET /events/{id}/going` | public (published only): `{count, closed, countHidden}`. No cache header (not CDN-cached, so the count keeps up with the names list) |
 | `GET /events/{id}/going/attendees?cursor` | verified email with a profile that isn't suspended (403 otherwise); published only; 429 when rate-limited |
-| `GET /events/{id}/going/me` · `DELETE /events/{id}/going/me` | signed in (own opt-in) |
+| `GET /events/{id}/going/me` · `DELETE /events/{id}/going/me` | signed in (own opt-in). `ticketName` (the name on the caller's own paid order here, to start a display name from) only while they are eligible with no profile; never the buyer's name of a ticket passed on to them |
 | `PUT /events/{id}/going/me` | verified email, eligible ticket holder with a profile. 404 if Who's Going isn't open, 409 without a profile, 403 if not eligible or suspended |
 | `GET /events/{id}/external-going` | public (published only): `{count, closed, countHidden}` for an external event ("Going on external events"). `public, max-age=0, s-maxage=15, stale-while-revalidate=45` |
 | `GET /events/{id}/external-going/me` · `DELETE …/me` | signed in; `{going, open}`, `private, no-store`. DELETE idempotent, 429 over 30 an hour (shared with PUT) |
@@ -6241,6 +8695,7 @@ without one. The UI keeps showing the API's words, which already say when
 | `GET /admin/reports/{reportId}/avatar` | admin: a profile report's copy of the photo. 404 none |
 | `GET /organisers/{organiserId}/follow` · `POST …/follow` `{notifyNewEvents?}` · `DELETE …/follow` | GET signed in, `{following, notifyNewEvents}` (404 not approved). POST verified email: 201 new (emails off unless `notifyNewEvents: true`) / 200 existing; 400 not a boolean (null included) or own organiser; 404; 409 500 follows; 429. DELETE signed in, 204 idempotent |
 | `GET /me/following?cursor&limit` · `GET /me/following/events?cursor&limit` | signed in: `FollowedOrganiser` items; upcoming events of followed organisers (public event shape), soonest first |
+| `GET /me/following/ids` | signed in (401 otherwise): `FollowingIds` `{organiserIds}`, the approved organisers the caller follows, most recently followed first (the order of `GET /me/following`), at most 500. `private, no-store` |
 | `GET /me` | verified email (`requireVerifiedCaller`: 401 signed out, 403 unverified): the caller's own `AccountSummary`, `private, no-store`. `upcomingCount`: how many published events that haven't started yet (`starts_at > now()`, so an event in progress no longer counts) the caller holds a ticket for (`member_held_tickets`, as Who's Going: a ticket of a `paid` order whose `buyer_email` equals their verified email ignoring case, no +tag or Gmail-dot folding, that they haven't sent to someone who accepted it; or a ticket sent to them that they accepted and still hold, its order paid; see "Ticket transfers"). Free tickets are A$0 paid orders and count; a partly refunded order stays `paid` and counts; pending, failed, refunded and oversold orders don't. Distinct events: several orders, a group order, or bought and received tickets for one event count once. Only the token's email and user id decide whose tickets are counted. One query on `orders_paid_email_event_idx` (`lower(buyer_email), event_id`, paid only; `20261201000000_member_upcoming_index.sql`) and `ticket_transfers_holder_idx`. `username` (if set) and `usernameChangeableAt` (only while a change has to wait) from `member_username_state`, in the same statement (see "Usernames"). `GET /profiles/me` isn't used for this: it's a 404 for a member without a Who's Going profile |
 | `GET /me/account-deletion` · `POST /me/account-deletion` | signed in (`requireCaller`; a verified email isn't needed): the caller's `AccountDeletionRequest` (`{requested, requestedAt?}`), `private, no-store`. GET reads the open request; POST makes one through `request_account_deletion`, idempotent (200 with the first request's time when one is open). No body; only the token's user id is used. 401 signed out. See "Account deletion requests" |
 | `POST /me/account-deletion/cancel` | signed in (`requireCaller`): withdraws the caller's own open request (`withdraw_account_deletion`), idempotent; `{requested: false}`, `private, no-store`. No body. 401 signed out |
@@ -6253,10 +8708,16 @@ without one. The UI keeps showing the API's words, which already say when
 | `POST /admin/organisers/{organiserId}/remove-video` `{reason}` | admin. 200 `AdminOrganiserRecord` (unchanged, nothing logged, without a video); 400; 404 |
 | `PUT /organisers/me/logo` (raw JPEG/PNG/WebP) · `DELETE /organisers/me/logo` | PUT: an approved organiser (403 otherwise, before the body is read); 200 the organiser record (`logoUrl`), `private, no-store`; 400 `fieldErrors.logo` (not a supported image, or over 24 megapixels); 409 no longer approved by the time it's written; 413 over 2 MB; 429 over 20 a day; 503 too many images being decoded on the instance. DELETE: signed in, any status; 200 the record without `logoUrl` (idempotent); 404 no organiser |
 | `GET /organisers/{organiserId}/logo[?size=thumb][&v=…]` | public while the organiser is approved: at the current `v` `public, max-age=3600, s-maxage=3600`, otherwise `private, max-age=3600` (the current logo whatever `v` says); otherwise an admin or the owner with a bearer token (`private, no-store`). WebP 512 px (96 px thumbnail), `x-content-type-options: nosniff`, ETag (304). 404 for anything else: unknown, no logo, not approved without the right token, not a uuid |
+| `POST /admin/organisers/{organiserId}/logo` (raw JPEG/PNG/WebP) | admin. An approved organiser's first logo (a platform-managed one has no owner to add it), logged as the Sheltüh team's edit (`private.admin_add_organiser_logo`). 200 `AdminOrganiserRecord`; 400 `fieldErrors.logo`, 413, 503 as the organiser's own upload; 403; 404; 409 not approved, or `code: "has_logo"` (never replaced: remove it first); 429 over 200 a day |
+| `POST /admin/organisers/{organiserId}/picture-email` | admin. Emails an approved organiser without a logo, at its contact address, to add one (in the hand-sent emails' allowance). 200 `{sent: true}`; 403; 404; 409 has one, not approved, or platform-managed; 429; 503 not sent |
 | `POST /admin/organisers/{organiserId}/remove-logo` `{reason}` | admin. 200 `AdminOrganiserRecord` (unchanged, nothing logged, without a logo); 400 `fieldErrors.reason` (1–500 characters, cleaned like a message); 403; 404 |
 | `PUT /organisers/me/cover` (raw JPEG/PNG/WebP) · `DELETE /organisers/me/cover` | As the logo's: PUT an approved organiser (403 otherwise, before the body is read); 200 the organiser record (`coverUrl`, `coverSmallUrl`), `private, no-store`; 400 `fieldErrors.cover` (not a supported image, over 24 megapixels, or too detailed to fit); 409 no longer approved by the time it's written; 413 over 4 MB; 429 over 20 a day; 503 too many images being decoded. DELETE: signed in, any status; 200 the record without them (idempotent); 404 no organiser |
 | `GET /organisers/{organiserId}/cover[?size=small][&v=…]` | As the logo's: public while approved (current `v`: `public, max-age=3600, s-maxage=3600`; otherwise `private, max-age=3600`), else an admin or the owner with a bearer token (`private, no-store`). WebP 2240 × 640 (1120 × 320 small), `nosniff`, ETag (304). 404 for anything else |
 | `POST /admin/organisers/{organiserId}/remove-cover` `{reason}` | admin. As remove-logo |
+| `GET /admin/cover-library` · `POST /admin/cover-library?name=&altText=` (raw image) · `PATCH /admin/cover-library/{coverId}` `{name, altText, hidden}` · `POST /admin/cover-library/{coverId}/move` `{direction: "up"\|"down"}` · `DELETE /admin/cover-library/{coverId}` | admin (401/403). Each answers the whole library `{setUp, items: [{id, name, altText, imageUrl, smallUrl, hidden, usedBy}]}`, `private, no-store`. POST: 400 `fieldErrors.name` / `.altText` (checked before the body is read) / `.cover`; 409 `code: "library_full"` at 24; 413; 429; 503. PATCH/move/DELETE: 400; 404 unknown banner; 503 `cover_library_unavailable` before the migration. See "Banner library" |
+| `GET /cover-library/{coverId}/image[?size=small][&v=]` | public while visible (a cover's cache rules, ETag/304); admin bearer token only while hidden (`private, no-store`); 404 otherwise, the migration missing included |
+| `GET /organisers/me/cover-choices` · `PUT /organisers/me/cover/library` `{libraryCoverId}` | signed in. GET: `{items (visible), chosenId}`, empty before the migration; 404 no organiser. PUT: approved (403); 200 the organiser record; 400 `fieldErrors.libraryCoverId`; 404 unknown or hidden banner; 409 no longer approved; 429 over 30 a day; 503 before the migration |
+| `GET /admin/organisers/{organiserId}/cover-choices` · `POST /admin/organisers/{organiserId}/cover/library` `{libraryCoverId}` · `POST /admin/organisers/{organiserId}/cover` (raw image) | admin. GET: every banner (`hidden` marked) and `chosenId`. POSTs: an approved organiser's cover set to a banner (hidden too) or the upload, replacing theirs, logged as the team's edit; 200 the admin record; 404 organiser or banner; 409 not approved; upload errors as the host's PUT; 503 before the migration |
 | `PUT /organisers/me/tags` `{profileTags, customTags}` | an approved organiser (403 otherwise, before the body is read). 200 the organiser record (`profileTags` in list order, `customTags` cleaned; unchanged and nothing logged if it already was so), `private, no-store`; 400 `fieldErrors.profileTags`, `.customTags` or `["customTags.<i>"]` (also for a refusal by the database's checks); 409 status changed (see "Organiser profiles", "Categories") |
 | `POST /admin/organisers/{organiserId}/remove-tags` `{reason}` | admin. Clears the own words (`customTags`) only. 200 `AdminOrganiserRecord` (unchanged, nothing logged, without any); 400 `fieldErrors.reason`; 403; 404 |
 | `PUT /profiles/me` | verified email, not suspended (403). Creating needs `adultConfirmed: true` (an explicit `false` is a 400); a rename (no `adultConfirmed`) with no profile is a 404. Display names are checked in `lib/server/profile-input.ts`: no control, invisible or default-ignorable characters (U+FE0E/FE0F allowed), at least one letter or digit, at most 4 combining marks per character, no links, emails or @handles, no Latin/Cyrillic/Greek mix within a word, and no reserved names, compared on a lookalike skeleton |
@@ -6275,16 +8736,23 @@ without one. The UI keeps showing the API's words, which already say when
 | `POST /events/{id}/view` `{source?, code?}` | public. 204 (counted or not); 404 not published |
 | `POST /events/{id}/outbound` | public, no body needed (`{}`). 204 (counted or not); 404 not a published external event |
 | `GET /organisers/me/events/{id}/tracking-links` · `POST …` `{label}` · `DELETE …/tracking-links/{linkId}` | organiser (own events). POST 201; 400 label; 409 label taken or 20 links. DELETE 204, idempotent |
+| `GET /organisers/me/events/{id}/promo-codes` · `POST …` (`CreatePromoCodeInput`) · `PATCH …/promo-codes/{promoCodeId}` `{active?, maxUses?, endsOn?}` · `DELETE …/promo-codes/{promoCodeId}` | organiser (own events), `private, no-store`. GET 200 `{items}`; POST 201 `PromoCode`; PATCH 200 (a field left out is unchanged, null clears it); 400 with `fieldErrors`; POST 409 code taken (`fieldErrors.code`), 20 codes, external event or reserved seating. DELETE 204, idempotent; 409 `promo_code_used` once an order has used it. 503 `promo_codes_unavailable` before the migration. See "Promo codes" |
 | `GET /organisers/me/events/{id}/analytics?from&to&compare` · `…/analytics.csv` | organiser (own events). 400 bad range. The JSON has `waitlistCount` (people on the event's waitlist now: a count only) |
 | `GET /organisers/me/events/{id}/orders?cursor&limit` · `POST …/orders/search` `{q, cursor, limit}` · `GET …/orders.csv` | organiser (own events), or admin (platform-managed organisers' events only; anything else 404); 403 suspended or not approved. The event's orders with buyers' names and emails for 12 months after it ends (`EventOrders`), and each order's tickets sent on with their holders (`holders`); see "Organiser orders". `GET …/orders?q=` is 400 (search is the POST, so the text is never in a URL). 429 `rate_limited` (reads 240 per 10 minutes; exports 10 an hour, each logged) or `daily_limit` (25,000 rows per account per event per day, list and export together); the CSV is 409 over 20,000 orders, decided on a count before anything is logged. `private, no-store` |
 | `POST /organisers/me/events/{id}/check-ins` `{code, requestId}` · `GET …/check-ins` · `POST …/check-ins/{checkInId}/undo` `{reason}` | organiser (own events), or admin (platform-managed organisers' events only; anything else 404); see "Check-in". Every ticket outcome is 200; 400 bad body, 404, 409 request id reused for another code, 413, 429. `checkInId`s are uuids |
 | `GET /organisers/me/analytics/overview?from&to&compare` · `…/overview.csv` | organiser: all own events. 400 bad range |
+| `GET /organisers/me/plan` | organiser (any status). 200 `HostPlan`: Free or Pro, why, until when, and what can be bought or managed |
+| `POST /organisers/me/plan/checkout` | organiser. 200 `{url}` (Stripe's page); 404 `billing_off`; 409 `already_subscribed` / `has_free_access`; 429; 502 or 503 `billing_unavailable` |
+| `POST /organisers/me/plan/portal` | organiser at any status, billing on or off. 200 `{url}`; 404 `no_billing_account`; 429; 502 |
+| `GET /organisers/me/events/{id}/insights` | organiser with Pro (own events; see "Pro plan"). 200 `EventInsights`; 404 first, then 402 `pro_required`, then 409 `external_ticketing`, then 429 |
+| `GET /organisers/me/insights/compare?events=id,id` | as above, for 2 to 5 own events. 200 `EventComparison`; 400 `fieldErrors.events` |
+| `GET` / `POST /admin/organisers/{id}/pro` `{until, reason}` · `POST …/pro/end` `{reason}` | admin. 200 `AdminHostPlan`; 400 `fieldErrors`; 404; giving is 409 unless they're approved; 503 `pro_unavailable` before its migration |
 | `GET /organisers/me/overview` | organiser: own events only. `OrganiserOverview` (this week's tickets, views, new followers; the banner's event; the next two events; drafts count; Performance). `private, no-store`; 60 a minute per account with the other summary read (429 `rate_limited`). See "Organiser dashboard summaries" |
 | `GET /organisers/me/events/summary?filter&cursor&limit` | organiser: own events only. `OrganiserEventSummaryPage` (`filter` `all` (default), `live`, `drafts`, `past`; 400 `fieldErrors.filter` otherwise; counts per filter on every page). `private, no-store`; 60 a minute per account with the other summary read (429 `rate_limited`). See "Organiser dashboard summaries" |
 | `GET /admin/organisers?status&q&limit&cursor` · `POST /admin/organisers/{id}/approve` · `…/reject` | admin. Items (and the decision responses) are `AdminOrganiserRecord`: the full record plus `recentEdits` (newest 20 log entries), most recently updated first. `q` (optional, at most 100 characters used): name, contact email or social handle containing it, ignoring case and accents (NFKD, combining marks removed; a leading `@` is ignored for handles; LIKE wildcards match literally); no index (a substring of a folded expression), it scans one status's organisers. Control characters in `q` are dropped. `limit` 20 by default, at most 50. The admin event editor's organiser picker searches with it. Approve/reject: 409 unless pending |
 | `POST /admin/organisers/{id}/event-review` `{required, reason}` | admin (see "Publishing events"). Turns review of the organiser's events on or off, any status; logged as a `profile_edit` with the reason. 200 `AdminOrganiserRecord` (`eventReviewRequired`; unchanged and nothing logged if it already was so); 400 `fieldErrors.required` (not a boolean) or `fieldErrors.reason` (1–500 characters, cleaned like a message); 404 |
 | `POST /admin/organisers/{id}/suspend` `{reason}` | admin. Takedown of an approved organiser (see "Organiser profiles"). 200 `{organiser, eventsUnpublished, submissionsRejected}`; 400 reason missing, over 500 characters or with control/invisible characters; 404 unknown; 409 not approved |
-| `GET /admin/events?status&q&upcoming&platformManaged&recent&limit&cursor` · `POST /admin/events/{id}/approve` · `…/reject` · `…/unpublish` `{reason?, reviewFuture?}` | admin. Soonest first (with `recent`, newest publish first). `q` (optional, control characters dropped, at most 100 characters used): title or organiser name containing it, ignoring case and accents, LIKE wildcards literal; no index (it scans one status's events). `upcoming` (`1`/`true`, `0`/`false`): only events that haven't ended (`ends_at > now()`, in progress included), or all; absent means `1` for `status=published` and `0` for every other status. `platformManaged` (`1`/`0`): only platform-managed organisers' events, or only the others; absent, both. `recent` (`1`/`true`, only with `status=published`, else 400 `fieldErrors.recent`): events whose latest approval (an admin's or the organiser's own publish) was in the last 14 days, newest first, ended ones included unless `upcoming=1` (`event_moderation_log_approved_idx`). 400 (fieldErrors on the parameter) for any other boolean value. Approve: 409 if the event's organiser isn't approved. Unpublish: optional `reason` (1–500 characters, cleaned like a message; absent, null or blank: none), logged and stored as the event's `rejectionReason`, which the organiser sees; optional `reviewFuture` (boolean; true: also turns on review of the organiser's events in the same transaction, `private.admin_unpublish_event`); 400 `fieldErrors.reason` / `fieldErrors.reviewFuture`; 409 not published (nothing changed). Items are `AdminEventRecord`s (`EventRecord` plus `organiserPlatformManaged`, `curation: { boost, excluded }`, default boost 1 / not excluded, and for published events `publishedAt` and `publishedBy`, `"organiser"` or `"sheltuh"`), so the review queue shows `ticketingMode`, `externalTicketUrl`, `externalProvider`, `ticketingLocked` and the trending curation without a request per row |
+| `GET /admin/events?status&q&upcoming&platformManaged&recent&edited&limit&cursor` · `POST /admin/events/{id}/approve` · `…/reject` · `…/unpublish` `{reason?, reviewFuture?}` | admin. Soonest first (with `recent`, newest publish first). `q` (optional, control characters dropped, at most 100 characters used): title or organiser name containing it, ignoring case and accents, LIKE wildcards literal; no index (it scans one status's events). `upcoming` (`1`/`true`, `0`/`false`): only events that haven't ended (`ends_at > now()`, in progress included), or all; absent means `1` for `status=published` and `0` for every other status. `platformManaged` (`1`/`0`): only platform-managed organisers' events, or only the others; absent, both. `recent` (`1`/`true`, only with `status=published`, else 400 `fieldErrors.recent`): events whose latest approval (an admin's or the organiser's own publish) was in the last 14 days, newest first, ended ones included unless `upcoming=1` (`event_moderation_log_approved_idx`). `edited` (`1`/`true`, only with `status=published` and without `recent`, else 400 `fieldErrors.edited`): "Recently edited", events their organiser changed themselves in the last 14 days, newest first, with `organiserEditedAt` (see "Live edits"; `event_moderation_log_edited_idx`). 400 (fieldErrors on the parameter) for any other boolean value. Approve: 409 if the event's organiser isn't approved. Unpublish: optional `reason` (1–500 characters, cleaned like a message; absent, null or blank: none), logged and stored as the event's `rejectionReason`, which the organiser sees; optional `reviewFuture` (boolean; true: also turns on review of the organiser's events in the same transaction, `private.admin_unpublish_event`); 400 `fieldErrors.reason` / `fieldErrors.reviewFuture`; 409 not published (nothing changed). Items are `AdminEventRecord`s (`EventRecord` plus `organiserPlatformManaged`, `curation: { boost, excluded }`, default boost 1 / not excluded, and for published events `publishedAt` and `publishedBy`, `"organiser"` or `"sheltuh"`), so the review queue shows `ticketingMode`, `externalTicketUrl`, `externalProvider`, `ticketingLocked` and the trending curation without a request per row |
 | `GET /admin/summary` | admin. `AdminSummary`, counts only (no names, titles or addresses): `reportsOpen {count, oldestAt}`, `eventsPending {count, soonestStartsAt, startingSoon, startingSoonHours: 72}` (the last three over events not ended), `organisersPending {count, oldestAt}` (oldest last update), `emailsFailed {count}` and `emailsRetrying {count}` (ticket emails: failed, or pending after a failed attempt), `doorEvents {count, windowHours: 24}` (published, Sheltüh-ticketed, platform-managed, not ended, starting within 24 hours), `eventsPublishedByOrganisers {count, windowHours: 72}` (events still published whose latest approval in the last 72 hours was the organiser's own publish; optional in the type, so a client tolerates an older server), `transfersOpen {count}` (organiser transfers `failed` or `held`: the Payouts badge; a second small read on `order_transfers_status_idx`, 0 before the delayed payouts migration is applied; optional in the type). One query plus that read; each part is served by an index |
 | `POST /admin/organisers` | admin. A platform-managed organiser (see "Admin authoring"): the application's fields and rules. 201 `AdminOrganiserRecord`; 400 fieldErrors |
 | `GET /admin/invites?status&cursor&limit` · `POST /admin/invites` `{kind, email, consent, organiser?}` · `POST /admin/invites/{inviteId}/resend` · `POST …/revoke` | admin (see "Account invites"). List: `Paginated<AdminInviteRecord>`, status `pending` (default), `accepted`, `revoked` or `expired` (400 otherwise), newest first. Create: 201 `{invite, emailSent}`; 400 fieldErrors (`kind`, `email`, `consent`, `organiser`, `organiser.<field>`); 409 a pending invite for the address, or its account already has an organiser; 429; 503 without `SUPABASE_ADMIN_INVITE_KEY` (nothing written). Resend: 200 `{invite, emailSent}`; 404; 409 accepted or revoked (or its inviter is no longer an admin); 429 within a minute or over the allowance; 503. Revoke: 200 the invite; 404; 409 not pending |
@@ -6292,9 +8760,10 @@ without one. The UI keeps showing the API's words, which already say when
 | `GET /invites/me` · `POST /invites/accept` `{inviteId}` | verified email. Me: the pending invite for the caller's address (`MyInvite`); 404 none. Accept: 200 `{kind, organiserId?}` (idempotent); 404 unknown or another address's; 409 the account already has an organiser; 410 `code` |
 | `GET /admin/organiser-links?cursor&limit` · `POST /admin/organiser-links` · `POST /admin/organiser-links/{linkId}/cancel` | admin (see "Organiser links"). List: `Paginated<AdminOrganiserLinkRecord>`, every link newest first (`status` `active`, `used`, `cancelled` or `expired`, the creator's email, the organiser's current name), never a token or its hash. Create: no body; 201 `{link, url}` (`url` = `${NEXT_PUBLIC_SITE_URL}/organisers/join#token=…`, the only response that ever carries the token); 429 over 20 an hour (this admin) or 50 a day (everyone). Cancel: 200 the link; 404; 409 not active (used, cancelled or expired) |
 | `POST /organiser-links/view` `{token}` | public (the token is the credential), private, no-store; read-only. 200 `{expiresAt}`; 404 `code: "unavailable"` for a malformed, unknown, used, expired or cancelled link, or one whose creator is no longer an admin (one message for all: "This link has expired or was already used — ask Sheltüh for a new one."); 429 over 60 an hour per client (every request counts) |
-| `POST /organiser-links/join` `{token, displayName?, categories?}` | verified email (any address). 200 `{organiserId, displayName}` (idempotent for the account that used the link); 400 fieldErrors `displayName` / `categories` (the application's rules, plus no control or invisible characters in the name, no name only Sheltüh may use, and at most 5 categories as sent, repeats dropped; required when the account has no organiser, ignored for a pending application); 401; 403 unverified; 404 `code: "unavailable"` (as view); 409 `code` `already_organiser` / `rejected` (rejected, taken down, or pending again after a takedown; the link stays unused) or `conflict` (an application arrived at the same moment); 429 over 10 an hour per account or 30 per client (every attempt counts) |
+| `POST /organiser-links/join` `{token, displayName?, categories?}` | verified email (any address). 200 `{organiserId, displayName}` (idempotent for the account that used the link); 400 fieldErrors `displayName` / `categories` (the application's rules, plus no control or invisible characters in the name, no name only Sheltüh may use, and at most 6 categories as sent, repeats dropped; required when the account has no organiser, ignored for a pending application); 401; 403 unverified; 404 `code: "unavailable"` (as view); 409 `code` `already_organiser` / `rejected` (rejected, taken down, or pending again after a takedown; the link stays unused) or `conflict` (an application arrived at the same moment); 429 over 10 an hour per account or 30 per client (every attempt counts) |
 | `GET /admin/events/{id}` · `POST /admin/events` · `PATCH /admin/events/{id}` | admin (see "Admin authoring"). `AdminEventRecord`. The event body's `state` and `timeZone` as the organiser's (see "Events: state and time zone"; PATCH without them keeps the stored place). The body's optional `location` as the organiser's (400 / 503 as there; an admin's publish needs none). POST: the event body plus `organiserId`, `publish?`; 201; 400 fieldErrors (`organiserId` unknown; `ticketTypes` paid for a platform-managed organiser); 409 organiser not approved. PATCH: the event body with `ticketingMode` required, `expectedUpdatedAt`, `publish?`, `reason?` (≤500); 200 (unchanged if nothing changes); 400 fieldErrors (incl. `reason` to change an approved event's mode or link); 404; 409 stale version (`fieldErrors.expectedUpdatedAt`), orders on a switch to external, sold ticket types, or organiser not approved when publishing |
 | `PUT /admin/events/{id}/image` · `PATCH /admin/events/{id}/image` (`{focus?, bannerFit?}`) · `DELETE /admin/events/{id}/image` | admin, any status. As the organiser's (413, 400, 503; re-encoded with no metadata, see `event_images`), but with no daily limit, logged `edited` (PATCH: nothing logged when unchanged); 404; PATCH 409 no photo |
+| `POST /admin/events/{id}/photos[?description=]` · `DELETE /admin/events/{id}/photos/{photoId}` | admin, any status (see "Extra event photos"). POST: raw image bytes, the main photo's rules (400, 413, 503), `description` at most 100 characters without links; errors under `fieldErrors.extraPhotos`; 409 with 6 already, or the same image with another description (with the same one: nothing added); 503 before the migration. DELETE: nothing changes when the event hasn't that photo. Both 200 with the event, logged `edited`; 404 |
 | `GET /admin/events/{id}/curation` · `PUT …/curation` `{boost, excluded, reason}` | admin, any status (see "Trending"). `{eventId, boost, excluded, updatedAt, log}` (newest 20 changes). PUT: 200 (unchanged, nothing logged, if nothing changes; logged `curated` otherwise); 400 fieldErrors (`boost` a number from 0.5 to 2, rounded to 2 places; `excluded` a boolean; `reason` 1–500 characters); 404 |
 | `PATCH /admin/events/{id}/ticketing` `{ticketingMode, externalTicketUrl?, externalFree?, externalPriceFromCents?, reason}` | admin. Any status. 200 with the event (logged as `ticketing_changed`; unchanged, and nothing logged, if nothing would change); 400 fields (`ticketingMode` is required) or reason (1–500 characters); 404; 409 switching to external an event with orders |
 
@@ -6319,7 +8788,14 @@ or as tested elsewhere.
 - **Database connection.** `DATABASE_URL` is Supabase's transaction pooler
   (port 6543): `prepare: false`, 5 connections per instance (one pool per
   process, shared by every route and page), fail-fast connect
-  (`lib/server/db.ts`). **TLS:** for any host that isn't this machine, TLS
+  (`lib/server/db.ts`). A query still running after 20 seconds, or whose
+  caller gives up, is cancelled and its connection retired: a cancel request
+  can arrive after its query has finished, and would otherwise cancel the
+  next request's (`tests/server/db-cancel-race.test.ts`). It is closed as
+  soon as its query settles, 5 seconds after the cancel at the latest, and a
+  new one takes its place. That covers a request that gives up while its
+  connection is still opening, which used to strand the connection: its slot
+  in the pool was not given back. **TLS:** for any host that isn't this machine, TLS
   is always required. postgres.js connects in plain text unless told
   otherwise, so `connectPostgres` (used by the app and by
   `scripts/seed-dev-data.ts`) reads how postgres.js itself resolved the
@@ -6373,12 +8849,14 @@ the same URL that someone ran that search moments ago.
 
 | Response | Header | Stale for at most |
 |---|---|---|
-| Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes |
+| Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too). The `/events` page's own HTML holds its first page from a server-side copy kept as long (see "First load") |
 | Organiser profile `GET /organisers/{id}/profile` | the same | about 3 minutes |
 | Event `GET /events/slug/{slug}` (event and seat pages) | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (the seat page's reload after a map change adds `?seatMapVersion={v}`, a new cache key, so it never gets a copy from before the change) |
+| Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata, the published event as `GET /events/slug/{slug}` sends it, and its JSON-LD; see "Search engines") | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the HTML holds the public event only, the browser loads the event again for current availability, and Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`, `tests/server/event-page-render.test.ts`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell. Its rows of other events ("More from {organiser}", "Similar nearby" or "More events") come from cached server reads up to 3 minutes old when rendered, marked stale by the same changes (see "Search engines", "Other events in the HTML") |
 | Trending | `public, max-age=0, s-maxage=300, stale-while-revalidate=600` | 15 minutes (plus the snapshot's own age; see "Trending") |
 | Seat availability | `public, max-age=0, s-maxage=5` | 5 seconds |
 | Event image, organiser logo and cover (current `v` only) | `public, max-age=3600, s-maxage=3600`, ETag (304) | about an hour (two at most, if the CDN dropped `Age`) |
+| Event photo's sized copy (`&w=`, current `v` only, once the copy exists) | `public, max-age=86400, s-maxage=3600`, ETag (304) | about an hour at the CDN; a day in a browser that already has it |
 | Seat map (current `v` only) | `public, max-age=31536000, s-maxage=3600, immutable` | about an hour at the CDN; a year in a browser that already has it (a new map is a new URL) |
 | Calendar `.ics` | `public, max-age=300, s-maxage=300` | 5 minutes (plus a browser's 5) |
 | Story card `GET /events/{slug}/story-card` | `public, max-age=0, s-maxage={N}`, ETag (304); N is at most 3600 and ends at the next tag change (midnight in the event's zone, the start, the end) | about an hour at most (never past a tag change); a browser revalidates every time |
@@ -6400,7 +8878,9 @@ What that means:
   logos on purpose: a browser counts the CDN copy's `Age` against `max-age`
   (RFC 9111), so a copy is never stale on arrival and the whole chain still
   ends an hour after the function answered. A browser that already loaded
-  a seat map keeps it for a year (it was public, and the URL never changes).
+  a seat map keeps it for a year (it was public, and the URL never
+  changes); one that loaded an event photo's sized copy keeps it for a day
+  at most, so a photo's takedown ends everywhere within a day.
   For a takedown that can't wait, purge the CDN cache from Vercel's
   dashboard (not wired into the app).
 - **Organisers' own edits** show on their public profile and event pages
@@ -6411,8 +8891,127 @@ What that means:
   de-duplicated by id in the browser (as before caching, when events ending
   between page loads shifted rows the same way).
 
+## Search engines
+
+What a crawler gets without running the page's JavaScript.
+
+- **Event pages are server-rendered with the event.** In live mode
+  `app/events/[slug]/page.tsx` reads the event with
+  `readPublicEventBySlug` (`lib/server/handlers/public-events.ts`), the same
+  function `GET /api/events/slug/{slug}` answers with, through
+  `lib/server/event-page.ts`, and hands it to `LiveEventDetails` as its
+  first state. So the HTML holds exactly what the public API sends for a
+  published event and nothing else: no query of its own, no extra fields.
+  The page stays ISR (`revalidate = 60`, plus `Deps.revalidateEventPages`;
+  "CDN windows"). The browser then loads the event again as before, and
+  that answer replaces the server's copy: availability is never older than
+  the API's own window. A 404 from that load takes the event off the page
+  (unpublished since the render); any other failure leaves the server's
+  copy up.
+- **Other events in the HTML.** The rows under the details ("More from
+  {organiser}", an ended event's "Next from {organiser}" line, and
+  "Similar nearby", or "More events" when nothing is near) are in the
+  server's HTML too, so their links are crawlable
+  (`readLiveEventRelated`, `lib/server/event-page.ts`; the shapes and rules
+  in `lib/event-page-related.ts`). Two reads, side by side, both cached
+  copies shared across pages:
+  - the organiser's public profile (`readPublicOrganiserProfile`, as
+    `GET /api/organisers/{id}/profile` answers), cached per organiser with
+    `unstable_cache` (key `event-page-organiser` plus `FEED_CACHE_VERSION`,
+    the deployment; tag `events-feed`; 60 seconds), and read afresh when
+    the copy is older than the feed's whole CDN window (`FEED_MAX_AGE_MS`,
+    3 minutes), as `readLiveEventsPage` does. The browser then doesn't read
+    the profile again: `EventOrganiserProvider` takes the server's read as
+    settled (`initial`). Without it (the read failed) it loads in the
+    browser as before;
+  - the category's first page as its Australia page reads it
+    (`readLiveEventsPage(category, "all", true)`: the same cached copy),
+    topped up from `/events`' first page when the category's own events
+    don't fill "More events". A row is `complete` (the browser reads no
+    further) only when nothing more could change it: "Similar nearby" when
+    it's full or the category had no further page; "More events" when the
+    category had no further page and the wider read, if needed, succeeded.
+    Otherwise `SimilarNearby` keeps the server's cards up while it reads on
+    through the category (up to 4 pages of 50), so a near event on a later
+    page still turns the row into "Similar nearby" (PR 43: an event outside
+    Melbourne, whose category's soonest events are all far away). With no
+    card to show and more to read, the row is left to the browser, never
+    an empty settled row.
+  A read that fails leaves its row to the browser; anything unexpected
+  leaves both (`{}`), never a 500. The cards are drawn against the
+  render's clock while the browser takes over the HTML. Demo mode passes
+  the sample rows the same way (`readDemoEventPage`,
+  `lib/demo-event-related.ts`), with the render's clock kept while
+  hydrating (`components/DemoEventDetails.tsx`). Tests:
+  `tests/server/event-page-render.test.ts`, `tests/EventPageRows.test.tsx`.
+- **Not published:** a real 404 (`notFound()`, before anything streams),
+  with the site's "Lost?" page and noindex. Cached like any render, and
+  marked stale by a publish (`Deps.revalidateEventPages`). The same for an
+  organiser profile that isn't approved, with the segment's own "This
+  organiser isn't available" (`app/organisers/[organiserId]/not-found.tsx`;
+  demo: an id that isn't a sample organiser's).
+- **The read failed:** the page renders the client-side shell alone, as it
+  did before, and the browser's own load decides what shows. Nothing of a
+  draft, pending, rejected or taken-down event is in the HTML
+  (`tests/server/event-page-render.test.ts`).
+- **Time-dependent parts and hydration.** The page is rendered once and
+  served for a while, so "has it ended", the refund deadline and which date
+  stands for a group are read against the server's clock (`renderedAt`)
+  while the browser takes over the HTML, then against the real clock
+  straight after. That keeps hydration from mismatching on a cached page
+  (`tests/LiveEventDetails.test.tsx`). The demo's page does the same with
+  its render's clock (`components/DemoEventDetails.tsx`), which its rows
+  were read against too.
+- **Who's Going is never in the HTML.** The public count and, for verified
+  members, the names load in the browser from their own endpoints.
+- **JSON-LD.** A schema.org `Event` (`lib/event-json-ld.ts`,
+  `components/seo/JsonLd.tsx`), live mode only (the demo's events are
+  fictional): name, description (plain text), start and end with the
+  event's UTC offset, place and postal address, images, organiser, and one
+  `Offer` per ticket type on sale. Prices are what the buyer pays
+  (`getTicketBuyerTotalCents`, `lib/fees.ts`), as the page shows them; no
+  offers once the event has ended. It is a native
+  `<script type="application/ld+json">`: a data block, which the browser
+  doesn't execute, so a script nonce doesn't apply to it. `<`, `>`, `&` and
+  U+2028/2029 are written as `\uXXXX`, so no organiser text can close the
+  element (`tests/event-json-ld.test.ts`).
+- **Organiser pages** are server-rendered the same way from
+  `readPublicOrganiserProfile` (approved organisers only), but per request,
+  not cached: nothing marks an organiser page stale when an organiser is
+  suspended, so a cached copy could outlive a takedown. They live at the
+  organiser's address, `/organisers/{slug}`; their id's address is a
+  permanent redirect to it, and anything else is a 404 (see "Organiser
+  addresses"). A found organiser's page also carries their `Organization`
+  JSON-LD (`lib/organiser-json-ld.ts`) from the same read: name, page (the
+  slug's address), plain-text bio, logo and https profiles (`sameAs`).
+- **`/sitemap.xml`** (`app/sitemap.ts`, `lib/sitemap.ts`,
+  `lib/server/sitemap.ts`): the public static pages (not `/map`, whose
+  HTML is only "Loading…" until its script runs; it stays indexable), the
+  category pages with upcoming events, every published event that hasn't
+  ended and every approved organiser
+  with a published event (ended or not, at their address, the slug). The route's ceiling is 10
+  minutes, but the category listings reuse the events feed's 60-second
+  cached read, so in practice it is rebuilt at most once a minute and
+  right after a publish. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be
+  read the previous copy keeps being served; only a build falls back to the
+  static pages alone.
+- **`/robots.txt`** (`app/robots.ts`, `lib/robots.ts`): signed-in areas,
+  checkout, emailed-link pages, search results and `/api/` are disallowed.
+  The public reads and images that public pages are built from are allowed
+  back (`ROBOTS_ALLOW_API`), so a rendering crawler can load them. Pages
+  that rely on `noindex` to stay out of results (`/members/*`, an event's
+  share page) are left crawlable so the `noindex` is read
+  (`tests/seo-routes.test.ts`). The sign-in and utility pages (`/login`,
+  `/signup`, `/forgot-password`, `/verify`, `/organisers/submit`, `/swipe`)
+  are `noindex, follow` (`NOINDEX_FOLLOW`, `lib/share-metadata.ts`), also
+  crawlable, and not in the sitemap. Meta descriptions built from an
+  event's or organiser's text are cut at a word to 155 characters
+  (`SHARE_DESCRIPTION_MAX`), about what Google shows.
+
 ## Code map
 
+- Pro plan: see its section; tests `tests/server/host-plan.test.ts`,
+  `…/host-plan-before-migration.test.ts` and `…/insights.test.ts`.
 - `lib/server/handlers/*`: one function per route. Each takes
   `(request, params, deps)`, so tests can pass a real test database and a
   fake Stripe.
@@ -6460,11 +9059,22 @@ What that means:
   `lib/server/handlers/orders.ts`; `getMyPayouts` in `lib/api/organisers.ts`,
   `adminListTransfers` and `adminTransferAction` in `lib/api/admin.ts`; tests
   `tests/server/order-transfers.test.ts`.
+- Promo codes: `lib/promo-codes.ts` (the code's form and the price maths,
+  client-safe), `lib/server/promo-codes.ts` (the read, the lines' prices, the
+  try limit, the one refusal), `lib/server/handlers/promo-codes.ts` (the lookup
+  and the host's routes), `createCheckout` in `lib/server/handlers/orders.ts`,
+  schema `supabase/migrations/20261228000000_promo_codes.sql`; tests
+  `tests/promo-codes.test.ts`, `tests/server/promo-codes.test.ts`.
 - Before you go: `lib/before-you-go.ts` (limits and checks, client-safe),
   `parseBeforeYouGo` in `lib/server/event-input.ts`, `beforeYouGoOf` in
   `lib/server/records.ts`, schema
   `supabase/migrations/20261204000000_event_before_you_go.sql`; tests
   `tests/server/before-you-go.test.ts`.
+- Text direction in event text: `lib/text-direction.ts` (the bidi controls,
+  pure), `parseEventInput` in `lib/server/event-input.ts`,
+  `requireTicketTypes` in `lib/server/validation.ts`, `shownText` in
+  `lib/server/records.ts`; tests `tests/text-direction.test.ts`,
+  `tests/server/event-text-direction.test.ts`.
 - Support Sheltüh: `lib/support.ts` (amounts, label and copy, client-safe),
   `parseSupportCents` in `lib/server/order-input.ts`, the session line in
   `lib/server/checkout-attempts.ts`; tests
@@ -6479,9 +9089,10 @@ What that means:
   `app/checkout/pay/page.tsx` with its client components and the Stripe.js
   loader (`components/checkout/*`, `lib/stripe/*`); tests
   `tests/server/order-payment.test.ts` and `tests/server/stripe-keys.test.ts`.
-- Checkout pay deadline: `CHECKOUT_PAY_MINUTES` and `SEAT_HOLD` in
-  `lib/api/types.ts`; `getOrderPayment`, `closePendingCheckout` and
-  `closeStripeSession` in `lib/server/handlers/orders.ts`; the sweeper
+- Checkout pay deadline: `CHECKOUT_PAY_MINUTES` in `lib/checkout-window.ts`
+  (re-exported, with `SEAT_HOLD`, by `lib/api/types.ts`); `getOrderPayment`,
+  `closePendingCheckout` and `closeStripeSession` in
+  `lib/server/handlers/orders.ts`; the sweeper
   `lib/server/handlers/checkout-expiry.ts`, route
   `app/api/cron/checkout-expiry/route.ts`, scheduled in `vercel.json`;
   `supabase/migrations/20261123000000_checkout_pay_deadline.sql`; tests
@@ -6520,7 +9131,22 @@ What that means:
   `components/dashboard/JoinedWelcome.tsx` (on the Overview); tests
   `tests/server/organiser-links.test.ts`, `tests/OrganiserLinksAdmin.test.tsx`,
   `tests/OrganiserJoinFlow.test.tsx`, `e2e/organiser-links.spec.ts`.
-- `lib/auth/AuthContext.tsx`: Supabase Auth in the browser.
+- `lib/auth/AuthContext.tsx`: Supabase Auth in the browser. Supabase's SDK
+  isn't in every page's JavaScript (only `lib/supabase/browser.ts`,
+  `lib/auth/end-every-session.ts` and `lib/auth/oauth-exchange-error.ts`
+  import it in the browser, and nothing every page loads imports them):
+  `lib/supabase/lazy-browser.ts` loads the client at once when this
+  browser's session key is in localStorage, and otherwise on the first
+  account action, on the sign-in forms (`usePreloadAuth`), or when another
+  tab stores a session (the `storage` event; also checked on `pageshow` and
+  when the tab is shown again). `lib/auth/end-every-session.ts` downloads
+  with it, and Sign out's 15-second limit starts before either. A failed
+  download is `AuthConnectionError` (`lib/auth/connection-error.ts`, "Couldn’t
+  connect…"); for a stored session the person isn't shown signed out but
+  `accountLoadFailed` (`components/auth/AccountLoadFailed.tsx`, Try again;
+  retried when back online). ESLint keeps `getSupabaseBrowserClient` to
+  `lazy-browser.ts`. A signed-out visitor browsing never downloads the SDK.
+  Tests `tests/AuthLazyClient.test.tsx`, `tests/AccountLoadFailed.test.tsx`.
 - Human check (see that section): `lib/auth/turnstile.ts` (the site key,
   the script loader, the captcha-failure copy), `lib/auth/useHumanCheck.ts`,
   `components/auth/HumanCheckField.tsx`; tests `tests/HumanCheck.test.tsx`,
@@ -6537,7 +9163,16 @@ What that means:
   `npm run apple-client-secret`); design `docs/design/social-sign-in.md`;
   tests `tests/oauth.test.ts`, `tests/AuthContextOAuth.test.tsx`,
   `tests/OAuthCallback.test.tsx`, `tests/supabase-pkce.test.ts`,
-  `tests/apple-client-secret.test.ts`.
+  `tests/apple-client-secret.test.ts`. In the app: `mobile/src/auth/`
+  `social-sign-in.ts` (the SDKs), `google-sign-in-module.ts` (the dynamic
+  import), `AuthProvider.tsx` `signInWithProvider`, `useOfferedProviders.ts`,
+  `ProviderButtons.tsx`, `GoogleButton.tsx`, `provider-copy.ts`,
+  `auth-errors.ts` `socialSignInErrorCopy`; `mobile/src/config/env.ts` (the
+  flag and client IDs, and the build's checks on them);
+  `mobile/app.config.ts` (`signInPlugins`, `assertReleaseEnv`,
+  `privacyManifest`); tests `mobile/__tests__/social-sign-in.test.ts`,
+  `provider-buttons.test.tsx`, `provider-sign-in-routes.test.tsx`,
+  `auth-provider.test.tsx`, `app-config.test.ts`, `env.test.ts`.
 - Publishing events (see that section): `lib/server/handlers/event-publish.ts`
   (route `app/api/events/[eventId]/publish/route.ts`; kept free of the suburb
   table), `lib/server/payouts-refusal.ts` and `lib/server/location-refusal.ts`
@@ -6634,7 +9269,7 @@ What that means:
   `lib/server/share-metadata.ts` is live mode's server-side read for
   `generateMetadata` on `/events/[slug]` (`status = 'published'`, as
   `GET /api/events/slug/{slug}`) and `/organisers/[organiserId]`
-  (`status = 'approved'`). The page bodies still load client-side. Anything
+  (`status = 'approved'`). Anything
   not public gets one noindex "not found"; a database error gets a generic
   title, never a 500. Absolute URLs come from `NEXT_PUBLIC_SITE_URL`, never
   the Host header. `next.config.ts` sets `htmlLimitedBots: /.*/`, so every
@@ -6769,11 +9404,12 @@ Events can be anywhere in Australia (owner plan, steps S3 and S4;
   `/api/events/[eventId]` (PATCH), `/api/events/[eventId]/submit`,
   `/api/organisers/me/events` and `/api/organisers/me/events/[eventId]`,
   `/api/admin/events` (GET, POST), `/api/admin/events/[eventId]` (GET,
-  PATCH), `/api/admin/events/[eventId]/image` and `/api/admin/organisers`
-  (GET, POST). Of the pages, only `/search` loads it in its server render;
+  PATCH), `/api/admin/events/[eventId]/image`,
+  `/api/admin/events/[eventId]/photos` and `…/photos/[photoId]`, and
+  `/api/admin/organisers` (GET, POST). Of the pages, only `/search` loads it in its server render;
   client components load it on demand (`lib/location-loader.ts`).
   Accepted. Submit, the organiser's two event reads, the admin's event
-  image and the organisers list only load it because their route file
+  image and extra photos and the organisers list only load it because their route file
   shares a handler module with a write; moving them out means splitting
   those modules and their route imports. Ticketing input
   (`lib/server/ticketing-input.ts`) and the payouts errors
@@ -7307,12 +9943,14 @@ picked plus their own pin, or their pin alone (owner decisions A-D1 to A-D6,
 ## Sign in with Google and Apple
 
 People can create an account or sign in with Google or Apple as well as
-with an email and password. It's Supabase Auth's own hosted OAuth, and it's
-**browser-only**: no route, handler, `lib/server`, migration, RLS or grant
-changed. The API already accepts any Supabase access token
-(`lib/server/deps.ts` `verifyAccessToken` → `getUser`). A Google or Apple
-user whose provider email is verified (the normal case) arrives with
-`email_confirmed_at` already set, so `requireVerifiedCaller`, Who's Going,
+with an email and password. On the website it's Supabase Auth's own hosted
+OAuth, and it's **browser-only**: no route, handler, `lib/server`, migration,
+RLS or grant changed. The native app uses the providers' SDKs instead ("In
+the app (native ID tokens)" below), with no server change either. The API
+already accepts any Supabase access token (`lib/server/deps.ts`
+`verifyAccessToken` → `getUser`). A Google or Apple user whose provider
+email is verified (the normal case) arrives with `email_confirmed_at`
+already set, so `requireVerifiedCaller`, Who's Going,
 the waitlist and follows work for them at once. An unverified provider email
 gets Supabase's confirmation email and the callback's "Verify your email
 first" copy (`provider_email_needs_verification`) instead of a session.
@@ -7435,6 +10073,129 @@ sign-up and password reset on the real project after deploying.
   application, and Stripe Connect uses `contact_email`. `promote-admin`
   matches the account email, which for an Apple user hiding their email is
   the relay address.
+
+### In the app (native ID tokens)
+
+The Expo app (`mobile/`) has "Continue with Apple" and "Continue with
+Google" on the fan sign-in and create-account screens and on the sign-in
+prompt sheet. The door's sign-in has none (a pointer line to "Forgot
+password?" instead). Everything happens in the app: no `signInWithOAuth`,
+no browser hand-off, no in-app browser.
+
+1. **The provider's SDK signs the person in** (`mobile/src/auth/social-sign-in.ts`):
+   - Apple: `expo-apple-authentication`, iPhones only (it has no Android
+     side), the email scope only (no name). A random 32-byte nonce: Apple
+     gets its SHA-256 (hex), Supabase the raw value, and Supabase checks
+     one against the other.
+   - Google: `@react-native-google-signin/google-signin` (free edition),
+     loaded only by a dynamic `import()` because Expo Go doesn't have its
+     native module. Android shows Google's own account picker. iOS shows
+     Google's page in the system sign-in sheet: not Safari or an in-app
+     browser, but a web page (Google's iOS SDK has no native picker). The
+     app signs out of Google's SDK before the sheet (so the chooser always
+     shows, like the web's `prompt=select_account`) and after it (the app
+     keeps no Google session; it waits at most 3 seconds for that). No
+     offline access is asked for.
+2. **The ID token goes to Supabase**: `auth.signInWithIdToken({ provider,
+   token, nonce })` in `AuthProvider.signInWithProvider`. The sheet runs
+   outside the auth queue, so it never holds up a sign-out. The exchange
+   runs in the queue, like a password sign-in. Supabase checks the token's
+   signature and that its audience is one of the provider's Client IDs.
+   It then signs in, creates the account, or links it by verified email,
+   with the same rules as the website ("Accounts and automatic linking"
+   above).
+3. **Google needs "Skip nonce check" on in Supabase, Apple doesn't.** The
+   free Google library can't send a nonce, and Google's iOS SDK puts its
+   own nonce in the token, which Supabase would then refuse. The setting
+   is read only by the ID-token sign-in, so the website's redirect flow
+   is unchanged. Apple's stays off.
+4. **An emailless session is never shown.** An Apple account can share no
+   email, and Supabase's ID-token sign-in would still create a confirmed
+   account with no email (read in GoTrue's source, 9 Dec 2026). That's a
+   dead end: the API needs a confirmed email, and there's no code to send.
+   So the app reads the token's `email` claim (not verified: Supabase does
+   that) and, without one, never calls Supabase, so no account is made.
+   A session that still lands without an email (an older emailless
+   account, found by its Apple ID) is ended on the phone before it's
+   shown. Any emailless session from a refresh or at launch shows as
+   signed out too (`stateOf`). The person sees "Apple didn't share an
+   email for this account. Use … instead."
+5. **A recent sign-in for account deletion.** Supabase records an
+   ID-token sign-in in the access token's `amr` as `oauth` (GoTrue's
+   source), which account deletion's "signed in within 10 minutes" check
+   counts as a sign-in (`SIGN_IN_AMR_METHODS`). The deletion's smoke test
+   decodes each sign-in path's `amr` on the real project, the app's
+   included.
+6. **Off by default: `EXPO_PUBLIC_AUTH_PROVIDERS`** (an EAS environment
+   variable), the app's copy of the web's `NEXT_PUBLIC_AUTH_PROVIDERS`,
+   read with the same shared `parseAuthProviders`. A provider shows only
+   when all of these hold: the flag lists it; its config is there (Google
+   needs both client IDs, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and
+   `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`); the platform has it (Apple: iOS,
+   and the device says yes); it isn't Expo Go; Supabase is configured; and
+   the Supabase address is https (plain http only to a local address in a
+   development build). `app.config.ts` refuses to build with an unknown
+   name, Google without both client IDs, a malformed client ID, or a
+   production build that offers Google without Apple (App Store
+   guideline 4.8). Google's config plugin and its iOS URL scheme are added
+   only when the iOS client ID is set. Apple's plugin (the Sign in with
+   Apple entitlement) is always added.
+7. **Development builds use a separate Google Cloud project.** A
+   development build runs whatever project a link opens in it, so its
+   Google tokens must be ones only the test Supabase project accepts. Its
+   EAS environment has the test Google project's clients, and the
+   production Google project never registers `au.com.sheltuh.app.dev`.
+   With `GOOGLE_PRODUCTION_WEB_CLIENT_ID` set (production's web client ID,
+   not `EXPO_PUBLIC_`), `app.config.ts` refuses a development build whose
+   Google client IDs come from production's project (it compares the
+   project numbers). Apple's audience is the bundle ID, and
+   `au.com.sheltuh.app.dev` is only in the test Supabase project's Apple
+   Client IDs.
+8. **Public and secret.** Client IDs, bundle IDs and the Services ID are
+   public. The Google web client's secret (`GOCSPX-…`), Apple's `.p8` key
+   and any Apple client-secret JWT never go in the app:
+   `mobile/scripts/secret-patterns.json` and `scan-bundle.mjs` (an Apple
+   client-secret JWT by its `aud`) fail the build if one turns up. Nothing
+   logs a token, nonce or email. Google's iOS return URL
+   (`com.googleusercontent.apps.…`) never navigates while the app is
+   running (`+native-intent.tsx`).
+
+Account deletion with these accounts is a store blocker until two things
+are live: Apple's token revocation on `DELETE /api/me` (Supabase doesn't
+revoke; built with account deletion) and the app's delete screen with a
+Google or Apple re-authentication (an account made with one has no
+password; not built yet).
+
+Setup: `supabase-setup.md`, "Sign in with Google and Apple in the app".
+EAS values: `DEPLOYMENT.md`. Store answers: `app-store-setup.md`.
+
+**Accepted risks in the app**
+
+- **A Google ID token is a bearer credential for about an hour.** With
+  "Skip nonce check" on, Supabase accepts a Google ID token for one of our
+  client IDs without a nonce, so anyone who got hold of one could sign in
+  as that person until it expires (about an hour). The audience is bound
+  to our client IDs, the app never logs or stores the token, and the
+  website's flow is unaffected. Accepted. The paid edition of the Google
+  library can send a nonce, which would let the setting go back off.
+- **Apple relay duplicates** (as on the website, above). In the app the
+  second account has its own Saved and follows. On Android there's no
+  Apple button: an Apple account sets a password with "Forgot password?"
+  (the code reaches the relay address only if our senders are registered
+  with Apple), or signs in on an iPhone or the website.
+- **Shared door phones.** The door's sign-in is email and password only.
+  An organiser who signs in with Google from Me on a shared phone may
+  leave their Google account on it: Android can add it to the device, and
+  the iOS sheet may keep Google's cookie in Safari (not checked). The session
+  is shared, so that reaches the door too. `mobile/README.md` tells them
+  to remove their Google account after the event.
+- **Google on iOS is a web page** in the system sheet (above). Google's
+  free Android library uses Google's legacy Sign-In API, which Google has
+  deprecated; the migration is the paid edition or another Credential
+  Manager wrapper.
+- **The emailless refusal is the app's, not the server's.** Only a
+  Supabase "before user created" hook would refuse an emailless account
+  for every client (not built; optional).
 
 ### Accepted risks (Google and Apple sign-in)
 
@@ -7893,7 +10654,7 @@ sent to Google.
   take the save URL over `GOOGLE_SAVE_URL_MAX` (5120 characters; only
   near-maximum field lengths), the JWT is signed again without it.
 
-**The dependency: `node-forge`** (runtime, pinned exactly to `1.4.0`) and
+**The dependency: `node-forge`** (runtime, pinned exactly to `1.4.5`) and
 `@types/node-forge` (dev).
 Node can't make PKCS #7, so forge makes the signature, and nothing else of
 it is used; only `lib/server/wallet/apple.ts` imports it (the configuration
@@ -7902,17 +10663,14 @@ other route reaches it only through `Deps.appleWallet`'s dynamic import, so
 forge is loaded there only when an `APPLE_WALLET_*` variable is set. Chosen over `passkit-generator`, which wraps forge and adds `joi`
 (five more packages), `tslib` and a zip library. forge has no dependencies,
 is pure JavaScript (fine in Vercel's Node runtime), BSD-3-Clause (or GPL-2.0,
-our choice), Digital Bazaar's, 1.4.0 released March 2026. `npm audit` lists
-one high advisory against every forge version (GHSA-86w9-cpqp-85rv: RSA
-PKCS #1 v1.5 signature *verification* accepts extra nested DigestAlgorithm
-elements, no fix yet). It concerns verifying signatures, which this code
-never asks forge to do (the tests verify with node:crypto). Guardrails: the
+our choice), Digital Bazaar's. 1.4.5 clears every advisory `npm audit` listed
+against earlier versions (December 2026). This code never asks forge to
+verify a signature (the tests verify with node:crypto). Guardrails: the
 version is pinned exactly, and an ESLint `no-restricted-imports` rule
 (`eslint.config.mjs`) refuses `node-forge` anywhere but
 `lib/server/wallet/apple.ts` and `tests/server/helpers/wallet.ts`. **Revisit**
-when a forge release fixes the advisory (update the pin and re-run the
-wallet tests), when another advisory names forge's PKCS #7, ASN.1 or RSA
-signing code, or if anything ever needs to verify a signature (use
+when an advisory names this version (update the pin and re-run the wallet
+tests), or if anything ever needs to verify a signature (use
 node:crypto, never forge).
 
 ### Accepted limits (wallet passes)
@@ -7943,6 +10701,82 @@ node:crypto, never forge).
   look of both. `docs/wallet-setup.md` has the checks to run.
 - **Text buttons** until the official badges are added
   (`docs/wallet-setup.md`, "Official badges").
+
+## First load (home, /events and event page)
+
+Most visitors arrive on a phone from an Instagram link, so the first HTML of
+`/`, `/events` and `/events/[slug]` carries the first screen, and little
+competes with it.
+
+- **Home.** In live mode `app/page.tsx` reads the feed and the trending list
+  on the server (`lib/server/home-page.ts`: the same public handlers the API
+  routes call, in process, so the same redaction and nothing private) and
+  hands them to `HomeEventsProvider` as its first state. The page is static
+  with `revalidate = 60`, and `revalidateEventPages()` refreshes it with the
+  event pages. The browser still fetches once on mount (the visitor's follows,
+  anything newer); a failed fetch keeps the server's copy. A failed server
+  read renders the loading state and the browser's fetch, as before. Demo
+  mode is unchanged (sample data, no read). The page hydrates against the
+  server's clock (`renderedAt`) so "today" matches the HTML. Tests:
+  `tests/server/home-page-render.test.ts`, `tests/HomeWeekendLive.test.tsx`.
+- **`/events`.** In live mode `app/events/page.tsx` reads the feed's first
+  page for the URL's starting filters on the server (`lib/server/events-page.ts`:
+  the `GET /api/events` handler in process, with the query the browser's feed
+  sends, built by the shared `lib/event-feed.ts`) and hands it to
+  `LiveEventFeed`, which shows it with no loading state and makes no request
+  of its own until a filter changes or "Load more" is pressed (it continues
+  from the server's cursor). A copy older than 3 minutes (Back/Forward
+  hands the page's server data back) is refreshed quietly: its cards stay
+  until the new page arrives, and stay if that fails. The page is rendered per request (its filters
+  are in the URL), so the read is cached per filter pair with
+  `unstable_cache` for 60 seconds, as the CDN shares the feed; a copy older
+  than the feed's whole CDN window (3 minutes) is never shown, and
+  `revalidateEventPages()` drops the copies at once (tag `events-feed`; the
+  key includes the deployment, so a new deploy never reads an old build's copy). The
+  cards are drawn against the read's clock (`readAt`) so hydration matches.
+  A failed read renders the loading state and the browser's fetch, as
+  before. Demo mode passes the sample feed the same way. This took the
+  list's push on "After dark" below it (CLS 0.28 on a phone, measured locally) to about 0. Tests:
+  `tests/server/events-page-render.test.ts`, `tests/LiveEventFeed.test.tsx`,
+  `tests/EventsPageParamsLive.test.tsx`.
+- **Footer links** don't prefetch (`prefetch={false}`): the footer is on
+  every page and its links are seldom followed.
+- **Event page.** There is no `app/events/[slug]/loading.tsx`: with one,
+  React sent the page's content out of line and the first paint was the
+  loading screen. `EventPageLoading` is still what `LiveEventDetails` shows
+  when it has no server copy. The photo's whole-or-cropped choice
+  (`EventArt` `fit="auto"`) is made by a small inline script as the photo
+  loads (`data-art-early`, `app/globals.css`), with the same rule the
+  component applies after hydration, so the largest paint doesn't wait for
+  the script bundle. The rows of other events under the details are in the
+  first HTML as well, from cached server reads (see "Search engines",
+  "Other events in the HTML"), so they no longer push in after the first
+  paint, and the organiser's profile isn't read again in the browser when
+  the server read it.
+- **Photos.** A missing sized copy is made on its first request (see "Event
+  photo sizes"). While one can't be served yet (the on-demand queue is full,
+  or the copies couldn't be saved a moment ago: not made again for a minute)
+  the photo stands in with `EVENT_IMAGE_STAND_IN_CACHE` (30 s at the CDN, none
+  in the browser), so the full-size photo isn't what a sized URL answers with
+  for an hour. `sizes` caps what a phone downloads (`phoneCap` in
+  `lib/responsive-image.ts`): the 1280 copy for the home banner; the 640 copy
+  for the event page's photo and for cards on screens up to 30rem wide, the
+  1280 copy from there to the layout's next width.
+- **Analytics and error tracking** start once the page has settled
+  (`lib/page-settled.ts`: load plus an idle moment, the first press, key,
+  touch or turn of the wheel, or 10 s; not a `scroll` event, which the home
+  carousel causes by itself). Until then:
+  - errors are kept (`lib/early-errors.ts`, the first 10, with which handler
+    caught them and when) and reported when Sentry or PostHog starts, as
+    unhandled and at their own time;
+  - an error boundary's report (`lib/sentry/report.ts`) waits for Sentry's
+    start (`lib/sentry/started.ts`);
+  - the campaign (`utm_*`) the visit arrived with is read at boot and
+    registered after PostHog starts if the address has moved on, and a
+    `?ref=` is read when the page view is tracked, not when it's sent.
+    PostHog's first-touch copies (`$initial_*`) are still its own reading of
+    the address when it starts.
+  A visitor who leaves before the page settles isn't counted by PostHog.
 
 ## Usage analytics (PostHog)
 
@@ -8128,11 +10962,13 @@ public event slugs or internal uuids; never an order id.
 | `order_completed` | `CheckoutConfirmation` (paid order shown, **for the visit that checked out**) | `event_slug`, `value_aud` (dollars, all-inclusive, 0 if free), `ticket_count`, `has_support`, `free` |
 | `favourite_added` | `FavouritesProvider` (save confirmed) | `event_slug` |
 | `organiser_followed` | `FollowButton` | `organiser_id` |
-| `whos_going_opted_in` | `WhosGoing` | `event_slug` |
+| `whos_going_opted_in` | `WhosGoing`, `useBookedGoing` | `event_slug` |
 | `map_near_me_used` | `useMapLocate` (the visitor's own press that found them) | none |
 | `search_performed` | `SearchPerformedTracker` (`/search` with words or a place) | `has_query`, `has_location` |
 | `organiser_event_created` | `EventEditor` (first save of a draft) | none |
 | `organiser_event_published` | `EventEditor` (the organiser's own publish; **an event published by an admin's approval after review is not counted**) | `event_slug` |
+| `organiser_cta_click` | `OrganiserCtaLink` ("Create your event" on `/organisers`; `lib/organiser-tracking.ts`, which also tells Google Tag Manager) | `cta_location`: `hero` or `end` |
+| `organiser_application_submitted` | `ApplicationForm` (the API accepted a new application, or a rejected one sent again) | `resubmitted` |
 
 Every event of a visit from an Instagram, TikTok, Facebook, etc. in-app browser
 also carries the super property `in_app_browser` (`inAppBrowserName`,
@@ -8229,6 +11065,54 @@ ad pixels: it is PostHog (above) with campaign tags on links.
   fragment carries a sent ticket's token, and `/tickets/received/*`); (7) a legal check
   against the Privacy Act / APPs and the Spam Act for any email matching. Until
   then, UTM links plus PostHog answer "which campaign brought signups and sales".
+
+## Google Tag Manager
+
+Owner decision (30 Dec 2026): Google Tag Manager, for Google Analytics (GA4) and Google Ads conversions (which ads
+led to ticket sales). This adds Google as an ad vendor beside "Marketing analytics" above; PostHog's rules are
+unchanged. Code: `lib/google-tag.ts`, `components/analytics/GoogleTagManager.tsx` (rendered by `app/layout.tsx`).
+
+- **Off unless configured.** `NEXT_PUBLIC_GTM_ID` must be a container id (`/^GTM-[A-Z0-9]+$/`); unset or another
+  shape, nothing loads and nothing is pushed. Also off in demo mode, on Vercel preview and development
+  deployments (`VERCEL_ENV`, or `NEXT_PUBLIC_VERCEL_ENV` in the browser), and for a browser that sends Do Not Track
+  or Global Privacy Control. Production only in Vercel; baked in at build time.
+- **Where.** An allowlist (`isGoogleTagPath`): home, /events and event pages (with their seat and share pages),
+  search, map, swipe, community, the information pages and organisers' public pages. Never accounts, tickets,
+  admin, the organiser dashboard (door scanner included), messages, sign-in, invites, waitlist, following and
+  holder-message links, members' profiles or any other checkout page. The order page (`/checkout/success`) loads it
+  only in the tab that started that order's paid checkout (sessionStorage, by order fingerprint), so the ticket
+  page opened from the email or at the door never does. A document first loaded at `/checkout/pay` never loads it
+  (that page's CSP doesn't allow Google). Once loaded it stays for the visit (a script can't be removed): later
+  pages that aren't allowed get no page view, and their address is reduced to the first path segment.
+- **When.** `next/script` `lazyOnload` (browser idle, after the page's own resources) for phone speed;
+  `afterInteractive` on the order page, so a buyer who closes it soon after "You're in" is still counted.
+- **What Google sees of the address.** `googleTagPageLocation`: `sanitizeUrl` (people's ids and ticket codes out of
+  the path, only `utm_*` kept) plus Google's ad click ids (`gclid`, `gbraid`, `wbraid`, `dclid`). Never
+  `session_id` (the order id), tokens, the suburb or search words. Pushed as `gtag('set', {page_location})` and as a
+  `page_location` data layer value, with a `sheltuh_page_view` event on allowed pages. **The container must use it**
+  (below), or GA4 would report the raw address, `session_id` included.
+- **Events.** `begin_checkout` when checkout starts (event page or seat picker). `purchase` once, when the order
+  page shows a paid order to the tab that started it (deduped in sessionStorage; a reload never repeats it):
+  `{ecommerce: {transaction_id, value, currency: "AUD", items: [{item_id: event slug, item_name, quantity}]}}`,
+  `value` the server's all-inclusive `totalCents / 100`, `transaction_id` 32 hex characters of a SHA-256 of the
+  order id (never the reference or the id). No name, email, phone or ticket code. Free orders aren't pushed (not a
+  sale; counting them would train Ads on free sign-ups). Each event is preceded by `{ecommerce: null}`.
+  The For organisers funnel (`lib/organiser-tracking.ts`, sent to PostHog too): `organiser_cta_click` with
+  `cta_location` (`hero` or `end`) when "Create your event" on `/organisers` is pressed, and
+  `organiser_application_submitted` with `resubmitted` (true for a rejected application sent again) when the API
+  accepts an application on `/organisers/apply`. Nothing about who: no name, email or id.
+- **CSP.** Only `/checkout/pay` has a script policy (`lib/csp.ts`, Report-Only); every other page has only
+  `frame-ancestors 'none'`, so nothing is added. The tag takes the page's nonce when one exists. Built-in tag
+  types only in the container: custom HTML tags would need `'unsafe-inline'`, which is never added.
+- **Container setup (the team, in GTM).** A Google tag for the GA4 measurement id with configuration parameter
+  `page_location` = Data Layer Variable `page_location`, fired on Custom Event `sheltuh_page_view` (send page view
+  off on Initialization; GA4's enhanced measurement "page changes based on browser history events" off). GA4 Event
+  tag `purchase` (and `begin_checkout`) on Custom Event `purchase`, "Send ecommerce data" from the data layer. Google
+  Ads Conversion Tracking tag on Custom Event `purchase`: value `{{DLV ecommerce.value}}`, transaction id
+  `{{DLV ecommerce.transaction_id}}`, currency `AUD`. Conversion Linker on All Pages. Check in Tag Assistant that
+  no request carries `session_id`.
+- **Tests.** `tests/google-tag.test.ts`, `tests/GoogleTagManager.test.tsx`, `e2e/google-tag.spec.ts` (the e2e server
+  sets `GTM-E2ETEST`; the test browser can't resolve Google's hosts, `playwright.config.ts`).
 
 ## Account deletion requests
 

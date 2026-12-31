@@ -95,8 +95,10 @@ describe("FeaturedCarousel", () => {
     const { container } = renderCarousel();
     const [paid, free, sold] = slides();
     expect(container).not.toHaveTextContent(/Featured/i);
-    expect(within(paid).getByText("Live music")).toHaveClass("banner-meta", "text-signal");
-    expect(within(paid).getByText("Live music").className).not.toMatch(/uppercase/);
+    // White like the facts, not orange: small orange text over the shade fails (brand-supplement.md §1.1).
+    expect(within(paid).getByText("Music")).toHaveClass("banner-meta", "text-foreground");
+    expect(within(paid).getByText("Music")).not.toHaveClass("text-signal");
+    expect(within(paid).getByText("Music").className).not.toMatch(/uppercase/);
     expect(within(paid).getByRole("heading", { level: 3, name: "Event paid" })).toBeInTheDocument();
     // "Sun 15 Nov · Northcote Theatre", as written.
     const facts = paid.querySelector("[data-slide-facts]") as HTMLElement;
@@ -151,14 +153,15 @@ describe("FeaturedCarousel", () => {
     expect(within(paid).getAllByRole("link")).toEqual([link, buy]);
   });
 
-  it("underlines the title when the slide is hovered or the link has keyboard focus; the title is banner-title, as entered", () => {
+  it("underlines the title when the slide is hovered or the link has keyboard focus; the title is in Bootzy (banner-title-display), as entered", () => {
     renderCarousel([event("mixed", { title: "Baby Keem at the Forum" }), PAID]);
     const [slide] = slides();
     expect(slide).toHaveClass("group/slide");
     const link = within(slide).getByRole("link", { name: "Baby Keem at the Forum" });
     expect(link).toHaveClass("underline", "decoration-transparent", "group-hover/slide:decoration-current", "focus-visible:decoration-current");
     const h3 = within(slide).getByRole("heading", { level: 3 });
-    expect(h3).toHaveClass("banner-title");
+    // The home's event names are in Bootzy (owner, 19 Dec 2026); the For organisers slide keeps banner-title.
+    expect(h3).toHaveClass("banner-title-display");
     // Clamped on the link, so the h3's overflow never clips the link's focus ring; the link isn't positioned.
     expect(h3.className).not.toMatch(/line-clamp|overflow/);
     expect(link).toHaveClass("line-clamp-2", "break-words");
@@ -206,7 +209,7 @@ describe("FeaturedCarousel", () => {
     expect(slides()).toHaveLength(1);
     expect(slides()[0]).not.toHaveAttribute("inert");
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/organisers/apply");
+    expect(screen.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/organisers");
   });
 
   // The 1203 dev notes, slide 4/4: the tag, the title, one line and Get started to the organisers page, laid out as an
@@ -215,7 +218,7 @@ describe("FeaturedCarousel", () => {
     renderCarousel([PAID]);
     const slide = slides()[1];
     expect(slide).toHaveAttribute("aria-label", "2 of 2");
-    expect(within(slide).getByText("For organisers")).toHaveClass("banner-meta", "text-signal");
+    expect(within(slide).getByText("For organisers")).toHaveClass("banner-meta", "text-foreground");
     expect(within(slide).getByRole("heading", { level: 3, name: "Your event. The right crowd." })).toHaveClass("banner-title");
     const line = slide.querySelector("[data-slide-facts]") as HTMLElement;
     expect(line).toHaveTextContent(HOME_ORGANISERS_SLIDE.line);
@@ -224,7 +227,7 @@ describe("FeaturedCarousel", () => {
     expect(links).toHaveLength(1);
     const [cta] = links;
     expect(cta).toHaveTextContent(/^Get started$/);
-    expect(cta).toHaveAttribute("href", "/organisers/apply");
+    expect(cta).toHaveAttribute("href", "/organisers");
     expect(cta).toHaveClass("btn-signal", "after:absolute", "after:inset-0", "after:content-['']");
     // Unpositioned, so its stretch reaches the slide.
     expect(cta.className).not.toMatch(/(?:^|\s)(relative|absolute|fixed|sticky)(?:\s|$)/);
@@ -416,18 +419,22 @@ describe("FeaturedCarousel", () => {
     stubMotion(true);
     const { container } = renderCarousel();
     const controls = container.querySelector("[data-carousel-controls]") as HTMLElement;
-    expect(controls).toHaveClass("absolute", "bottom-6", "left-1/2", "-translate-x-1/2", "z-10", "[--foreground:var(--paper)]");
+    // 24px up as the frames draw it from 1024px with a fine pointer; with the 44px targets (below) the row sits 12px up,
+    // so it ends where the phone slide's 56px bottom padding starts (the dots 2px lower than they were).
+    expect(controls).toHaveClass("absolute", "bottom-3", "lg-fine:bottom-6", "left-1/2", "-translate-x-1/2", "z-10", "[--foreground:var(--paper)]");
     // Before the slides in reading and Tab order (the WAI carousel pattern), Pause first.
     expect((controls.compareDocumentPosition(track()) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const pause = screen.getByRole("button", { name: "Pause carousel" });
     expect(controls.firstElementChild).toBe(pause);
-    // A small white icon in a 24px target, just left of the dots (so the dots stay centred).
-    expect(pause).toHaveClass("size-6", "text-paper", "absolute", "right-full");
+    // A small white icon in a 44px target (24px from 1024px with a fine pointer: brand-supplement.md §1.4), just left of
+    // the dots (so the dots stay centred).
+    expect(pause).toHaveClass("size-11", "lg-fine:size-6", "text-paper", "absolute", "right-full");
     expect(pause.className).not.toMatch(/(?:^|\s)bg-/);
     const list = screen.getByRole("list", { name: "Slides" });
     expect(list.className).not.toMatch(/(?:^|\s)(bg-|rounded|border)/);
-    // Each dot's target is at least 24px tall (WCAG 2.5.8); the mark inside it is 8px.
-    for (const dot of dots()) expect(dot).toHaveClass("h-6", "px-2");
+    // Each dot's target is 44px (brand-supplement.md §1.4), and 24px tall from 1024px with a fine pointer (WCAG 2.5.8);
+    // the mark inside it is 8px.
+    for (const dot of dots()) expect(dot).toHaveClass("h-11", "min-w-11", "lg-fine:h-6", "lg-fine:min-w-0", "px-2");
     expect(dots()[0].firstElementChild).toHaveClass("h-2", "w-7", "rounded-dot", "bg-signal");
     for (const dot of dots().slice(1)) expect(dot.firstElementChild).toHaveClass("h-2", "w-2", "rounded-dot", "bg-paper");
   });
@@ -513,9 +520,9 @@ describe("FeaturedCarousel", () => {
     renderCarousel([event("crop", { imageUrl: "/events/street-market.jpg" }), event("whole", { imageUrl: "/events/street-market.jpg", bannerFit: "whole" })]);
     const [crop, whole] = slides().map((slide) => slide.querySelector("img") as HTMLImageElement);
     expect(crop).toHaveAttribute("sizes", BANNER_COVER_PHOTO_SIZES);
-    expect(BANNER_COVER_PHOTO_SIZES).toBe("(min-width: 768px) 100vw, 840px");
+    expect(BANNER_COVER_PHOTO_SIZES).toMatch(/^\(min-width: 768px\) 100vw, .*, 840px$/);
     expect(whole).toHaveAttribute("sizes", BANNER_PHOTO_SIZES);
-    expect(BANNER_PHOTO_SIZES).toBe("100vw");
+    expect(BANNER_PHOTO_SIZES).toMatch(/, 100vw$/);
   });
 
   it("a touch on it stops it (the visitor has taken over); a mouse press doesn't", async () => {

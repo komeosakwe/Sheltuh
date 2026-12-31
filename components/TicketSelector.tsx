@@ -6,24 +6,42 @@ import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import Flame from "@/components/ui/Flame";
 import { Notice } from "@/components/ui/Section";
-import { revealTickets, useSetBuyBar } from "@/components/checkout/BuyBar";
+import { revealTickets, TICKETS_HEADING_ID, useSetBuyBar } from "@/components/checkout/BuyBar";
 import { InfoIcon, LockIcon } from "@/components/checkout/icons";
 import BuyerEmailField from "@/components/checkout/BuyerEmailField";
 import BuyerNameField from "@/components/checkout/BuyerNameField";
+import PromoCodeField from "@/components/checkout/PromoCodeField";
 import SupportSheltuh, { SupportSummaryLine } from "@/components/checkout/SupportSheltuh";
+import { PROMO_TEXT, promoCodeMessage, promoNote, usePromoCode } from "@/components/checkout/usePromoCode";
 import WaitlistBlock from "@/components/waitlist/WaitlistBlock";
+import { checkoutErrorCode } from "@/lib/api/checkout-attempt";
 import { ApiError, isApiConfigured } from "@/lib/api/client";
 import { rememberCheckoutStarted, track } from "@/lib/analytics";
+import { googleTagCheckoutStarted } from "@/lib/google-tag";
 import { createCheckoutSession } from "@/lib/api/orders";
-import { MAX_FREE_TICKETS_PER_ORDER } from "@/lib/api/types";
+import { MAX_FREE_TICKETS_PER_ORDER, SEAT_HOLD, type PromoCodeLookup } from "@/lib/api/types";
 import { buyerNameError } from "@/lib/buyer-details";
 import { buyerEmailError, emailSuggestionOf } from "@/lib/buyer-email";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
 import { calculateOrderSummary, describeBookingFee, describeBookingFeeNote, sumOrderSummaries } from "@/lib/fees";
 import { formatAud, formatAudExact } from "@/lib/format";
-import { formatTicketHeadline, getTicketBuyerTotalCents, isSoldOut, pricedTicketTypes } from "@/lib/pricing";
+import { formatTicketHeadline, getTicketBuyerTotalCents, hasPaidTicketType, isSoldOut } from "@/lib/pricing";
+import { clampFreeTickets, promoDiscountCents, withPromoPrices } from "@/lib/promo-basket";
+import { peekPendingCheckout, releasePendingCheckout, rememberHeldCheckout, rememberPendingCheckout } from "@/lib/seating/pending-checkout";
+import { rememberSharePrompt } from "@/lib/share-prompt";
 import { admitsOf, groupSavingLabel, groupTicketsLabel, isGroupTicket, peopleFor } from "@/lib/ticket-groups";
-import { freeTicketsIn, isLow, opensWhenText, ownLimit, ownLimitHint, type Quantities } from "@/lib/ticket-limits";
+import {
+  FREE_TICKETS_LIMIT_TEXT,
+  freeTicketsIn,
+  isLow,
+  opensWhenText,
+  ownLimit,
+  ownLimitHint,
+  stepperLimit,
+  stillBookable,
+  takenOutText,
+  type Quantities,
+} from "@/lib/ticket-limits";
 import {
   isEmptyOther,
   NO_SUPPORT,
@@ -38,6 +56,15 @@ import { getTrackingRef } from "@/lib/tracking-ref";
 import type { SheltuhEvent, TicketType } from "@/lib/types";
 
 const NAME_FIELD_ID = "buyer-name";
+
+/** Back from the payment page: the tickets the checkout held are free again (lib/seating/pending-checkout.ts). */
+const TICKETS_RELEASED = "You left the payment page, so the tickets held for you have been released. You weren’t charged.";
+/** …the release couldn't be done yet: it's tried again at Checkout, and the hold lapses anyway. */
+const TICKETS_RELEASE_FAILED = `Couldn’t release the tickets from your last checkout. We’ll retry at Checkout, and they’re released within ${SEAT_HOLD.holdMinutes} minutes anyway. You weren’t charged.`;
+/** …it failed again at Checkout, and without them there weren't enough tickets left for the new one. */
+const TICKETS_STILL_HELD = `Your last checkout is still holding its tickets, and there aren’t enough others left. Try Checkout again in a moment; they’re released within ${SEAT_HOLD.holdMinutes} minutes anyway. You weren’t charged.`;
+/** The email was edited while this tab's last checkout was being released: nothing was sent. */
+const EMAIL_CHANGED_AT_CHECKOUT = "Your email changed while we were getting your checkout ready. Check it, then press Checkout again.";
 /**
  * A row's quantity stepper's − and + (the owner's event reference, 13 Nov 2026): 44px squares joined into one
  * bordered control with the count between them. Fixed in px (size-stepper), so with very large text the stepper
@@ -52,6 +79,13 @@ function quantityWords(ticket: TicketType, quantity: number): string {
   return `${quantity} ${quantity === 1 ? "group" : "groups"}, ${groupTicketsLabel(peopleFor(ticket, quantity))}`;
 }
 
+/** Focus to the tickets section's heading, when what had it has gone from the page. */
+function focusTicketsTitle() {
+  const heading = document.getElementById(TICKETS_HEADING_ID);
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView?.({ block: "nearest" });
+}
+
 function orderTotalCents(ticketTypes: TicketType[], quantities: Quantities): number {
   return sumOrderSummaries(
     ticketTypes.map((t) => calculateOrderSummary(t.priceCents, quantities[t.id] ?? 0, t.feePolicy)),
@@ -62,12 +96,33 @@ function orderTotalCents(ticketTypes: TicketType[], quantities: Quantities): num
  * The general admission ticket selector. Never sells a seated tier (reserved
  * seating): those are only bought by choosing seats on the seat page, so
  * they're left out here even if an event with a seat map reaches it.
+ * `onTicketsReleased`: this buyer's own held tickets were just released, or a
+ * checkout was refused because what's on sale has changed, so the event
+ * should be read again; false when it couldn't be.
  */
-export default function TicketSelector({ event }: { event: SheltuhEvent }) {
-  const ticketTypes = useMemo(() => event.ticketTypes.filter((ticket) => !ticket.seated), [event.ticketTypes]);
+export default function TicketSelector({
+  event,
+  onTicketsReleased,
+  now,
+}: {
+  event: SheltuhEvent;
+  onTicketsReleased?: () => Promise<boolean>;
+  /** The time "ended" is read against (ms since the epoch); absent: now. See EventDetailsView's `now`. */
+  now?: number;
+}) {
+  // Without a promo code: only the code's box, the Tickets lines and the discount line are about these prices.
+  const fullPriceTypes = useMemo(() => event.ticketTypes.filter((ticket) => !ticket.seated), [event.ticketTypes]);
+  // The promo code in use, with the server's prices for it, so every figure below follows (components/checkout/usePromoCode.ts).
+  const [promo, setPromo] = useState<PromoCodeLookup | null>(null);
+  const promoBox = usePromoCode(event);
+  const ticketTypes = useMemo(() => withPromoPrices(fullPriceTypes, promo), [fullPriceTypes, promo]);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  // The event read again under the choice: a ticket type that can't be booked any more leaves it, said in the status.
+  const [shownTypes, setShownTypes] = useState(fullPriceTypes);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Back from the payment page: the held tickets were released (shown under Checkout, said in the panel's status).
+  const [releasedNote, setReleasedNote] = useState<string | null>(null);
   // The panel's one live region: each change to the selection, and why a
   // stepper at its limit didn't change it (brand-direction-one.md §6.9).
   const [announcement, setAnnouncement] = useState("");
@@ -117,12 +172,30 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   // The API's refusal of the amount (400 fieldErrors.supportCents), shown by the chips.
   const [supportServerError, setSupportServerError] = useState<string | null>(null);
   const supportInputRef = useRef<HTMLInputElement>(null);
+  if (shownTypes !== fullPriceTypes) {
+    setShownTypes(fullPriceTypes);
+    const { selection, gone } = stillBookable(fullPriceTypes, quantities);
+    if (gone.length > 0) {
+      setQuantities(selection);
+      setAnnouncement(takenOutText(gone));
+      // Support Sheltüh is for paid orders only: with no paid ticket left it goes, as when the buyer takes them out.
+      if (!fullPriceTypes.some((t) => t.priceCents > 0 && (selection[t.id] ?? 0) > 0)) {
+        setSupport(NO_SUPPORT);
+        setRevealSupportError(false);
+        setSupportServerError(null);
+      }
+    }
+  }
   // The event page's phone buy bar (null where there's none): once it exists, it is the phone's one Checkout.
   const setBuyBar = useSetBuyBar();
   // True from the press until the checkout has an answer: a second tap (the bar's or the panel's) in the
   // same moment, before the busy state has rendered, must not start another order.
   const submitting = useRef(false);
   const errorRef = useRef<HTMLDivElement>(null);
+  // Focus is somewhere in the order's details (its summary, fields or Checkout), which go with the last ticket.
+  const orderFocused = useRef(false);
+  // The summary's Total row: the phone bar stays while it's out of sight (GaBuyBar).
+  const totalRowRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -130,7 +203,9 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
       sentHeadingRef.current?.focus();
     } else if (focusEmailField.current) {
       focusEmailField.current = false;
-      emailInputRef.current?.focus();
+      // No email field if the tickets have since gone (the event read again): the tickets are what's left to do.
+      if (emailInputRef.current) emailInputRef.current.focus();
+      else focusTicketsTitle();
     }
   }, [sentTo]);
 
@@ -146,6 +221,52 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
+
+  const latest = useRef({ onTicketsReleased, ticketTypes: fullPriceTypes });
+  useEffect(() => {
+    latest.current = { onTicketsReleased, ticketTypes: fullPriceTypes };
+  });
+  // Back from the payment page (its "Back to the event" link, or the browser's Back: a page restored from
+  // the back/forward cache, or loaded afresh): release the tickets the checkout this tab started holds, rather
+  // than leave them held for the full SEAT_HOLD.holdMinutes, as the seat page does for seats. A release that
+  // fails is kept and tried again at the next chance: the next pageshow, a reload, or pressing Checkout.
+  const releasePending = useCallback(async () => {
+    if (!peekPendingCheckout()?.held) return;
+    const outcome = await releasePendingCheckout();
+    if (outcome.kind === "failed") {
+      setReleasedNote(null);
+      setError(TICKETS_RELEASE_FAILED);
+      return;
+    }
+    // Paid or being confirmed meanwhile: nothing was held for nothing, so nothing to say.
+    if (outcome.kind !== "done" || outcome.status !== "released") return;
+    // What's left may count those tickets as held: read again first, so the note never stands beside "the rest are in
+    // other people's baskets" about the buyer's own.
+    const refreshed = (await latest.current.onTicketsReleased?.()) ?? false;
+    // They pressed Checkout meanwhile: that speaks for itself now.
+    if (submitting.current) return;
+    // An earlier message here (a release that failed, a refused checkout) is out of date.
+    setError(null);
+    if (!refreshed && latest.current.ticketTypes.some((t) => t.remaining === 0 && t.soldOut !== true)) return;
+    setReleasedNote(TICKETS_RELEASED);
+    setAnnouncement(TICKETS_RELEASED);
+  }, []);
+  useEffect(() => {
+    if (!isApiConfigured) return;
+    let disposed = false;
+    // Deferred, so the effect body itself never sets state.
+    queueMicrotask(() => {
+      if (!disposed) void releasePending();
+    });
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) void releasePending();
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      disposed = true;
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [releasePending]);
 
   // An email error (ours or the API's) puts focus on the field it's about,
   // after the message is in the field's description.
@@ -167,22 +288,17 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   // checkout, the waitlist instead (brand-direction-one.md §6.11). While the
   // event hasn't ended; after that the waitlist is closed.
   const soldOut = isSoldOut(event);
-  const ended = Date.parse(event.endsAt ?? event.startsAt) <= new Date().getTime();
+  const ended = Date.parse(event.endsAt ?? event.startsAt) <= (now ?? new Date().getTime());
 
   // Free tickets: at most MAX_FREE_TICKETS_PER_ORDER in total per booking,
   // across every free type, whether or not paid tickets are in it too (the
   // checkout API refuses anything more with a 400). Sold-out types, and ones not open yet, don't count.
   const freeTypeCount = ticketTypes.filter((t) => t.priceCents === 0 && !t.soldOut && !t.opensAfter).length;
   const freeLimitReached = freeTicketsIn(ticketTypes, quantities) >= MAX_FREE_TICKETS_PER_ORDER;
-  const freeLimitText = `Up to ${MAX_FREE_TICKETS_PER_ORDER} free tickets per booking.`;
 
-  /** How many of `ticket` this selection can hold, and why no more. */
-  function limitFor(ticket: TicketType, selection: Quantities): { cap: number; reason: string } {
-    const own = ownLimit(ticket);
-    if (ticket.priceCents > 0) return { cap: own, reason: ownLimitHint(ticket) };
-    const freeRoom =
-      MAX_FREE_TICKETS_PER_ORDER - (freeTicketsIn(ticketTypes, selection) - (selection[ticket.id] ?? 0));
-    return freeRoom < own ? { cap: freeRoom, reason: freeLimitText } : { cap: own, reason: ownLimitHint(ticket) };
+  /** How many of `ticket` this selection can hold, and why no more (lib/ticket-limits.ts, shared with the app). */
+  function limitFor(ticket: TicketType, selection: Quantities) {
+    return stepperLimit(ticket, ticketTypes, selection);
   }
 
   function announce(text: string) {
@@ -220,14 +336,8 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
     setError(null);
     // Support Sheltüh is for paid orders only: with no paid ticket left, it goes (and isn't
     // pre-selected when one comes back).
-    const nextHasPaid = ticketTypes.some((t) => t.priceCents > 0 && (next[t.id] ?? 0) > 0);
-    const nextSupportCents = nextHasPaid ? supportCentsOf(support) : 0;
-    if (!nextHasPaid) clearSupport();
-    const totalCents = orderTotalCents(ticketTypes, next) + nextSupportCents;
+    const total = settledTotal(ticketTypes, next);
     const reachedLimit = clamped > current && clamped >= limitFor(ticket, next).cap;
-    // A free order's total is said as "Free", never "A$0".
-    const total =
-      totalCents > 0 ? `Total ${formatAud(totalCents)} incl. ${totalIncludesWords(nextSupportCents)}.` : "Total: Free.";
     // With more than one ticket type in the order, say what changed and what the order now holds (each stepper
     // is for its own row, so "Third release: 1" alone wouldn't say what the order is). Back to nothing: says so.
     const chosenReleases = ticketTypes.filter((t) => (next[t.id] ?? 0) > 0).length;
@@ -237,7 +347,24 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         : chosenReleases === 0
           ? `${ticket.name}: 0. No tickets chosen.`
           : `${ticket.name}: ${quantityWords(ticket, clamped)}. ${total}`;
-    announce(what + (reachedLimit ? ` ${limitFor(ticket, next).reason}` : ""));
+    const note = promo && promoNote(promo.code, fullPriceTypes, ticketTypes, next);
+    // What the checkout said about the code in use was about the tickets before.
+    if (promo) promoBox.basketChanged();
+    announce(
+      what +
+        (reachedLimit ? ` ${limitFor(ticket, next).reason}` : "") +
+        (note ? ` ${note}` : ""),
+    );
+  }
+
+  /** The new total in words, for the status message, once a selection's prices have changed; Support Sheltüh goes if nothing in it is paid. */
+  function settledTotal(tickets: TicketType[], selection: Quantities): string {
+    const hasPaid = tickets.some((t) => t.priceCents > 0 && (selection[t.id] ?? 0) > 0);
+    const supported = hasPaid ? supportCentsOf(support) : 0;
+    if (!hasPaid) clearSupport();
+    const totalCents = orderTotalCents(tickets, selection) + supported;
+    // A free order's total is said as "Free", never "A$0".
+    return totalCents > 0 ? `Total ${formatAud(totalCents)} incl. ${totalIncludesWords(supported)}.` : "Total: Free.";
   }
 
   function clearSupport() {
@@ -279,6 +406,10 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   );
 
   const ticketsTotal = sumOrderSummaries(lineSummaries.map((line) => line.summary));
+  // What the code takes off these tickets: it's sent (and has its own line) only when that's something.
+  const discountCents = promoDiscountCents(fullPriceTypes, ticketTypes, quantities);
+  const promoCode = promo && discountCents > 0 ? promo.code : undefined;
+  const fullPriceOf = (ticket: TicketType) => fullPriceTypes.find((t) => t.id === ticket.id)?.priceCents ?? ticket.priceCents;
 
   const hasAnyTickets = lineSummaries.some((line) => line.quantity > 0);
   // Tickets as people get them: a group of 4 is 4 tickets (the order summary says so once a group is chosen).
@@ -291,24 +422,76 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   const offerSupport = hasPaidTickets && isSupportSheltuhEnabled();
   const supportCents = offerSupport ? supportCentsOf(support) : 0;
   const orderTotal = { ...ticketsTotal, totalCents: ticketsTotal.totalCents + supportCents };
-  // Every ticket on sale free: no payment step, but an emailed confirmation link.
-  const allFree = pricedTicketTypes({ ...event, ticketTypes }).every((t) => t.priceCents === 0);
   const buyerPaysAFee = ticketTypes.some((t) => t.priceCents > 0 && t.feePolicy === "buyer-pays");
   // Every order asks for the ticket email (owner decision): a paid one's is checked here and prefilled into
   // Stripe's form, and a free one's is the only way its tickets reach the buyer.
   const needsEmail = canCheckout && hasAnyTickets;
+  // No payment step, but an emailed confirmation link.
   const freeOrder = hasAnyTickets && orderTotal.totalCents === 0;
-  // Before anything is chosen there's no total to go by: the event's own
-  // tickets decide whether this is a free booking.
-  const freeBooking = hasAnyTickets ? orderTotal.totalCents === 0 : allFree;
+  // Every ticket type is free: no Order summary of zeros and no fee to explain, and the bar says just "Free"
+  // (minimalism audit, fan #9). An event with any paid tier (on sale or not: lib/pricing.ts hasPaidTicketType, as the
+  // price note) keeps them, a free order by promo code too.
+  const freeOnly = !hasPaidTicketType(event);
+
+  // The order's details go when its last ticket does. The buyer's own − keeps focus, but the event read again can
+  // take the tickets out while they're typing: focus then goes to the tickets' heading, never nowhere.
+  useEffect(() => {
+    if (hasAnyTickets || !orderFocused.current) return;
+    orderFocused.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    focusTicketsTitle();
+  }, [hasAnyTickets]);
+
+  /** A promo code was just accepted: a basket it makes free keeps at most 4 free tickets, and the new total is said. */
+  function startPromo(lookup: PromoCodeLookup) {
+    const priced = withPromoPrices(fullPriceTypes, lookup);
+    const kept = clampFreeTickets(priced, quantities);
+    setPromo(lookup);
+    setQuantities(kept);
+    // A refusal was about the old prices.
+    setError(null);
+    const said = ["Promo code applied."];
+    if (hasAnyTickets) {
+      const note = promoNote(lookup.code, fullPriceTypes, priced, kept);
+      if (note) said.push(note);
+      if (kept !== quantities) said.push(FREE_TICKETS_LIMIT_TEXT);
+      said.push(settledTotal(priced, kept));
+    }
+    announce(said.join(" "));
+  }
+  // As last rendered: the basket can change while the code is being checked.
+  const startPromoRef = useRef(startPromo);
+  useEffect(() => {
+    startPromoRef.current = startPromo;
+  });
+
+  async function applyPromo() {
+    // Not under a checkout that's on its way.
+    if (submitting.current) return;
+    const lookup = await promoBox.apply();
+    if (lookup) startPromoRef.current(lookup);
+  }
+
+  function removePromo() {
+    if (submitting.current) return;
+    setPromo(null);
+    setError(null);
+    promoBox.removed();
+    announce(hasAnyTickets ? `Promo code removed. ${settledTotal(fullPriceTypes, quantities)}` : "Promo code removed.");
+  }
 
   async function handleCheckout() {
     if (!event.organiserId || submitting.current) return;
     setError(null);
+    setReleasedNote(null);
     setEmailError(null);
     setEmailSuggestion(null);
     setNameError(null);
     setSupportServerError(null);
+    if (promoBox.stopsCheckout()) {
+      if (promoBox.checking) announce("Checking…");
+      return;
+    }
     const nameProblem = buyerNameError(buyerName);
     if (nameProblem) {
       setNameError(nameProblem);
@@ -333,6 +516,22 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
     if (isEmptyOther(support)) setSupport(NO_SUPPORT);
     submitting.current = true;
     setLoading(true);
+    // This tab's last checkout, if the buyer came back from paying: it may still hold its tickets (a release on
+    // coming back failed), or a use of the code (perhaps the last). A release that fails doesn't stop this one.
+    // (Nothing stored: no wait at all.)
+    let stillHeld = false;
+    const pending = peekPendingCheckout();
+    if (pending && (pending.held || pending.slug === event.slug)) {
+      const release = await releasePendingCheckout();
+      stillHeld = pending.held === true && release.kind === "failed";
+      // The address was edited while that was under way: nothing is sent with the old one.
+      if (!stillSentEmail()) {
+        submitting.current = false;
+        setLoading(false);
+        setError(EMAIL_CHANGED_AT_CHECKOUT);
+        return;
+      }
+    }
     try {
       const lineItems = lineSummaries
         .filter((line) => line.quantity > 0)
@@ -353,15 +552,21 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         // of the checkout attempt's basket, so a changed amount gets a new idempotency key.
         supportCents > 0 ? supportCents : undefined,
         buyerName.trim(),
+        ...(promoCode ? ([promoCode] as const) : ([] as const)),
       );
       track("checkout_started", {
         event_slug: event.slug,
         ticket_count: lineItems.reduce((total, line) => total + line.quantity, 0),
         has_support: supportCents > 0,
-        free: freeBooking,
+        free: freeOrder,
       });
       if ("url" in result) {
+        // Its tickets are held (or a use of the code is): coming Back releases them.
+        if (result.orderId && result.ticketsHeld) rememberHeldCheckout(result.orderId, event.slug);
+        else if (promoCode && result.orderId) rememberPendingCheckout(result.orderId, event.slug);
         rememberCheckoutStarted(result);
+        googleTagCheckoutStarted(result, event, lineItems.reduce((total, line) => total + line.quantity, 0), freeOrder);
+        rememberSharePrompt(result);
         window.location.href = result.url;
         // Deliberately no setLoading(false) here — the page is navigating
         // away, and re-enabling the button would just invite a double-click.
@@ -372,7 +577,21 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
       submitting.current = false;
       setLoading(false);
     } catch (err) {
-      if (err instanceof ApiError && err.fieldErrors) {
+      // What's on sale isn't what this page shows: read again (past the shared copy) beside the message, so the
+      // buyer isn't left choosing the same tickets again.
+      const code = checkoutErrorCode(err);
+      if (code === "tickets_held" || code === "ticket_locked") void onTicketsReleased?.();
+      if (promoCode && code === "promo_code_invalid") {
+        // Off it comes, at full prices again: the buyer sees the new total before pressing Checkout themselves.
+        setPromo(null);
+        promoBox.refused();
+      } else if (promoCode && promoCodeMessage(err)) {
+        // Not refused for good: the code and the basket stay, to try again or to take the code off.
+        promoBox.heldUp(`${promoCodeMessage(err)} ${PROMO_TEXT.goWithout}`);
+      } else if (stillHeld && code === "tickets_held") {
+        // The buyer's own tickets, not "other people's".
+        setError(TICKETS_STILL_HELD);
+      } else if (err instanceof ApiError && err.fieldErrors) {
         // The email has its own field; anything else (such as too many free
         // tickets in `lineItems`) has no field to highlight, so it's said in
         // full rather than as "fix the highlighted fields".
@@ -456,24 +675,28 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   // ("choose"); while it can't be bought at all (sold out, the demo) nothing is registered and it stays
   // the plain link to the tickets.
   const barTotalCents = orderTotal.totalCents;
-  const barLabel = freeBooking ? "Free tickets" : "Buy tickets";
-  const barBusyLabel = freeBooking ? "Booking…" : "Opening…";
+  // A free-only event's bar says "Free" and nothing else (there's no total or fee to explain).
+  const barFree = freeOnly && freeOrder;
+  const barLabel = freeOrder ? "Free tickets" : "Buy tickets";
+  const barBusyLabel = freeOrder ? "Booking…" : "Opening…";
   // What the total includes, from the summary's own figures: a booking fee only where there is one (an organiser who
   // absorbs it, or a free order, has none), and Support Sheltüh where it's added.
-  const barNote =
-    orderTotal.buyerFeeCents > 0
+  const barNote = barFree
+    ? ""
+    : orderTotal.buyerFeeCents > 0
       ? supportCents > 0
         ? "incl. booking fee + Support Sheltüh"
         : "incl. booking fee"
       : supportCents > 0
         ? "incl. Support Sheltüh"
         : "No booking fee";
-  const barAmount = formatAudExact(barTotalCents);
+  const barAmount = barFree ? "Free" : formatAudExact(barTotalCents);
   const barActive = canCheckout && !soldOut;
   useEffect(() => {
     if (!setBuyBar) return;
     if (!barActive) {
-      setBuyBar(null);
+      // Sold out: the waitlist form tells the bar about itself (components/waitlist/WaitlistBlock.tsx).
+      if (!soldOut) setBuyBar(null);
     } else if (sentTo !== null) {
       setBuyBar({ kind: "status", amount: "Check your inbox", note: "Press Confirm in the email", label: "View" });
     } else if (!hasAnyTickets) {
@@ -489,9 +712,12 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         onPress: pressBuyBar,
         ticketCount,
         onReview: pressReview,
+        panelCheckout: checkoutButtonRef,
+        // A free-only event has no Total in the panel: its Checkout alone is what the bar gives way to.
+        panelTotal: freeOnly ? null : totalRowRef,
       });
     }
-  }, [setBuyBar, barActive, sentTo, hasAnyTickets, barAmount, barNote, barLabel, barBusyLabel, loading, pressBuyBar, pressChoose, ticketCount, pressReview]);
+  }, [setBuyBar, barActive, sentTo, hasAnyTickets, barAmount, barNote, barLabel, barBusyLabel, loading, pressBuyBar, pressChoose, ticketCount, pressReview, freeOnly, soldOut]);
   useEffect(() => () => setBuyBar?.(null), [setBuyBar]);
 
   // A refusal (or a field's error) is said where the buyer is looking: on a phone Checkout is the bar's, so the
@@ -542,8 +768,8 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   const selectedLines = lineSummaries.filter((line) => line.quantity > 0);
   const onlyLine = selectedLines.length === 1 ? selectedLines[0] : undefined;
   const ticketsFormula =
-    onlyLine && !isGroupTicket(onlyLine.ticket) && onlyLine.ticket.priceCents > 0
-      ? `(${onlyLine.quantity} × ${formatAudExact(onlyLine.ticket.priceCents)})`
+    onlyLine && !isGroupTicket(onlyLine.ticket) && fullPriceOf(onlyLine.ticket) > 0
+      ? `(${onlyLine.quantity} × ${formatAudExact(fullPriceOf(onlyLine.ticket))})`
       : null;
   const feeInfoId = `${idPrefix}-fee-info`;
   const totalLabelId = `${idPrefix}-total-label`;
@@ -551,6 +777,21 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
   const feeText = `Booking fee: ${describeBookingFee()}.`;
   // The first ticket type on sale (not sold out, not waiting): the one Choose tickets takes you to.
   const firstOnSaleId = soldOut ? undefined : ticketTypes.find((t) => t.soldOut !== true && opensWhenText(t) === null)?.id;
+  // What the last checkout left to say: under Checkout, or where it would be while nothing's chosen (back from the
+  // payment page, the count is 0 again).
+  const messages =
+    releasedNote || error ? (
+      <>
+        {releasedNote && <p className="text-sm text-foreground">{releasedNote}</p>}
+        {error && (
+          <div ref={errorRef}>
+            <Notice tone="danger" role="alert">
+              {error}
+            </Notice>
+          </div>
+        )}
+      </>
+    ) : null;
   const showChooseHint = nudged && !hasAnyTickets && firstOnSaleId !== undefined;
 
   return (
@@ -561,7 +802,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         <p id="free-ticket-limit" className={freeLimitReached ? "text-xs text-muted" : "sr-only"}>
           {freeLimitReached
             ? `Up to ${MAX_FREE_TICKETS_PER_ORDER} free tickets per booking.`
-            : freeLimitText}
+            : FREE_TICKETS_LIMIT_TEXT}
         </p>
       )}
 
@@ -731,85 +972,126 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
         {announcement}
       </p>
 
+      {/* Whether or not the organiser has made any codes; not once the link to confirm a free booking has been sent. */}
+      {canCheckout && !soldOut && sentTo === null && fullPriceTypes.some((t) => t.priceCents > 0) && (
+        <PromoCodeField
+          applied={promo?.code ?? null}
+          box={promoBox}
+          note={promo && promoNote(promo.code, fullPriceTypes, ticketTypes, quantities)}
+          busy={loading}
+          onApply={() => void applyPromo()}
+          onRemove={removePromo}
+        />
+      )}
+
       {soldOut ? (
         <WaitlistBlock eventId={event.id} closed={ended} demo={!canCheckout} />
+      ) : !hasAnyTickets && sentTo === null ? (
+        // Nothing chosen: no summary of zeros, no fields and no Checkout. They come with the first ticket (what was
+        // typed is kept if the count goes back to 0), and only what's already been said stays here.
+        canCheckout ? (
+          messages
+        ) : (
+          <p className="text-xs text-muted">Demo only. Nothing is charged or issued.</p>
+        )
       ) : (
-        <div className="border-t border-surface-border pt-5">
-          <h3 className="text-lg leading-6 font-semibold">Order summary</h3>
-          <dl className="mt-3 flex flex-col gap-2 text-base">
-            {selectedLines.length > 1 ? (
-              // Several releases in one order: one row each, so the order reads as what was chosen.
-              selectedLines.map((line) => (
-                <div key={line.ticket.id} className="flex justify-between gap-4">
-                  <dt className="min-w-0 break-words text-foreground">
-                    {line.ticket.name} <span className="tabular-nums">× {line.quantity}</span>
-                    {isGroupTicket(line.ticket) && (
-                      <span className="text-muted"> ({groupTicketsLabel(peopleFor(line.ticket, line.quantity))})</span>
-                    )}
+        <div
+          data-order-details=""
+          className="border-t border-surface-border pt-5"
+          onFocus={() => {
+            orderFocused.current = true;
+          }}
+          onBlur={() => {
+            orderFocused.current = false;
+          }}
+        >
+          {hasAnyTickets && !freeOnly && (
+            <>
+              <h3 className="text-lg leading-6 font-semibold">Order summary</h3>
+              <dl className="mt-3 flex flex-col gap-2 text-base">
+                {selectedLines.length > 1 ? (
+                  // Several releases in one order: one row each, so the order reads as what was chosen.
+                  selectedLines.map((line) => (
+                    <div key={line.ticket.id} className="flex justify-between gap-4">
+                      <dt className="min-w-0 break-words text-foreground">
+                        {line.ticket.name} <span className="tabular-nums">× {line.quantity}</span>
+                        {isGroupTicket(line.ticket) && (
+                          <span className="text-muted"> ({groupTicketsLabel(peopleFor(line.ticket, line.quantity))})</span>
+                        )}
+                      </dt>
+                      <dd className="tabular-nums text-foreground">{formatAudExact(fullPriceOf(line.ticket) * line.quantity)}</dd>
+                    </div>
+                  ))
+                ) : (
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-foreground">
+                      {hasGroupSelected ? `Tickets (${ticketCount})` : "Tickets"}
+                      {ticketsFormula && (
+                        <>
+                          {" "}
+                          <span className="tabular-nums">{ticketsFormula}</span>
+                        </>
+                      )}
+                    </dt>
+                    <dd className="tabular-nums text-foreground">{formatAudExact(orderTotal.subtotalCents + discountCents)}</dd>
+                  </div>
+                )}
+                {promoCode && (
+                  <div data-promo-line="" className="flex justify-between gap-4">
+                    <dt className="min-w-0 text-foreground wrap-anywhere">
+                      Promo code <span className="font-mono">{promoCode}</span>
+                    </dt>
+                    <dd className="whitespace-nowrap tabular-nums text-foreground">&minus;{formatAudExact(discountCents)}</dd>
+                  </div>
+                )}
+                <div className="flex flex-wrap justify-between gap-x-4">
+                  <dt className="flex items-center text-foreground">
+                    Booking fees
+                    {/* A toggletip: pressed, it says what the fee is, in a polite status under the row. A 44px
+                        target that doesn't make the row taller. */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // Said by the panel's one live region too, the moment it opens.
+                        if (!feeOpen) announce(feeText);
+                        setFeeOpen(!feeOpen);
+                      }}
+                      // Closes with Escape, or when focus leaves it.
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") setFeeOpen(false);
+                      }}
+                      onBlur={() => setFeeOpen(false)}
+                      aria-expanded={feeOpen}
+                      aria-controls={feeOpen ? feeInfoId : undefined}
+                      aria-label="About the booking fee"
+                      className="-my-3 -ml-0.5 inline-flex size-11 shrink-0 items-center justify-center text-muted"
+                    >
+                      <InfoIcon className="size-5" />
+                    </button>
                   </dt>
-                  <dd className="tabular-nums text-foreground">{formatAudExact(line.summary.subtotalCents)}</dd>
-                </div>
-              ))
-            ) : (
-              <div className="flex justify-between gap-4">
-                <dt className="text-foreground">
-                  {hasGroupSelected ? `Tickets (${ticketCount})` : "Tickets"}
-                  {ticketsFormula && (
-                    <>
-                      {" "}
-                      <span className="tabular-nums">{ticketsFormula}</span>
-                    </>
+                  <dd className="tabular-nums text-foreground">{formatAudExact(orderTotal.buyerFeeCents)}</dd>
+                  {feeOpen && (
+                    <dd id={feeInfoId} className="basis-full text-sm text-muted">
+                      {feeText}
+                    </dd>
                   )}
-                </dt>
-                <dd className="tabular-nums text-foreground">{formatAudExact(orderTotal.subtotalCents)}</dd>
-              </div>
-            )}
-            <div className="flex flex-wrap justify-between gap-x-4">
-              <dt className="flex items-center text-foreground">
-                Booking fees
-                {/* A toggletip: pressed, it says what the fee is, in a polite status under the row. A 44px
-                    target that doesn't make the row taller. */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    // Said by the panel's one live region too, the moment it opens.
-                    if (!feeOpen) announce(feeText);
-                    setFeeOpen(!feeOpen);
-                  }}
-                  // Closes with Escape, or when focus leaves it.
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") setFeeOpen(false);
-                  }}
-                  onBlur={() => setFeeOpen(false)}
-                  aria-expanded={feeOpen}
-                  aria-controls={feeOpen ? feeInfoId : undefined}
-                  aria-label="About the booking fee"
-                  className="-my-3 -ml-0.5 inline-flex size-11 shrink-0 items-center justify-center text-muted"
-                >
-                  <InfoIcon className="size-5" />
-                </button>
-              </dt>
-              <dd className="tabular-nums text-foreground">{formatAudExact(orderTotal.buyerFeeCents)}</dd>
-              {feeOpen && (
-                <dd id={feeInfoId} className="basis-full text-sm text-muted">
-                  {feeText}
-                </dd>
-              )}
-            </div>
-            <SupportSummaryLine cents={supportCents} />
-            {/* The total is the largest number in the panel, in a grey box. */}
-            <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 rounded-card bg-surface px-4 py-3">
-              <dt id={totalLabelId} className="text-lg leading-6 font-semibold text-foreground">
-                Total
-              </dt>
-              <dd id={totalId} className="min-w-0 text-2xl leading-8 font-semibold tabular-nums text-foreground">
-                {formatAudExact(orderTotal.totalCents)}
-              </dd>
-            </div>
-          </dl>
+                </div>
+                <SupportSummaryLine cents={supportCents} />
+                {/* The total is the largest number in the panel, in a grey box. */}
+                <div ref={totalRowRef} className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 rounded-card bg-surface px-4 py-3">
+                  <dt id={totalLabelId} className="text-lg leading-6 font-semibold text-foreground">
+                    Total
+                  </dt>
+                  <dd id={totalId} className="min-w-0 text-2xl leading-8 font-semibold tabular-nums text-foreground">
+                    {formatAudExact(orderTotal.totalCents)}
+                  </dd>
+                </div>
+              </dl>
+            </>
+          )}
 
           {canCheckout && sentTo !== null ? (
-            <div className="mt-5 flex flex-col gap-2 border-t border-surface-border pt-5">
+            <div className={`flex flex-col gap-2 ${hasAnyTickets && !freeOnly ? "mt-5 border-t border-surface-border pt-5" : ""}`}>
               <h4 ref={sentHeadingRef} tabIndex={-1} className="font-heading text-xl text-foreground outline-offset-2">
                 Check your inbox
               </h4>
@@ -833,7 +1115,7 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
             </div>
           ) : canCheckout ? (
             <>
-              <div className="mt-5 border-t border-surface-border pt-5">
+              <div className={freeOnly ? undefined : "mt-5 border-t border-surface-border pt-5"}>
                 <h3 className="text-lg leading-6 font-semibold">Your details</h3>
                 <div className="mt-3">
                   <BuyerNameField
@@ -846,65 +1128,55 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
                     error={nameError}
                     inputRef={nameInputRef}
                     placeholderLabel
-                    notice={!needsEmail}
+                    notice={false}
                   />
                 </div>
-                {needsEmail && (
-                  <div className="mt-4">
-                    <BuyerEmailField
-                      id="buyer-email"
-                      value={buyerEmail}
-                      onChange={(value) => {
-                        emailRevision.current += 1;
-                        setTypedEmail(value);
-                        setEmailError(null);
-                        setEmailSuggestion(null);
-                      }}
-                      error={emailError}
-                      suggestion={emailSuggestion}
-                      inputRef={emailInputRef}
-                      look="panel"
-                      onSignOut={auth?.status === "signed-in" ? signOutHere : undefined}
-                      detailsNotice
-                    />
-                  </div>
-                )}
+                <div className="mt-4">
+                  <BuyerEmailField
+                    id="buyer-email"
+                    value={buyerEmail}
+                    onChange={(value) => {
+                      emailRevision.current += 1;
+                      setTypedEmail(value);
+                      setEmailError(null);
+                      setEmailSuggestion(null);
+                    }}
+                    error={emailError}
+                    suggestion={emailSuggestion}
+                    inputRef={emailInputRef}
+                    look="panel"
+                    onSignOut={auth?.status === "signed-in" ? signOutHere : undefined}
+                    detailsNotice
+                  />
+                </div>
               </div>
               {/* Right above Checkout, for paid orders only (the owner's placement). */}
               {supportBlock}
               {/* The panel's Checkout, orange with a lock, at every width (owner: show it on phones too, as in the
                   mockup). On phones the sticky buy bar (components/checkout/BuyBar.tsx) presses this same
                   handler, so both start one checkout. Busy, not disabled, while it works: focus
-                  stays on it. Disabled only with nothing chosen (the hint says what to do). The rules' Primary at
-                  size L: a black label on orange (6.18:1), radius 8. */}
+                  stays on it. The rules' Primary at size L: a black label on orange (6.18:1), radius 8. */}
               <Button
                 ref={checkoutButtonRef}
                 variant="signal"
                 size="lg"
                 onClick={handleCheckout}
                 busy={loading}
-                disabled={!hasAnyTickets}
                 // The total is part of what the button does (the bar's button says it too): "Total A$25.94".
-                aria-describedby={hasAnyTickets ? `${totalLabelId} ${totalId}` : "checkout-hint"}
+                aria-describedby={freeOnly ? undefined : `${totalLabelId} ${totalId}`}
                 className="mt-5 w-full gap-3"
               >
                 {!loading && <LockIcon className="size-6 shrink-0" />}
                 {loading
-                  ? freeBooking
+                  ? freeOrder
                     ? "Booking…"
                     : "Opening checkout…"
-                  : freeBooking
+                  : freeOrder
                     ? "Free tickets"
                     : "Checkout"}
               </Button>
               {feeNote}
-              {error && (
-                <div ref={errorRef} className="mt-3">
-                  <Notice tone="danger" role="alert">
-                    {error}
-                  </Notice>
-                </div>
-              )}
+              {messages && <div className="mt-3 flex flex-col gap-3">{messages}</div>}
               <p className="mt-3 text-xs text-muted">
                 By booking you agree to the{" "}
                 <Link href="/purchase-terms" className="text-foreground underline underline-offset-2">
@@ -916,17 +1188,8 @@ export default function TicketSelector({ event }: { event: SheltuhEvent }) {
                 </Link>
                 .
               </p>
-              {!hasAnyTickets ? (
-                <p id="checkout-hint" className="sr-only">
-                  Choose tickets to continue.
-                </p>
-              ) : (
-                <p className="mt-2 text-xs text-muted">
-                  {freeBooking
-                    ? "We’ll email a link to confirm your tickets."
-                    : "You’ll pay on the next page, via Stripe."}
-                </p>
-              )}
+              {/* A paid order's next page is headed "Pay for your tickets", so it isn't explained here (minimalism audit, fan #14). */}
+              {freeOrder && <p className="mt-2 text-xs text-muted">We&rsquo;ll email a link to confirm your tickets.</p>}
             </>
           ) : (
             <>

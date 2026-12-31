@@ -23,8 +23,8 @@ export function nearbyHref(city: string): string {
  * events, how many there are within 25 km (lib/community.ts) and the soonest one's art as its
  * 96px thumbnail. Counts show only when the page read every upcoming event and placed every one
  * (events without a venue pin need the suburb table, loaded on demand as /map does); otherwise
- * the cities show without them, and if the table can't load, a line says so. A licensed photo of
- * Melbourne leads the section: above the list on phones, beside it from 1024px (decorative). No
+ * the cities show without them, and if the table can't load, a line says so. The owner's photo of a
+ * crowd (SCENES_PHOTO) leads the section: above the list on phones, beside it from 1024px (decorative). No
  * members, scenes or follows: those wait for Batch 3. `#scenes-by-city` (the hero's "Explore
  * scenes") lands here, focus included.
  */
@@ -38,6 +38,11 @@ export default function ScenesByCity({ className = "" }: { className?: string })
     ? cityScenes(events, (event) => resolveEventCoordinates(event, (query) => module?.findLocality(query) ?? null))
     : null;
   const counted = result !== null && result.allPlaced && state.status === "ready" && state.feed.complete;
+  // Once every event is counted, a city with none upcoming is left out: a row with nothing behind it (minimalism
+  // audit, fan #31). Until then (or if no city has any), every city shows.
+  const shown = COMMUNITY_CITIES.map((city, i) => ({ city, scene: result?.scenes[i] })).filter(
+    ({ scene }, _, all) => !counted || (scene?.events.length ?? 0) > 0 || all.every((row) => (row.scene?.events.length ?? 0) === 0),
+  );
 
   return (
     <section id="scenes-by-city" aria-labelledby="community-scenes" tabIndex={-1} className={`focus:outline-none ${className}`.trim()}>
@@ -47,8 +52,7 @@ export default function ScenesByCity({ className = "" }: { className?: string })
           <Image src={SCENES_PHOTO.src} alt="" fill sizes="(min-width: 1440px) 760px, (min-width: 1024px) 58vw, 100vw" className="object-cover" />
         </div>
         <ul className="lg:col-span-5">
-          {COMMUNITY_CITIES.map((city, i) => {
-            const scene = result?.scenes[i];
+          {shown.map(({ city, scene }) => {
             const lead = scene?.events[0];
             const parts = [
               ...(scene?.categories ?? []),

@@ -3,6 +3,7 @@ import { adminApproveEvent, adminApproveOrganiser } from "@/lib/server/handlers/
 import { publishEvent } from "@/lib/server/handlers/event-publish";
 import { createEventDraft, submitEventForReview } from "@/lib/server/handlers/events";
 import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
+import { listingFieldsReady } from "@/lib/server/listing-fields";
 import { generateTicketCode } from "@/lib/server/ticket-issuance";
 import type { EventRecord } from "@/lib/server/types";
 import type { TestApi } from "./api";
@@ -15,10 +16,24 @@ export const application = {
   websiteUrl: "https://static.example",
 };
 
+/**
+ * eventInput's About: as long as a listing needs (lib/listing-requirements.ts: at least 50 words), so a draft made
+ * from it can be published or submitted.
+ */
+export const LISTING_DESCRIPTION = [
+  "Four bands, one warehouse.",
+  "Static Collective brings four of Melbourne's loudest new bands to the Tote for one long night of guitars, feedback and sweat.",
+  "Doors open at eight, the first band is on at half past, and the headliner closes the night just before half past eleven.",
+  "Expect fuzz, big choruses and a crowd that sings along, with merch from every band at the back bar and cheap drinks until nine.",
+  "Bring earplugs, comfortable shoes and your friends, and come early if you want a spot near the stage, because it fills fast.",
+  "Tickets include entry to every set, all night long.",
+].join(" ");
+
 export function eventInput(overrides: Record<string, unknown> = {}) {
   return {
     title: "Neon Static",
-    description: "Four bands, one warehouse.",
+    // Long enough to publish (lib/listing-requirements.ts: 50 words), starting "Four bands, one warehouse."
+    description: LISTING_DESCRIPTION,
     category: "live-music",
     venueName: "The Tote",
     venueAddress: "71 Johnston St",
@@ -32,17 +47,65 @@ export function eventInput(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/**
+ * What an organiser's publish or submit needs besides the event itself and its About (eventInput's is long enough;
+ * lib/listing-requirements.ts): a summary, access details and an age limit. draftEvent adds whichever its overrides
+ * don't set.
+ */
+export const LISTING_COMPLETE = {
+  summary: "Four new bands, one warehouse, one long night.",
+  accessDetails: "Step-free entry from the street. Accessible toilet.",
+  ageRestriction: "18_plus",
+} as const;
+
 export async function signUpAdmin(api: TestApi) {
   return api.signUp({ admin: true });
 }
 
-/** A signed-up user with an admin-approved organiser application. */
-export async function approvedOrganiser(api: TestApi, admin: { token: string }, overrides: Record<string, unknown> = {}) {
+/**
+ * A signed-up user with an admin-approved organiser application. It has a
+ * profile picture (giveOrganiserLogo), which publishing and submitting events
+ * need (lib/server/logo-refusal.ts), unless `options.logo` is false. Sale
+ * emails are off for them unless `saleEmails: true`, so the paid orders of
+ * tests that aren't about those don't email the host too (as TestApi.signUp
+ * does for the onboarding emails); host-sale-emails.test.ts turns them on.
+ */
+export async function approvedOrganiser(
+  api: TestApi,
+  admin: { token: string },
+  overrides: Record<string, unknown> = {},
+  options: { logo?: boolean; saleEmails?: boolean } = {},
+) {
   const user = await api.signUp();
   const applied = await api.call(applyAsOrganiser, { token: user.token, body: { ...application, ...overrides } });
   const organiserId = applied.body.organiserId as string;
   await api.call(adminApproveOrganiser, { token: admin.token, params: { organiserId }, method: "POST" });
+  if (options.logo !== false) await giveOrganiserLogo(api, organiserId);
+  if (!options.saleEmails) await api.db.query(`insert into private.host_sale_email_opt_outs (organiser_id) values ($1)`, [organiserId]);
   return { ...user, organiserId };
+}
+
+/**
+ * Stores a logo for the organiser directly (placeholder bytes, not an image:
+ * for tests that only need the organiser to have one; PUT /organisers/me/logo
+ * is tested in organiser-logos.test.ts), without logging it, as a logo from
+ * before the profile edit log would be.
+ */
+export async function giveOrganiserLogo(api: TestApi, organiserId: string) {
+  await api.db.query(
+    `insert into private.organiser_logos (organiser_id, image, thumb) values ($1, decode('00', 'hex'), decode('00', 'hex'))
+     on conflict (organiser_id) do nothing`,
+    [organiserId],
+  );
+}
+
+/**
+ * Deletes the organiser's logo directly: an organiser from before profile
+ * pictures were required (or one who removed theirs), whose events are
+ * already live.
+ */
+export async function removeOrganiserLogo(api: TestApi, organiserId: string) {
+  await api.db.query(`delete from private.organiser_logos where organiser_id = $1`, [organiserId]);
 }
 
 /**
@@ -72,6 +135,14 @@ export function suburbPin(suburb: unknown, state: unknown = "VIC"): { source: "m
  */
 export async function draftEvent(api: TestApi, organiser: { token: string }, overrides: Record<string, unknown> = {}) {
   const body: Record<string, unknown> = eventInput(overrides);
+  // Ready to publish (LISTING_COMPLETE, and eventInput's About) unless the overrides say otherwise. Before the listing fields' migration the
+  // summary and access details can't be saved (a 503), and aren't needed to publish then.
+  const listingFields = await listingFieldsReady(api.db);
+  for (const [key, value] of Object.entries(LISTING_COMPLETE)) {
+    if (key in overrides) continue;
+    if (!listingFields && (key === "summary" || key === "accessDetails")) continue;
+    body[key] = value;
+  }
   if (!("location" in overrides)) {
     const location = suburbPin(body.suburb, body.state ?? "VIC");
     if (location) body.location = location;
@@ -79,6 +150,14 @@ export async function draftEvent(api: TestApi, organiser: { token: string }, ove
   const res = await api.call(createEventDraft, { token: organiser.token, body });
   if (res.status !== 201) throw new Error(`createEventDraft failed: ${JSON.stringify(res.body)}`);
   return res.body as EventRecord;
+}
+
+/**
+ * Sets a published event's About directly, as an organiser's live edit or an admin's edit may after it went live
+ * (publishing needs 50 words; nothing after it does): for tests about how a short or particular About is shown.
+ */
+export async function setLiveDescription(api: TestApi, eventId: string, description: string) {
+  await api.db.query(`update public.events set description = $2 where id = $1 and status = 'published'`, [eventId, description]);
 }
 
 export async function publishedEvent(
@@ -94,7 +173,8 @@ export async function publishedEvent(
   // disablePayouts after this.
   if (hasPaidSheltuhTickets(draft)) await setUpPayouts(api, draft.organiserId);
   const params = { eventId: draft.eventId };
-  await api.call(submitEventForReview, { token: organiser.token, params, method: "POST" });
+  const submitted = await api.call(submitEventForReview, { token: organiser.token, params, method: "POST" });
+  if (submitted.status !== 200) throw new Error(`submitEventForReview failed: ${submitted.status} ${JSON.stringify(submitted.body)}`);
   const res = await api.call(adminApproveEvent, { token: admin.token, params, method: "POST" });
   return res.body as EventRecord;
 }
@@ -170,14 +250,14 @@ export async function insertOrder(
   event: { eventId: string; organiserId: string },
   buyerEmail: string | null,
   status: "pending" | "paid" | "failed" | "oversold_refund_required" | "refunded" = "paid",
-  { tickets = status === "paid" ? 1 : 0 }: { tickets?: number } = {},
+  { tickets = status === "paid" ? 1 : 0, buyerName = null }: { tickets?: number; buyerName?: string | null } = {},
 ) {
   const orderId = `ord_${crypto.randomUUID().replace(/-/g, "")}`;
   await api.db.query(
     `insert into public.orders (id, event_id, organiser_id, event_title, buyer_email, line_items,
-       subtotal_cents, buyer_fee_cents, total_cents, application_fee_cents, status)
-     values ($1, $2, $3, 'Test event', $4, '[]'::jsonb, 0, 0, 0, 0, $5::public.order_status)`,
-    [orderId, event.eventId, event.organiserId, buyerEmail, status],
+       subtotal_cents, buyer_fee_cents, total_cents, application_fee_cents, status, buyer_name)
+     values ($1, $2, $3, 'Test event', $4, '[]'::jsonb, 0, 0, 0, 0, $5::public.order_status, $6)`,
+    [orderId, event.eventId, event.organiserId, buyerEmail, status, buyerName],
   );
   for (let i = 0; i < tickets; i += 1) {
     await api.db.query(
@@ -200,4 +280,17 @@ export const HOST_CARD_KEYS = ["organiserWebsiteUrl", "organiserSocialLinks", "o
 /** A single-event payload without the Organiser card's extras: a list item's shape, to compare with the feed. */
 export function withoutHostCard(event: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(event).filter(([key]) => !(HOST_CARD_KEYS as readonly string[]).includes(key)));
+}
+
+/**
+ * Lapses general admission holds (private.ticket_holds, 20261230000000_ga_ticket_holds.sql), as if their 20 minutes
+ * had passed: one order's, or every order's of an event. For tests of what the holds leave to the refund backstop:
+ * a payment that arrives after its checkout's hold lapsed, racing another checkout for the last tickets.
+ */
+export async function lapseTicketHolds(api: TestApi, of: { orderId: string } | { eventId: string }) {
+  await api.db.query(
+    `update private.ticket_holds set expires_at = now() - interval '1 second'
+      where ${"orderId" in of ? "order_id" : "event_id::text"} = $1 and expires_at > now() - interval '1 second'`,
+    ["orderId" in of ? of.orderId : of.eventId],
+  );
 }

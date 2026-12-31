@@ -1,9 +1,12 @@
 import { cardMetaParts } from "./event-card";
-import type { EventCategory, SheltuhEvent } from "./types";
+import { cardTitle, onePerGroup, stateArea } from "./event-group";
+import { categoryPagePath } from "./listing-pages";
+import type { SuggestedEvents } from "./suggested-events";
+import type { EventCategory } from "./types";
 
-/** A category's listing: /events filtered to it (the search suggestions' and the home's scene cards' one URL). */
+/** A category's listing (the search suggestions' URL): its Australia page (/art), else /events filtered to it. */
 export function categoryHref(category: EventCategory): string {
-  return `/events?category=${encodeURIComponent(category)}`;
+  return categoryPagePath(category) ?? `/events?category=${encodeURIComponent(category)}`;
 }
 
 /** At most this many events under "Coming up". */
@@ -22,16 +25,16 @@ export interface SearchSuggestionGroup {
 
 /**
  * What the empty search field suggests (the owner's "suggest events to search up", Nov 2026):
- * "Categories", each opening /events filtered to it (the words alone wouldn't find them: a search
+ * "Categories", each opening its Australia page (/art; the words alone wouldn't find them: a search
  * reads titles, venues and places, not categories), then "Coming up", the first few of `events`
  * (already upcoming and in the order the page lists them; the home puts the saved suburb's state
- * first), each opening its page. No events (the page passes none, or none are left) leaves
+ * first; an event with several dates once), each opening its page. No events (the page passes none, or none are left) leaves
  * "Coming up" out.
  */
 export function searchSuggestionGroups(
   categories: readonly { label: string; category: EventCategory }[],
   /** The page's loaded events and the time they were loaded at (their date lines are relative to it). */
-  loaded?: { events: readonly SheltuhEvent[]; now: Date },
+  loaded?: SuggestedEvents,
 ): SearchSuggestionGroup[] {
   const groups: SearchSuggestionGroup[] = [
     {
@@ -46,7 +49,8 @@ export function searchSuggestionGroups(
       })),
     },
   ];
-  const upcoming = loaded?.events.slice(0, SUGGESTED_EVENTS_MAX) ?? [];
+  const area = stateArea(loaded?.preferredState);
+  const upcoming = loaded ? onePerGroup(loaded.events, loaded.now, (event) => event, area).slice(0, SUGGESTED_EVENTS_MAX) : [];
   if (loaded && upcoming.length > 0) {
     const { now } = loaded;
     groups.push({
@@ -55,7 +59,7 @@ export function searchSuggestionGroups(
       options: upcoming.map((event) => ({
         kind: "event",
         key: `event-${event.id}`,
-        label: event.title,
+        label: cardTitle(event),
         detail: cardMetaParts(event, now).join(" · "),
         href: `/events/${encodeURIComponent(event.slug)}`,
       })),

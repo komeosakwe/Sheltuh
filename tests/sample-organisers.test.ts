@@ -131,6 +131,13 @@ describe("organiserProfileHref", () => {
     expect(organiserProfileHref({ organiserId: "org 1", organiserName: "Northside Noise" })).toBe("/organisers/org%201");
   });
 
+  it("links a live event's organiser by their address (slug) when the event carries it", () => {
+    apiConfigured = true;
+    expect(organiserProfileHref({ organiserId: "org 1", organiserSlug: "northside-noise", organiserName: "Northside Noise" })).toBe(
+      "/organisers/northside-noise",
+    );
+  });
+
   it("demo: links a sample organiser's name to their sample profile; any other name to nothing", () => {
     expect(organiserProfileHref({ organiserName: "Small Hours Theatre" })).toBe("/organisers/small-hours-theatre");
     expect(organiserProfileHref({ organiserName: "Nobody In The Samples" })).toBeNull();

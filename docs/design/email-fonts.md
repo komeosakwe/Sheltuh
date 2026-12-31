@@ -1,9 +1,10 @@
 # Email font: Nunito
 
-> Since the 1120 emails (Nov 2026) every customer and organiser email uses
-> Instrument Sans and IBM Plex Mono (lib/server/email-kit.ts, self-hosted like
-> the ticket email). Nunito is now only in the admin review emails
-> (`lib/server/email-layout.ts`).
+> Every email uses Instrument Sans and IBM Plex Mono (lib/server/email-kit.ts,
+> self-hosted). Instrument Sans is one variable file (400 to 700): body text is
+> 400, headings and values are 700. Without web fonts it falls back to
+> Helvetica or Arial. Bootzy is only ever an image. Nunito, below, is kept for
+> the old layout's helpers (`lib/server/email-layout.ts`); no email uses it.
 >
 > `/fonts/*` is served with `Access-Control-Allow-Origin: *` (`next.config.ts`
 > headers). `@font-face` fetches are CORS requests, so without it a webmail page

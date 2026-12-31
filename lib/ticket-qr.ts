@@ -1,7 +1,7 @@
 /**
  * The QR code on a ticket, shared by the ticket email (as a PNG,
  * lib/server/qr-image.ts) and the browser (as an SVG,
- * components/tickets/TicketQr.tsx). Every Sheltüh ticket QR carries the ü
+ * components/tickets/TicketQr.tsx). Every Sheltüh ticket QR carries the Ü
  * mark in its centre (docs/design/ticket-email.md §6); `ticketQrSymbol` is
  * the one place that decides where it goes, so the email, the ticket page and
  * any later surface (the wallet handoff on My ticket) draw the same symbol.
@@ -19,9 +19,9 @@ import { TICKET_CODE_PATTERN, ticketQrPayload } from "@/lib/ticket-code";
 /** Light modules around the symbol, as the QR standard requires. */
 export const QR_QUIET_ZONE_MODULES = 4;
 
-/** The cleared square in the centre of a ticket QR, in modules: the ü's 5 plus a 1-module light pad all round. */
+/** The cleared square in the centre of a ticket QR, in modules: the Ü's 5 plus a 1-module light pad all round. */
 export const QR_LOGO_CLEAR_MODULES = 7;
-/** The square the ü mark is drawn in, in modules, centred inside the cleared square. */
+/** The square the Ü mark is drawn in, in modules, centred inside the cleared square. */
 export const QR_LOGO_MARK_MODULES = 5;
 /** The largest cleared square a version 2 ticket QR may have (13% of the symbol): never exceed it. */
 export const QR_LOGO_MAX_MODULES = 9;
@@ -117,18 +117,18 @@ export function clearSquare(matrix: boolean[][], square: QrSquare): boolean[][] 
   );
 }
 
-/** A ticket QR as every surface draws it: the symbol with its centre cleared, and where the ü goes. */
+/** A ticket QR as every surface draws it: the symbol with its centre cleared, and where the Ü goes. */
 export interface TicketQrSymbol {
   /** The modules (`true` = dark) with the logo area cleared to light; no quiet zone. */
   matrix: boolean[][];
   /** The cleared square (7 × 7 modules: rows and columns 9 to 15 of a version 2 symbol). */
   logo: QrSquare;
-  /** The square the ü mark fills, centred in `logo` with a 1-module light pad (5 × 5). */
+  /** The square the Ü mark fills, centred in `logo` with a 1-module light pad (5 × 5). */
   mark: QrSquare;
 }
 
 /**
- * The ticket's QR with its centre cleared for the ü mark, or null for a code
+ * The ticket's QR with its centre cleared for the Ü mark, or null for a code
  * that isn't a real one. Throws if the cleared square would ever be larger
  * than QR_LOGO_MAX_MODULES or touch a function pattern (finders, timing,
  * alignment, format information): either would make codes unreadable, so it

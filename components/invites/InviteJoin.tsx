@@ -87,7 +87,7 @@ export default function InviteJoin({
       />
       <div role="alert">
         {error && (
-          <p id={INVITE_JOIN_ERROR_ID} className="text-sm text-danger">
+          <p id={INVITE_JOIN_ERROR_ID} className="text-sm text-danger error-icon">
             {error.text}
             {error.contact && (
               <>

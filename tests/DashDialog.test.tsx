@@ -198,7 +198,7 @@ describe("DashDrawer", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("left: a bare black panel named by its label, its content the caller's", () => {
+  it("left: a bare black card named by its label, floating under the header, its content the caller's", () => {
     render(
       <DashDrawer open side="left" label="Organiser menu" name="organiser-drawer" onClose={() => {}}>
         <nav aria-label="Organiser">x</nav>
@@ -207,20 +207,38 @@ describe("DashDrawer", () => {
     const drawer = screen.getByRole("dialog", { name: "Organiser menu" });
     expect(drawer).toHaveAttribute("data-surface", "ink");
     expect(drawer).toHaveAttribute("data-organiser-drawer");
-    expect(drawer).toHaveClass("w-66", "backdrop:bg-ink/50");
+    expect(drawer).toHaveAttribute("data-dash-sidebar");
+    // The side panel's expanded card (807:31403), floating over the page's scrim, which stays in view behind it.
+    expect(drawer).toHaveClass("dash-nav-drawer", "w-66", "rounded-card", "bottom-4", "left-4", "md:left-8");
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     expect(screen.getByRole("navigation", { name: "Organiser" })).toBeInTheDocument();
   });
 
-  it("mounts its content only while open", () => {
+  it("left: keeps its content while closed, so it can slide out, but a closed drawer isn't shown or read", () => {
     const { rerender } = render(
       <DashDrawer open={false} side="left" label="Organiser menu" onClose={() => {}}>
         <p>Inside</p>
       </DashDrawer>,
     );
-    expect(screen.queryByText("Inside")).toBeNull();
+    expect(screen.getByText("Inside")).not.toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
     rerender(
       <DashDrawer open side="left" label="Organiser menu" onClose={() => {}}>
+        <p>Inside</p>
+      </DashDrawer>,
+    );
+    expect(screen.getByText("Inside")).toBeVisible();
+  });
+
+  it("right: mounts its content only while open", () => {
+    const { rerender } = render(
+      <DashDrawer open={false} title="Tickets" onClose={() => {}}>
+        <p>Inside</p>
+      </DashDrawer>,
+    );
+    expect(screen.queryByText("Inside")).toBeNull();
+    rerender(
+      <DashDrawer open title="Tickets" onClose={() => {}}>
         <p>Inside</p>
       </DashDrawer>,
     );

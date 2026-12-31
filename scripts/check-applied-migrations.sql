@@ -15,7 +15,7 @@
 -- that every file has a row: add one here with every new migration.
 
 with fn as (
-  select p.proname, p.prosrc, p.proargnames
+  select p.proname, p.prosrc, p.proargnames, p.pronargs
     from pg_proc p
    where p.pronamespace = to_regnamespace('private')
 ),
@@ -340,6 +340,186 @@ select version, file, coalesce(applied, false) as applied
                    and pg_get_constraintdef(oid) like '%last_entry_at%')
       and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%lastEntryAt%')
       and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%lastEntryAt%')
-      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%'))
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%lastEntryAt%')),
+    ('20261219000000', 'event_category_fashion',
+      exists (select 1 from pg_enum where enumtypid = to_regtype('public.event_category') and enumlabel = 'fashion')),
+    ('20261219000100', 'event_age_sections',
+      exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'age_restriction'
+                 and not attisdropped and atttypid = 'text'::regtype)
+      and exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'sections'
+                     and not attisdropped and atttypid = 'jsonb'::regtype)
+      and exists (select 1 from pg_constraint where conname = 'events_sections_check'
+                   and pg_get_constraintdef(oid) like '%event_sections_ok%')
+      and exists (select 1 from pg_constraint where conname = 'events_age_restriction_check')
+      and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%event_sections_of%')
+      and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%age_restriction_tightened%')
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%age_restriction_tightened%')),
+    ('20261219000200', 'event_whos_going_setting',
+      exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'whos_going_locked'
+                 and not attisdropped and atttypid = 'boolean'::regtype)
+      and exists (select 1 from pg_constraint where conname = 'events_whos_going_locked_off')
+      and exists (select 1 from fn where proname = 'set_event_whos_going')),
+    ('20261219000300', 'event_live_edit',
+      exists (select 1 from fn where proname = 'organiser_edit_live_event')
+      and to_regclass('public.event_moderation_log_edited_idx') is not null),
+    ('20261219000400', 'live_edit_log_digest',
+      exists (select 1 from fn where proname = 'live_edit_log_value')
+      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%live_edit_log_value%')),
+    ('20261221000300', 'event_image_sizes',
+      exists (select 1 from pg_attribute where attrelid = to_regclass('private.event_image_sizes') and attname = 'source_updated_at'
+                 and not attisdropped and atttypid = 'timestamptz'::regtype)),
+    ('20261221000400', 'admin_event_image_version',
+      exists (select 1 from fn where proname = 'admin_put_event_image' and prosrc like '%i.updated_at + interval ''1 second''%')),
+    ('20261224000000', 'event_extra_photos',
+      to_regclass('private.event_extra_photos') is not null
+      and exists (select 1 from fn where proname = 'admin_add_event_photo')
+      and exists (select 1 from fn where proname = 'admin_remove_event_photo')),
+    ('20261225000000', 'free_order_keys',
+      exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'free_answer')
+      and exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'member_id')
+      and exists (select 1 from col where attrelid = to_regclass('private.checkout_attempts') and attname = 'link_sent_at')
+      and exists (select 1 from pg_constraint where conname = 'checkout_attempts_free')
+      and to_regprocedure('private.place_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, uuid, jsonb, integer, integer, interval, text[], text)') is not null
+      and to_regprocedure('private.request_free_order_once(uuid, text, text, uuid, uuid, text, jsonb, text, text, text, interval, integer, interval, integer, interval, integer, interval, text[], text, text, integer, interval)') is not null
+      and to_regprocedure('private.renew_free_order_link(uuid, text, interval)') is not null
+      and to_regprocedure('private.claim_free_order_link(uuid, text)') is not null),
+    ('20261226000000', 'payment_disputes',
+      exists (select 1 from fn where proname = 'record_payment_dispute')
+      and exists (select 1 from pg_constraint where conname = 'payment_exceptions_kind_check'
+                   and pg_get_constraintdef(oid) like '%payment_dispute%')),
+    ('20261226000100', 'unpaid_order_details',
+      exists (select 1 from fn where proname = 'clear_unpaid_order_details')
+      and to_regclass('public.orders_unpaid_details_idx') is not null),
+    ('20261227000000', 'host_sale_emails',
+      exists (select 1 from col where attrelid = to_regclass('private.email_outbox') and attname = 'host_sale_event_id')
+      and exists (select 1 from pg_constraint where conname = 'email_outbox_kind_check'
+                   and pg_get_constraintdef(oid) like '%host_sale%')
+      and to_regclass('private.email_outbox_host_sale_event_idx') is not null),
+    ('20261227000100', 'host_sales',
+      to_regclass('private.host_sales') is not null
+      and to_regclass('private.host_sale_email_opt_outs') is not null
+      and exists (select 1 from pg_trigger where tgname = 'orders_host_sale' and not tgisinternal)
+      and exists (select 1 from fn where proname = 'queue_host_sale_emails')
+      and exists (select 1 from fn where proname = 'lease_host_sale_job')
+      and exists (select 1 from fn where proname = 'claim_host_sales')
+      and exists (select 1 from fn where proname = 'take_host_sale_allowance')
+      and exists (select 1 from fn where proname = 'start_host_sale_email')
+      and exists (select 1 from fn where proname = 'release_host_sale_email')
+      and exists (select 1 from fn where proname = 'set_host_sale_emails')),
+    ('20261228000000', 'promo_codes',
+      to_regclass('private.event_promo_codes') is not null
+      and exists (select 1 from col where attrelid = to_regclass('public.orders') and attname = 'promo_code_id')
+      and to_regclass('public.orders_promo_code_idx') is not null
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.orders') and tgname = 'orders_promo_code')
+      and to_regclass('private.checkout_attempts_order_idx') is not null
+      and exists (select 1 from fn where proname = 'create_promo_code')
+      and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%promo_code_used_up%')),
+    ('20261229000000', 'host_plans',
+      to_regclass('private.host_plans') is not null
+      and to_regclass('private.host_plan_comps') is not null
+      and exists (select 1 from fn where proname = 'grant_host_plan_comp')
+      and exists (select 1 from fn where proname = 'end_host_plan_comp')),
+    ('20261229000100', 'admin_add_organiser_logo',
+      exists (select 1 from fn where proname = 'admin_add_organiser_logo')),
+    ('20261229000200', 'sales_crm',
+      to_regclass('private.sales_people') is not null
+      and to_regclass('private.sales_log') is not null
+      and to_regclass('private.sales_targets') is not null),
+    ('20261229000300', 'sales_mail',
+      to_regclass('private.sales_mailboxes') is not null
+      and to_regclass('private.sales_mail_checks') is not null
+      and to_regclass('private.sales_found') is not null
+      and exists (select 1 from fn where proname = 'log_sales_mail')
+      and exists (select 1 from fn where proname = 'sort_sales_reply')),
+    ('20261229000400', 'sales_mail_privacy',
+      to_regclass('private.sales_hash_key') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_found') and attname = 'stopped')
+      and to_regclass('private.sales_found_mailbox_idx') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_mailboxes') and attname = 'sorting_failed_since')
+      and exists (select 1 from fn where proname = 'sales_address_hash')
+      and exists (select 1 from fn where proname = 'delete_sales_person')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_changed')),
+    ('20261229000500', 'sales_pipeline',
+      to_regclass('private.sales_moves') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'organiser_id')
+      and to_regclass('private.sales_marks') is not null
+      and to_regclass('private.sales_people_inbox_key') is not null
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_rules')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_stopped')
+      and exists (select 1 from fn where proname = 'stop_sales_address')
+      and exists (select 1 from fn where proname = 'log_sales_mail' and prosrc like '%ask_again_on%')
+      and exists (select 1 from fn where proname = 'sort_sales_reply' and prosrc like '%p.step =%')),
+    ('20261230000000', 'ga_ticket_holds',
+      to_regclass('private.ticket_holds') is not null
+      and exists (select 1 from fn where proname = 'create_ga_order')
+      and exists (select 1 from fn where proname = 'hold_seats' and prosrc like '%hold_order_tickets%')
+      and exists (select 1 from fn where proname = 'fulfil_order_detailed' and prosrc like '%ticket_type_held%')
+      and exists (select 1 from fn where proname = 'confirm_free_order' and prosrc like '%tickets_held%')
+      and exists (select 1 from pg_trigger where tgname = 'orders_release_ticket_holds')
+      and exists (select 1 from fn where proname = 'hold_order_tickets' and prosrc like '%unheld%')
+      and exists (select 1 from fn where proname = 'purge_operational_data' and prosrc like '%private.ticket_holds%')
+      and to_regclass('private.ticket_hold_log') is not null
+      and to_regclass('private.ticket_hold_stops') is not null
+      and to_regclass('private.ticket_hold_watch') is not null
+      and exists (select 1 from fn where proname = 'extend_order_hold')
+      and exists (select 1 from pg_trigger where tgname = 'orders_extend_ticket_holds')
+      and exists (select 1 from fn where proname = 'ticket_type_locks' and prosrc like '%ticket_type_held%')
+      and exists (select 1 from fn where proname = 'watch_ticket_holds')
+      and exists (select 1 from fn where proname = 'admin_release_ticket_holds')
+      and exists (select 1 from pg_enum where enumtypid = to_regtype('public.moderation_action') and enumlabel = 'holds_released')),
+    ('20261230000200', 'sales_event_cycle',
+      exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_on')
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'event_link')),
+    ('20261231000000', 'event_interest',
+      to_regclass('private.event_interest') is not null
+      and exists (select 1 from fn where proname = 'set_event_interest')
+      and exists (select 1 from fn where proname = 'unset_event_interest')
+      and exists (select 1 from fn where proname = 'event_interest_state')
+      and exists (select 1 from fn where proname = 'purge_social_data' and prosrc like '%private.event_interest%')),
+    ('20261231000050', 'event_category_third_space',
+      exists (select 1 from pg_enum where enumtypid = to_regtype('public.event_category') and enumlabel = 'third-space')),
+    ('20261231000060', 'sales_named_emails',
+      to_regclass('private.sales_person_emails') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.sales_people') and attname = 'email_label')
+      and exists (select 1 from fn where proname = 'add_sales_email')
+      and exists (select 1 from fn where proname = 'make_sales_email_main')
+      and exists (select 1 from fn where proname = 'stop_sales_address' and prosrc like '%sales_person_emails%')
+      and exists (select 1 from fn where proname = 'delete_sales_person' and prosrc like '%sales_person_emails%')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_address_free')),
+    ('20270103000000', 'cover_library',
+      to_regclass('private.cover_library') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.organiser_covers') and attname = 'library_cover_id')
+      and exists (select 1 from fn where proname = 'put_organiser_cover' and prosrc like '%library_cover_id%')
+      and exists (select 1 from fn where proname = 'add_library_cover')
+      and exists (select 1 from fn where proname = 'pick_library_cover')
+      and exists (select 1 from fn where proname = 'admin_set_library_cover')
+      and exists (select 1 from fn where proname = 'admin_put_organiser_cover')),
+    ('20270104000000', 'organiser_slugs',
+      exists (select 1 from col where attrelid = to_regclass('public.organisers') and attname = 'slug')
+      and exists (select 1 from fn where proname = 'next_organiser_slug')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.organisers') and tgname = 'organisers_assign_slug')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.organisers') and tgname = 'organisers_slug_stable')
+      and exists (select 1 from pg_constraint where conrelid = to_regclass('public.organisers') and conname = 'organisers_approved_slug')),
+    ('20270105000000', 'event_listing_fields',
+      exists (select 1 from fn where proname = 'event_city')
+      and exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'city'
+                     and not attisdropped and attgenerated = 's' and atttypid = 'text'::regtype)
+      and exists (select 1 from col where attrelid = to_regclass('public.events') and attname = 'summary')
+      and exists (select 1 from col where attrelid = to_regclass('public.events') and attname = 'access_details')
+      and exists (select 1 from col where attrelid = to_regclass('public.events') and attname = 'postcode')
+      and exists (select 1 from pg_constraint where conname = 'events_summary_check')
+      and exists (select 1 from pg_constraint where conname = 'events_access_details_check')
+      and exists (select 1 from pg_constraint where conname = 'events_postcode_check')
+      and to_regclass('public.events_city_starts_idx') is not null
+      and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%accessDetails%')
+      and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%accessDetails%')
+      and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%accessDetails%')
+      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%accessDetails%')),
+    ('20270106000000', 'sales_people_history',
+      to_regclass('private.sales_people_history') is not null
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_added')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people_history') and tgname = 'sales_people_history_kept')
+      and to_regprocedure('private.delete_sales_person(uuid, uuid)') is not null
+      and exists (select 1 from fn where proname = 'delete_sales_person' and pronargs = 1 and prosrc like '%p_person_id, null%'))
   ) as m(version, file, applied)
  order by version;

@@ -195,7 +195,7 @@ function UndoForm({
           {/* Mounted before any error, so screen readers hear one appear. */}
           <div role="status" aria-atomic="true" data-testid="undo-reason-error-region">
             {fieldError && (
-              <p key={errorAttempt} id="undo-reason-error" className="mb-1.5 text-sm text-danger">
+              <p key={errorAttempt} id="undo-reason-error" className="mb-1.5 text-sm text-danger error-icon">
                 {fieldError}
               </p>
             )}

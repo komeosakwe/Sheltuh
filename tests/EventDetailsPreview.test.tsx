@@ -169,12 +169,12 @@ describe("EventDetailsView preview", () => {
     expect(screen.getAllByText(/A\$32\.30/).length).toBeGreaterThan(0);
   });
 
-  it("has none of the live page's behaviour: no view, no Who's Going, no back link, no report line, no map, no sticky bar", () => {
+  it("has none of the live page's behaviour: no view, no Who's Going, no breadcrumb, no report line, no map, no sticky bar", () => {
     const { container } = previewOf(DRAFT);
     expect(recordEventView).not.toHaveBeenCalled();
     expect(going.getGoingSummary).not.toHaveBeenCalled();
     expect(going.getMyGoingStatus).not.toHaveBeenCalled();
-    expect(screen.queryByRole("link", { name: /Back to all events/ })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
     expect(screen.queryByText(/Report this event/)).toBeNull();
     expect(screen.queryByText(/Who.s Going/i)).toBeNull();
     expect(screen.queryByRole("region", { name: "Organiser" })).toBeNull();
@@ -188,7 +188,8 @@ describe("EventDetailsView preview", () => {
 
   it("the live page, without the prop, still has them", () => {
     const { container } = render(<EventDetailsView event={sampleEvents[0] as SheltuhEvent} demo />);
-    expect(screen.getByRole("link", { name: /Back to all events/ })).toBeInTheDocument();
+    // The breadcrumb twice: above the photo from 640px, at the end of the details on a phone (CSS shows one).
+    expect(screen.getAllByRole("navigation", { name: "Breadcrumb" })).toHaveLength(2);
     expect(screen.getByText(/Report this event/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Organiser" })).toBeInTheDocument();
     expect(container.querySelector("[data-buy-bar]")).toHaveClass("sticky");

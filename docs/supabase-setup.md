@@ -298,11 +298,13 @@ checked.
    anyone can create a Vercel project with a matching URL and collect
    sign-in codes through it. So Google and Apple stay off on previews.
 2. **Sign In / Providers → Google:** enable; Client IDs = the web client ID;
-   Client Secret; leave "Skip nonce check" **off**; "Allow users without an
-   email" **off** (if shown).
+   Client Secret; leave "Skip nonce check" **off** for the website alone
+   (the app's Google sign-in needs it on: next section); "Allow users
+   without an email" **off** (if shown).
 3. **Sign In / Providers → Apple:** enable; Client IDs = `au.com.sheltuh.web`
-   (first, if you ever add more); Secret Key (for OAuth) = the JWT from
-   step 5; "Allow users without an email" **off** (if shown).
+   (always first; the app adds its bundle ID after it: next section);
+   Secret Key (for OAuth) = the JWT from step 5; "Allow users without an
+   email" **off** (if shown).
 4. Keep **"Confirm email" on** (Email provider). Supabase links a Google or
    Apple sign-in to an existing account with the same email automatically,
    and trusts only verified emails for that while confirmation is on. Keep
@@ -312,6 +314,100 @@ checked.
    for **Production only**, then redeploy. List only providers enabled in
    steps 2 and 3, or the button leads to Supabase's raw error page. Then the
    smoke tests in `DEPLOYMENT.md`.
+
+### Sign in with Google and Apple in the app (optional)
+
+"Continue with Apple" and "Continue with Google" in the native app (design
+in `docs/architecture.md`, "In the app (native ID tokens)"). They stay
+hidden until the app's EAS flag lists them (`DEPLOYMENT.md`), so do this
+first. Do the website's setup above first too: the app adds client IDs to
+the same providers. Work on the **test** Supabase project with a
+development build, then production.
+
+**Owner decisions, still pending.** Settle these before turning it on:
+
+- Google on iPhones shows Google's page in the system sign-in sheet (there's
+  no native Google picker on iOS). Accept that, or offer no Google on iOS.
+- The two sign-in libraries, the free edition of Google's (no nonce), and
+  so "Skip nonce check" on for Google (step 9). The paid edition would let
+  it stay off.
+- "Name" (and perhaps the profile photo URL) in the store privacy answers
+  (`app-store-setup.md` §4).
+- The Apple revocation secret for account deletion: a pre-minted JWT in
+  Vercel (recommended) or the `.p8` key there.
+
+**Apple** (developer.apple.com)
+
+1. App ID `au.com.sheltuh.app`: Sign in with Apple is already on (step 2
+   above). Confirm it.
+2. App ID `au.com.sheltuh.app.dev` (the development build): turn on Sign in
+   with Apple, grouped with the primary App ID. EAS may do it on the first
+   build; check the portal after.
+3. Email sources: as step 6 above, so codes reach Hide My Email addresses.
+
+**Google** (console.cloud.google.com). Two projects: "Sheltuh" is
+**production only**, and a separate test project serves the development
+build and the test Supabase project. A development build must never get
+Google tokens that production's Supabase accepts.
+
+4. Production project: add an **iOS** client for bundle
+   `au.com.sheltuh.app`. Never register `au.com.sheltuh.app.dev` here.
+5. Production project: add **Android** clients for package
+   `au.com.sheltuh.app`: one with the Play App Signing key's SHA-1 (Play
+   Console → App integrity), one with the EAS keystore's SHA-1
+   (`eas credentials`; preview APKs use it).
+6. Test project (new, e.g. "Sheltuh Test"): its own consent screen
+   (Testing is fine, with the testers' Google accounts listed), its own
+   **web** client (its secret goes only into the test Supabase project), an
+   **iOS** client for `au.com.sheltuh.app.dev`, and an **Android** client
+   for `au.com.sheltuh.app.dev` with the development keystore's SHA-1.
+7. Both consent screens: scopes `openid`, `email` and `profile` only.
+
+**Supabase** (Authentication → Sign In / Providers), on each project
+
+8. **Google → Client IDs**, web client first:
+   - production: `<production web client ID>,<production iOS client ID>`,
+     with the production web client's secret. Never a `.dev` client or
+     anything from the test Google project.
+   - test: `<test web client ID>,<test iOS client ID>`, with the test web
+     client's secret. Nothing from the production Google project.
+
+   Android needs no entry: its tokens are made for the web client.
+9. **Google → "Skip nonce check": on.** Google only. The free library
+   can't send a nonce and Google's iOS SDK puts its own in the token, so
+   without this Supabase refuses the app's Google tokens. Only the ID-token
+   sign-in reads it, so the website's flow doesn't change (the risk:
+   `architecture.md`, "Accepted risks in the app").
+10. **Apple → Client IDs:** production `au.com.sheltuh.web,au.com.sheltuh.app`
+    (the Services ID first); test `au.com.sheltuh.app.dev`. "Skip nonce
+    check" stays **off**: the app sends a nonce and Supabase checks it.
+11. Both providers: "Allow users without an email" **off**. Keep **"Confirm
+    email" on** and **manual linking off** (step 4 above): automatic linking
+    is safe only while confirmation is on. Keep CAPTCHA off: the app's email
+    forms can't pass it (`mobile/README.md`).
+
+Then set the EAS environment variables (`DEPLOYMENT.md`, "Continue with
+Apple and Google in the app"), build, and run these on real phones, on the
+test project with a development build first, then a preview or TestFlight
+build on production:
+
+- [ ] iPhone: Continue with Apple, and Continue with Google. Android:
+      Continue with Google (no Apple button). Each lands signed in, and Me
+      shows the email.
+- [ ] Cancel on each sheet: back where you were, nothing said, signed out.
+- [ ] An existing email-and-password account, then Google with the same
+      email: the same account, and the password still works.
+- [ ] Apple with Hide My Email: a separate account with the relay address.
+- [ ] Save an event while signed out, then Apple or Google in the sign-in
+      sheet: signed in, and the event is saved once.
+- [ ] Sign out, then Continue with Google: Google asks which account.
+- [ ] Android, an Apple account: "Forgot password?" sends a code to its
+      email (a relay address too), and the new password signs in.
+- [ ] The door's sign-in shows no buttons, only the "Forgot password?"
+      pointer line.
+- [ ] Once account deletion is in the app: delete an Apple account on an
+      iPhone, and Sheltüh leaves Settings → Apple ID → Sign in with Apple.
+      Delete a Google-only account on each platform.
 
 ### Make yourself an admin
 
@@ -325,13 +421,74 @@ checked.
 
 3. Sign out and back in. The Admin link appears in the nav.
 
-`--revoke` removes admin access. This script is the only way anyone becomes
+`--revoke` removes admin access (or the sales role, whichever the account
+has). Supabase Auth merges what the script sends into the account's
+`app_metadata`, so leaving `role` out would keep it: the script sends
+`role: null`, which removes it, then reads the account back and fails if a
+role is still there. This script is the only way anyone becomes
 an admin: no API route or form can grant it. When offboarding an admin, also
 remove their address from `ADMIN_NOTIFY_EMAILS` if it's there (it gets the
 "waiting for your review" emails whatever the account's role). Any invites
 they sent that are still pending stop working (the page says the invite was
 withdrawn) and can't be resent by another admin; send new ones if those
 people should still join. Deleting the account has the same effect.
+
+### Give someone the sales role
+
+The sales role opens the sales tracker (`/admin/sales`: Today, Pipeline,
+List, Numbers, follow-ups, Open in Gmail, linking their own mailbox) and no
+other admin page or API: no takedowns, refunds, event edits, organisers,
+banners, invites or emails (docs/architecture.md, "Sales tracker"). It's
+`app_metadata.role = "sales"`, which only the service role can write, so the
+person can't give it to themselves.
+
+Give it to a dedicated account at the company's own domain (for example
+`dana@sheltuh.com.au`), made for the job, not to someone's personal address
+or an account they also use as a member or organiser: it can then be
+switched off or deleted when they leave without touching anything of
+theirs, and the Gmail mailbox it links is the company's.
+
+1. They sign up through the site, with that address, and verify their email.
+2. In the Supabase dashboard, SQL Editor, with their address in place of
+   `someone@sheltuh.com.au`:
+
+   ```sql
+   -- Grant: only a verified account that isn't deleted and has no role. An
+   -- admin (or any other role) is never changed: then it says "UPDATE 0".
+   update auth.users
+      set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role": "sales"}'::jsonb
+    where lower(email) = lower('someone@sheltuh.com.au')
+      and email_confirmed_at is not null
+      and deleted_at is null
+      and raw_app_meta_data ->> 'role' is null
+   returning id, email, raw_app_meta_data ->> 'role' as role;
+   ```
+
+3. They sign out and back in (or wait up to an hour): a Sales link appears in
+   the nav. The API honours it from their next request.
+
+To take it away:
+
+```sql
+-- Revoke: only the sales role is removed; an admin is never touched.
+update auth.users
+   set raw_app_meta_data = raw_app_meta_data - 'role'
+ where lower(email) = lower('someone@sheltuh.com.au')
+   and raw_app_meta_data ->> 'role' = 'sales'
+returning id, email;
+```
+
+The API refuses them from their next request, and from the next Gmail run
+nothing in a mailbox they linked is read, nor anyone they added in any
+mailbox (docs/architecture.md, "Sales tracker: Gmail"); the same goes for an
+account that's banned or deleted. Still disconnect their mailbox on the sales
+page (as an admin) if they linked one: that deletes its token and takes back
+Google's permission, and until then the page shows it as not read for over
+an hour. The people they own stay theirs until an admin gives them to
+someone else. To check who has it:
+`select email from auth.users where raw_app_meta_data ->> 'role' = 'sales';`.
+Making them an admin instead (`npm run promote-admin`) replaces the role, and
+`promote-admin --revoke` removes either.
 
 ### Optional: sample data for a dev project
 
@@ -383,10 +540,21 @@ order by s.suspended_at desc;
 
 Switch Who's Going off for one event. The count becomes 0, the list empties
 and nobody can opt in. Opt-ins are kept, so switching it back on restores
-them:
+them. Set both columns: `whos_going_locked` stops the organiser turning it
+back on from their dashboard (since
+`20261219000200_event_whos_going_setting.sql`; the database refuses it
+locked and on at once):
 
 ```sql
-update events set whos_going_enabled = false where slug = 'the-event-slug';
+update events set whos_going_enabled = false, whos_going_locked = true where slug = 'the-event-slug';
+```
+
+To lift it, unlock it (the organiser can then turn it on themselves), or turn
+it back on as well:
+
+```sql
+update events set whos_going_locked = false where slug = 'the-event-slug';
+update events set whos_going_locked = false, whos_going_enabled = true where slug = 'the-event-slug';
 ```
 
 A suspension also stops them sending messages, and hides their conversations
@@ -1257,6 +1425,84 @@ string only as `DATABASE_URL`: if it's passed as an argument, the script
 refuses it without printing it, and you should reset the database password,
 because the string may now be in your shell history.
 
+### Event photo sizes (migration, deploy, backfill)
+
+Every event photo is now also stored as WebP copies 320, 640, 1280 and
+1920 px wide, and cards, the feed, the event page and the app download the
+copy their box needs instead of the photo as stored (`docs/architecture.md`,
+"Event photo sizes"). Uploads make the copies themselves. Photos uploaded
+before then need the one-off backfill below; until a photo has its copies,
+the photo as stored is served in their place, so nothing breaks in the
+meantime and the order of the backfill and the deploy doesn't matter.
+
+1. **Apply the migrations before deploying the app**:
+   `supabase/migrations/20261221000300_event_image_sizes.sql` (SQL editor,
+   run as one query, or `npx supabase db push`). It only adds the table
+   `private.event_image_sizes` (RLS on, no grants); nothing existing
+   changes. Check it, which should return `1`:
+
+   ```sql
+   select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'private' and c.relname = 'event_image_sizes' and c.relrowsecurity;
+   ```
+
+   Then apply `supabase/migrations/20261221000400_admin_event_image_version.sql`
+   (it recreates `private.admin_put_event_image` so that an admin replacing
+   a photo always moves its version on by at least a second; nothing else
+   changes). Check it, which should return `1`:
+
+   ```sql
+   select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'private' and p.proname = 'admin_put_event_image'
+      and p.prosrc like '%i.updated_at + interval ''1 second''%';
+   ```
+
+   (`scripts/check-applied-migrations.sql` has a row for each too.) The app
+   before this never reads the table and calls the function the same way, so
+   applying both early is safe; the new app needs the table (every photo
+   read joins it).
+2. **Deploy the app.**
+3. **Backfill the copies.** Same connection setup as the metadata backfill
+   above (steps 1 to 3 of "Event photos stored before re-encoding": the
+   Session pooler URI as `DATABASE_URL` and the downloaded CA certificate
+   as `DATABASE_CA_CERT`, in a checkout of `main` that includes
+   `scripts/backfill-event-image-sizes.ts`). If you still have to run the
+   metadata backfill, run that first: it replaces photos, and copies made
+   before it would be redone anyway.
+
+   Dry run (the default: reads each photo without copies, makes its copies
+   in memory, changes nothing):
+
+   ```sh
+   npx tsx scripts/backfill-event-image-sizes.ts
+   ```
+
+   One line per photo without all its copies (the first 8 characters of
+   the event's id, its status, the stored size, and each copy's size), then
+   a summary. **FAILED** photos didn't decode (or a copy came out over
+   2 MB); animated photos are left without copies on purpose (a copy would
+   keep only the first frame). Both keep being served as stored; replacing
+   one through the admin event editor makes its copies. Then:
+
+   ```sh
+   npx tsx scripts/backfill-event-image-sizes.ts --apply
+   ```
+
+   Each photo's copies are saved in their own transaction, only if the
+   photo is still the one read (a photo replaced meanwhile is `skipped`:
+   run `--apply` again). The photos themselves, their versions and the
+   events' versions are never changed, so no URL changes and no admin's
+   open editor goes stale. Copies take over from the photo within about an
+   hour of being added (the stand-in's CDN and browser window). Run the
+   dry run again to check: `Would add copies: 0` (failed and animated
+   photos aside). Running it again any time is harmless. Exit codes: 0 done,
+   1 a photo failed (or the run stopped), 2 a setting is missing or wrong.
+4. Clear the variables, as for the metadata backfill.
+
+Storage: the copies add roughly 300 to 450 KB per photo (about as much
+again as the photo). Supabase's Database size page shows it under the
+`private.event_image_sizes` table.
+
 ### Free-ticket and email outbox retention (daily job)
 
 Guest free orders that were never confirmed are deleted a week after their
@@ -1272,6 +1518,33 @@ resolution; open ones are never deleted), by
 ```sql
 select cron.schedule('purge-operational-data', '37 3 * * *', $$select private.purge_operational_data()$$);
 ```
+
+Card checkouts nobody paid are kept, but their name and email are cleared
+after 30 days, by the app's checkout sweep (nothing to schedule; needs
+`20261226000100_unpaid_order_details.sql`). An order still pending because
+Stripe couldn't find its live checkout keeps them until a person has looked:
+
+```sql
+select o.id, o.created_at, o.stripe_checkout_session_id
+from private.checkout_expiry_checks c join public.orders o on o.id = c.order_id
+where c.last_outcome = 'missing' and c.next_check_at is null and o.status = 'pending'
+  and o.buyer_email is not null and not starts_with(o.stripe_checkout_session_id, 'cs_test_')
+order by o.created_at;
+```
+
+Search each `cs_…` or `pi_…` in Stripe, in the account the site uses now and
+any it used before. Only if none of them has a payment for it, clear that one
+order's details, by its id:
+
+```sql
+update public.orders set buyer_email = null, buyer_email_key = null, buyer_name = null, details_notice_at = null
+where id = '<order id>' and status = 'pending' and stripe_payment_intent_id is null;
+```
+
+> **Draft wording for the privacy page, not published.** Once the migration
+> is applied, "How long we keep it" could say: "If you start buying a ticket
+> and don't pay, we remove your name and email from that order after about
+> 30 days." The period is the owner's to confirm (`UNPAID_DETAILS`).
 
 It's safe to run by hand and returns how many rows it deleted. Paid orders
 are financial records and are never purged. To see how often free bookings
@@ -1439,9 +1712,38 @@ behaviours aren't covered by the automated tests):
    - Events: `checkout.session.completed`,
      `checkout.session.async_payment_succeeded`,
      `checkout.session.async_payment_failed`, `checkout.session.expired`,
+     `payment_intent.succeeded`, `payment_intent.canceled`,
      `refund.updated`, `refund.failed`, `charge.refunded`,
-     `charge.refund.updated`
+     `charge.refund.updated`, `charge.dispute.created`,
+     `charge.dispute.closed`
+   - The two `charge.dispute.*` events email `OPS_ALERT_EMAIL` when a buyer's
+     bank disputes a payment, with the date to answer by. Set that variable
+     first: without it a dispute is only logged.
+   - The two `payment_intent.*` events are how the native app's checkouts
+     (Stripe's PaymentSheet; `architecture.md`, "App checkout") are
+     fulfilled: without them an app payment is taken but no tickets are
+     issued (the checkout sweeper logs `stale_complete`). Add them in test
+     **and** live mode, after the server that handles them is deployed and
+     before `APP_PAYMENT_SHEET=1` is set (paying in the app is off until
+     then; `DEPLOYMENT.md`) and any app build that sends `paymentUi` is
+     released. Don't add
+     `payment_intent.payment_failed` (ignored: the buyer retries in the
+     sheet, and a payment intent still payable at the pay deadline is
+     cancelled). Web checkouts' own payment intents also send these
+     events; the webhook ignores them.
+   - Only when Pro goes on sale (`DEPLOYMENT.md`, "Selling Pro"):
+     `customer.subscription.created`, `customer.subscription.updated` and
+     `customer.subscription.deleted` too.
    - Its signing secret (`whsec_…`) → `STRIPE_WEBHOOK_SECRET`
+   - A second endpoint for hosts' accounts: the same URL, listening to
+     **Connected accounts** (not "Your account"), event `account.updated`
+     only. Its own signing secret → `STRIPE_CONNECT_WEBHOOK_SECRET`. It
+     keeps a host's payout status right when Stripe verifies or pauses
+     their account; without it the status is refreshed only when the host
+     opens Payouts. Set the variable and redeploy before adding the
+     endpoint, or its first deliveries are 400s (Stripe sends them again).
+     Listen to connected accounts only here: an event of your own account
+     arriving at this one is refused with a 500 and an email.
 
    For local testing: `stripe listen --forward-to localhost:3000/api/stripe/webhook`
    prints a temporary signing secret to use instead.
@@ -1452,12 +1754,18 @@ behaviours aren't covered by the automated tests):
    white as the icon (`docs/design/checkout-pay.md` §2). Test and live mode
    may each need it set; check both.
 5. **Payment methods, wallets and Link** (no code: the Checkout Sessions
-   never send `payment_method_types`, so these Dashboard settings apply).
+   never send `payment_method_types`, so these Dashboard settings apply;
+   the native app's payment intents are pinned to cards, Apple Pay and
+   Google Pay included, whatever is switched on here).
    - Settings → Payment methods (the platform's default configuration):
      **on**: Cards, Apple Pay, Google Pay, Link. **Off**: Afterpay/Clearpay,
      Klarna, Zip, PayPal and other buy-now-pay-later or redirect methods
      (not without repricing). Redirect-based ones
      would send the buyer away and back to `/checkout/success`.
+     Also **off**: BECS Direct Debit and PayTo, and any other method that
+     takes hours or days to clear. A checkout has 15 minutes to be paid, and
+     its tickets are held only a few minutes longer: a payment that clears
+     after that is refunded if they've gone.
    - Settings → Adaptive Pricing: **off**. The code pins it off on every
      session anyway (`adaptive_pricing: { enabled: false }`), so buyers pay
      exactly the A$ total the site shows; keep the Dashboard matching.
@@ -1499,7 +1807,9 @@ behaviours aren't covered by the automated tests):
      checklist", items 11–13.
 6. Repeat steps 2–5 in live mode when you're ready to take real money.
    Live mode uses different keys and a different webhook secret, and the
-   publishable key changes with the secret key.
+   publishable key changes with the secret key. Then delete the test-mode
+   webhook endpoint, or point it only at a site with its own database:
+   previews usually share the live one.
 
 **`charge.refunded` is required in both test and live mode.** Test-mode and
 live-mode endpoints are configured separately, so check the event list on
@@ -1514,14 +1824,16 @@ recorded in `private.payment_exceptions` and listed by
 ones): a refund Stripe reports `failed`, `canceled` or `requires_action`
 (`urgent` when its order was already voided: the buyer has neither tickets
 nor their money), a partial refund, an automatic refund the app couldn't
-request, or a payment whose amount or currency wasn't the order's
+request, a card dispute (`payment_dispute`: always `urgent`; it resolves
+itself if it's won), or a payment whose amount or currency wasn't the order's
 (`amount_mismatch`, below: always `urgent`; its payment is refunded
 automatically as it opens). Details include the order's total and its
 Support Sheltüh amount (`supportCents`), for splitting a refund. Each new one emails an ops alert to `OPS_ALERT_EMAIL` (at most 20 a
 day; unset: logged only). Nothing is restored or refunded again because of
 an exception: refund again in the Stripe dashboard if needed, then close it
 with `POST /api/admin/payment-exceptions/{exceptionId}/resolve {"note": "…"}`.
-A refund that later succeeds closes its exception by itself.
+Resolving a `manual_refund_required` one ends automatic refunds of that
+payment: any refund after that is yours to make in Stripe. A refund that later succeeds closes its exception by itself.
 
 **Refunding a paid order.** (Orders paid for delayed payouts are different: no transfer exists until the event has been over for 2 days, so "reverse transfer" and "refund application fee" are not available before that; see "Delayed payouts" below.) Refund it from the Stripe dashboard (Payments →
 the payment → Refund). **Only a full refund voids an order's tickets in the
@@ -1626,8 +1938,8 @@ exception). A refund made before the order's payment webhook was processed
 (only if that webhook failed and is waiting for Stripe's retry) is held
 until the payment arrives and judged by the same rule: in full, the order
 becomes `refunded` with no tickets ever issued; in part, the tickets are
-issued and the exception opened, exactly as if it had come after. Disputes aren't handled automatically
-(docs/architecture.md, "Refunds made in Stripe"). Partly refunded orders:
+issued and the exception opened, exactly as if it had come after. Disputes are emailed to you, never
+handled automatically (docs/architecture.md, "Payment checks and alerts"). Partly refunded orders:
 
 ```sql
 select id, total_cents, application_fee_cents, support_cents, amount_refunded_cents, created_at
@@ -1758,7 +2070,17 @@ Never pay by hand first and cancel afterwards: a transfer the job had already st
 
 The same applies to a **dispute** lost after the transfer: the platform bears the loss (these accounts' losses are the platform's), so reverse the transfer if you want the organiser to bear it, by the same steps. The transfer's row stays `sent` in the app either way. From the API, a reversal is `stripe.transfers.createReversal(transferId, {amount})`, but there is no button in the app for it: it is a deliberate owner action.
 
-**5. Before the transfer.** A refund of a delayed order that has not been transferred yet (whether made in the dashboard or by the app) simply comes out of the platform's balance; the app cancels the transfer (a full refund) or holds it (a partial one, until you decide: `release` it in the queue if the organiser should still be paid, `cancel` it if not). Don't tick "reverse transfer" or "refund application fee": there is nothing to reverse.
+**5. Before the transfer.** A refund of a delayed order that has not been transferred yet (whether made in the dashboard or by the app) simply comes out of the platform's balance; Don't tick "reverse transfer" or "refund application fee": there is nothing to reverse. What happens to the organiser's share:
+
+- **Full refund:** no transfer is made (one already waiting in the queue is cancelled; if its outcome is unknown, see 3b).
+- **Partial refund: the app never pays the organiser for that order**, however small the refund, so you pay what's still theirs by hand. `release` and `retry` don't work once anything has been refunded (409 `transfer_not_payable`), and no amount is suggested: work it out with the organiser. The `partial_refund` exception is your reminder, so leave it open until this is done:
+  1. Wait until the payout would have been due (2 days after the event ends), then look for the order in the queue (`/admin/payouts`).
+     - **It's there, held** (refunded after the job first picked it up): `cancel` it. The app asks Stripe first. If it finds the transfer was made after all, the row becomes **sent**: the organiser has been paid, so don't pay again, and go to step 4 instead.
+     - **It isn't there** (refunded before the job picked it up): there's nothing to cancel, and the job won't add it.
+  2. Pay the organiser's part as in "Paying one organiser by hand" above, steps 2 and 3, using the amount you worked out.
+  3. Resolve the exception with a note of the amount and the transfer.
+
+  The app doesn't record a payment made by hand. For an order that was never in the queue, the organiser's Payouts page keeps showing its whole share as waiting, and `owedToOrganisersCents` keeps counting it. After a `cancel`, neither shows it.
 
 **6. What the organiser's bank sees.** Stripe pays an organiser's bank on their own payout schedule after a transfer lands, usually 1 to 3 business days; the dashboard copy says so.
 

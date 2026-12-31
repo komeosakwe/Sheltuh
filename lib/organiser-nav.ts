@@ -1,28 +1,18 @@
 import type { OrganiserStatus } from "@/lib/api/types";
 
 /**
- * The organiser area's places (Latte's dashboard frames: "Org / Sidebar" and its collapsed rail),
- * in the frames' order, listing only the pages that are built. The frames draw Overview, Events,
- * Orders (labelled "Analytics" on most frames, KEY-SPECS §9.1), Attendees, Payouts and Settings;
- * until Orders & sales, Attendees and Settings are built (organiser-dashboard plan OD-7, OD-9,
- * OD-12) the slots hold what exists today: Overview (/dashboard, the dashboard's home), Events (the
- * events list at /dashboard/events), Analytics in the Orders slot (the frames' own label for it),
- * Payouts, and the public Profile in the Settings slot. Each later page swaps its entry in here.
+ * The organiser area's places (Latte's FINAL "Org / Sidebar · 1201" 807:16303 and the 390 frames' tab row), in the
+ * frames' order, listing only the pages that are built. The frames draw Overview, Events, Analytics, Attendees,
+ * Payouts and Settings. Attendees is the organiser-wide counts page (/dashboard/attendees; each event's buyers are
+ * still on its own Orders page); "Settings" is the organiser's settings page that exists today, their public profile
+ * (/dashboard/profile). Each later page swaps its entry in here.
  */
-export type OrganiserNavKey = "overview" | "events" | "analytics" | "payouts" | "profile";
-
-/**
- * The rail's icon for each place (components/dashboard/ui/icons.tsx): Latte's grid, calendar and wallet;
- * a chart for Analytics (Latte's receipt is for Orders, which replaces it) and a shopfront for the
- * public Profile (not the person the header's account menu uses).
- */
-export type OrganiserNavIcon = "grid" | "calendar" | "chart" | "wallet" | "store";
+export type OrganiserNavKey = "overview" | "events" | "analytics" | "attendees" | "payouts" | "profile";
 
 export interface OrganiserNavLink {
   key: OrganiserNavKey;
   label: string;
   href: string;
-  icon: OrganiserNavIcon;
 }
 
 /** The Overview, the dashboard's home. */
@@ -48,36 +38,52 @@ export function eventQrSignHref(eventId: string): string {
 }
 
 export const ORGANISER_NAV: OrganiserNavLink[] = [
-  { key: "overview", label: "Overview", href: OVERVIEW_HREF, icon: "grid" },
-  { key: "events", label: "Events", href: EVENTS_HREF, icon: "calendar" },
-  { key: "analytics", label: "Analytics", href: "/dashboard/analytics", icon: "chart" },
-  { key: "payouts", label: "Payouts", href: "/dashboard/payouts", icon: "wallet" },
-  { key: "profile", label: "Profile", href: "/dashboard/profile", icon: "store" },
+  { key: "overview", label: "Overview", href: OVERVIEW_HREF },
+  { key: "events", label: "Events", href: EVENTS_HREF },
+  { key: "analytics", label: "Analytics", href: "/dashboard/analytics" },
+  { key: "attendees", label: "Attendees", href: "/dashboard/attendees" },
+  { key: "payouts", label: "Payouts", href: "/dashboard/payouts" },
+  { key: "profile", label: "Settings", href: "/dashboard/profile" },
 ];
 
 /** An event's report belongs to Analytics (its back link is "← Analytics"). */
 const EVENT_ANALYTICS_PATH = /^\/dashboard\/events\/[^/]+\/analytics\/?$/;
+/** The host's plan is reached from Settings. */
+const PLAN_PATH = /^\/dashboard\/pro\/?$/;
 
 /**
  * Organiser pages that are their own full-screen surface, with their own way back, so no frame
- * or nav: the door scanner (docs/design/check-in.md) and the seat-map editor (a grid the height of
- * the screen, docs/design/seating.md §5.13).
+ * or nav: the door scanner (docs/design/check-in.md), the seat-map editor (a grid the height of
+ * the screen, docs/design/seating.md §5.13), and a new event's steps (the FINAL New event frames,
+ * 807:11955 to 807:12351: one panel on the page with "← Your events", no side menu).
  */
 const FULL_SCREEN_PATH = /^\/dashboard\/[^/]+\/(check-in|seat-map)\/?$/;
+const NEW_EVENT_PATH = /^\/dashboard\/new\/?$/;
 
 export function isFullScreenOrganiserPath(pathname: string): boolean {
-  return FULL_SCREEN_PATH.test(pathname);
+  return FULL_SCREEN_PATH.test(pathname) || NEW_EVENT_PATH.test(pathname);
+}
+
+const NO_PICTURE_NEEDED_PATH = /^\/dashboard\/([^/]+\/check-in|profile)\/?$/;
+
+/**
+ * Whether a dashboard page waits for the organiser's profile picture (PictureRequired): all of them but the door
+ * scanner, which never keeps guests waiting, and the Profile page, whose own field adds it.
+ */
+export function pathNeedsPicture(pathname: string): boolean {
+  return !NO_PICTURE_NEEDED_PATH.test(pathname);
 }
 
 /**
  * The place a dashboard page belongs to: the Overview for /dashboard itself; Payouts, Analytics and
- * Profile for their own pages (an event's report is in Analytics); and Events for the list and
+ * Profile for their own pages (an event's report is in Analytics, the host's plan in Settings); and Events for the list and
  * everything about one event (new, edit, orders). Null outside the dashboard.
  */
 export function organiserSectionFor(pathname: string): OrganiserNavKey | null {
   if (pathname !== OVERVIEW_HREF && !pathname.startsWith(`${OVERVIEW_HREF}/`)) return null;
   if (pathname === OVERVIEW_HREF || pathname === `${OVERVIEW_HREF}/`) return "overview";
   if (EVENT_ANALYTICS_PATH.test(pathname)) return "analytics";
+  if (PLAN_PATH.test(pathname)) return "profile";
   const match = ORGANISER_NAV.find(
     (link) => link.href !== OVERVIEW_HREF && (pathname === link.href || pathname.startsWith(`${link.href}/`)),
   );
@@ -94,8 +100,21 @@ export function organiserCurrent(link: OrganiserNavLink, pathname: string): "pag
   return own ? "page" : "true";
 }
 
-/** The For organisers page: what organising on Sheltüh is, and the application. */
-export const ORGANISERS_HREF = "/organisers/apply";
+/** The For organisers page: what organising on Sheltüh is, open to anyone signed in or out. */
+export const ORGANISERS_HREF = "/organisers";
+/** The organiser application (its "Create your event" button, and every link that means "apply"). */
+export const ORGANISERS_APPLY_HREF = "/organisers/apply";
+
+/**
+ * aria-current for a For organisers link that goes to the For organisers page: "page" there, "true" on the
+ * application (part of the same place). Never on an organiser's public profile (/organisers/{id}), which isn't.
+ */
+export function organisersPageCurrent(pathname: string): "page" | "true" | undefined {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (path === ORGANISERS_HREF) return "page";
+  if (path === ORGANISERS_APPLY_HREF) return "true";
+  return undefined;
+}
 
 /** What's known of the signed-in account's organiser record (useOrganiser's result). */
 export interface OrganiserLoad {

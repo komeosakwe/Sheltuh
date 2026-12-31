@@ -6,8 +6,9 @@ import { EVENT_CATEGORIES, type EventCategory, type SheltuhEvent } from "./types
 /**
  * The home's event filters (the proposal's All events row, redesign PR 3): Price, Category and
  * Date, the ones the loaded events can answer. Distance, Accessibility and Sort are deferred (no
- * data behind them). The category chips under the carousel set the same Category, and their
- * "Free" chip the same Price, so the two never disagree.
+ * data behind them). The home's category chips no longer set Category or Price: since the owner's
+ * decision of 31 Dec 2026 they open their own pages (/art, /free: lib/listing-pages.ts), so on the
+ * home only All events' dropdowns set them; Category stays for any caller that sets one.
  */
 export type HomeCategoryFilter = EventCategory | "all";
 /** "under25": an all-inclusive ticket under A$25 (lib/scene-map-filters.ts matchesPricing, as Nearby's). */
@@ -56,11 +57,11 @@ export function matchesHomeFilters(event: SheltuhEvent, filters: HomeFilters, no
 /**
  * All events' way to the full list (/events), carrying the filters /events reads too
  * (lib/event-filter-params.ts: `?category=`, `?pricing=free`). Under A$25 and the dates have no
- * /events equivalent, so they're left out. With a category on, the words name it ("See all live
- * music events").
+ * /events equivalent, so they're left out. With a category on, the words name it ("See all in
+ * Music").
  */
 export function seeAllEventsLink(filters: HomeFilters): { href: string; label: string } {
   const href = eventFilterHref({ category: filters.category, pricing: filters.price === "free" ? "free" : "all" });
   const category = EVENT_CATEGORIES.find((c) => c.value === filters.category);
-  return { href, label: category ? `See all ${category.label.toLowerCase()} events` : "See all events" };
+  return { href, label: category ? `See all in ${category.label}` : "See all events" };
 }

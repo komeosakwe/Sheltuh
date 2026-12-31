@@ -1,15 +1,20 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { adminRejectEvent } from "@/lib/server/handlers/admin";
 import { submitEventForReview } from "@/lib/server/handlers/events";
+import { putMyExternalGoing } from "@/lib/server/handlers/external-going";
+import { GOING_COUNT_THRESHOLD } from "@/lib/server/handlers/going";
 import {
   getPublicEventBySlug,
   listPublicEvents,
   PUBLIC_EVENT_CACHE_CONTROL,
   PUBLIC_EVENTS_CACHE_CONTROL,
+  SEARCH_RATE_LIMIT,
 } from "@/lib/server/handlers/public-events";
 import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organisers";
-import { TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, publishedEvent, setUpPayouts, signUpAdmin, withoutHostCard } from "./helpers/fixtures";
+import { clientKey } from "@/lib/server/client-key";
+import { TestApi, WEBHOOK_SECRET } from "./helpers/api";
+import { approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, setUpPayouts, signUpAdmin, withoutHostCard } from "./helpers/fixtures";
+import { goingMember, member, suspend } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
 let api: TestApi;
@@ -52,6 +57,8 @@ describe("public event visibility", () => {
 
   it("exposes only public fields — no status, moderation log or rejection details", async () => {
     const live = await publishedEvent(api, organiser, admin);
+    // Its organiser has no logo (one from before they were required): the fields are as they were.
+    await removeOrganiserLogo(api, live.organiserId);
     const res = await api.call(getPublicEventBySlug, { params: { slug: live.slug } });
     expect(Object.keys(res.body).sort()).toEqual(
       [
@@ -61,6 +68,8 @@ describe("public event visibility", () => {
         "eventId",
         "organiserId",
         "organiserName",
+        // Their page's address: the organiser is approved (20270104000000_organiser_slugs.sql).
+        "organiserSlug",
         "slug",
         "startsAt",
         "suburb",
@@ -84,9 +93,23 @@ describe("public event visibility", () => {
         // The Organiser card (this route only, approved organiser only): the fixture's organiser has a website and a bio, no socials.
         "organiserWebsiteUrl",
         "organiserBio",
+        // Who's Going's switch: always sent (cards leave their going row out when it's off); never the lock.
+        "whosGoingShown",
+        // The city its pin is in (the fixture's: Collingwood, so Melbourne); only when it's in one.
+        "city",
+        // What publishing needs (lib/listing-requirements.ts; the fixture's events have them): only when set.
+        "summary",
+        "accessDetails",
+        "ageRestriction",
       ].sort(),
     );
-    expect(res.body).toMatchObject({ ticketingMode: "sheltuh", externalFree: false, externalProvider: null, refundPolicy: "no_change_of_mind" });
+    expect(res.body).toMatchObject({
+      ticketingMode: "sheltuh",
+      externalFree: false,
+      externalProvider: null,
+      refundPolicy: "no_change_of_mind",
+      whosGoingShown: true,
+    });
     const list = await api.call(listPublicEvents);
     expect(list.body.items[0]).toEqual(withoutHostCard(res.body));
   });
@@ -156,6 +179,22 @@ describe("public feed filters and paging", () => {
     expect(titles(await api.call(listPublicEvents, { query: { q: "no such thing" } }))).toEqual([]);
     expect(titles(await api.call(listPublicEvents, { query: { q: "%" } }))).toEqual([]);
     expect(titles(await api.call(listPublicEvents, { query: { q: "draw_ng" } }))).toEqual([]);
+  });
+
+  it("limits one visitor's searches, not browsing or anyone else's", async () => {
+    const search = (ip: string, query: Record<string, string> = { q: "drawing" }) =>
+      api.call(listPublicEvents, { query, headers: { "x-forwarded-for": ip } });
+    await api.db.query(
+      `insert into private.client_rate_limits (client_key, bucket, window_started_at, hits) values ($1, $2, now(), $3)`,
+      [clientKey("203.0.113.7", WEBHOOK_SECRET), SEARCH_RATE_LIMIT.bucket, SEARCH_RATE_LIMIT.hits - 1],
+    );
+    expect((await search("203.0.113.7")).status).toBe(200);
+    const refused = await search("203.0.113.7");
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    expect(refused.headers.get("cache-control")).toBe("private, no-store");
+    expect((await search("203.0.113.7", {})).status).toBe(200);
+    expect((await search("198.51.100.20")).status).toBe(200);
   });
 
   it("filters by category, price and start date", async () => {
@@ -470,5 +509,178 @@ describe("events with no ticket types", () => {
     expect(await isFree(event.eventId)).toBe(false);
     await set([]);
     expect(await isFree(event.eventId)).toBe(false);
+  });
+});
+
+describe("goingCount on the feed (docs/architecture.md, \"Who's Going\" and \"Going on external events\")", () => {
+  const HUMANITIX = "https://events.humanitix.com/neon-static";
+
+  /** `n` members with a profile opted in to `eventId` (inserted directly: going.test.ts covers opting in). */
+  async function going(eventId: string, n: number) {
+    const members = [];
+    for (let i = 0; i < n; i++) {
+      const m = await member(api);
+      await api.db.query(`insert into public.event_attendees (event_id, user_id) values ($1, $2)`, [eventId, m.userId]);
+      members.push(m);
+    }
+    return members;
+  }
+
+  /** `n` members who tapped "I'm going" on an external event (inserted directly: external-going.test.ts covers tapping). */
+  async function tapped(eventId: string, n: number) {
+    for (let i = 0; i < n; i++) {
+      const user = await api.signUp();
+      await api.db.query(`insert into private.external_event_going (event_id, user_id) values ($1, $2)`, [eventId, user.userId]);
+    }
+  }
+
+  const external = (title: string) =>
+    publishedEvent(api, organiser, admin, { title, ticketingMode: "external", externalTicketUrl: HUMANITIX, ticketTypes: [] });
+
+  /** The feed's items by title (every published event, past ones included, unless `query` says otherwise). */
+  async function feed(query: Record<string, string> = { limit: "50" }) {
+    const res = await api.call(listPublicEvents, { query });
+    expect(res.status).toBe(200);
+    return new Map<string, Record<string, unknown>>(res.body.items.map((e: { title: string }) => [e.title, e]));
+  }
+
+  it(`is sent only from ${GOING_COUNT_THRESHOLD} going, counted as the event's own count`, async () => {
+    expect(GOING_COUNT_THRESHOLD).toBe(3);
+    const live = await publishedEvent(api, organiser, admin, { title: "Live" });
+    // Opted in through the API (a ticket holder with a profile), as on the event page.
+    await goingMember(api, live);
+    await goingMember(api, live);
+    let item = (await feed()).get("Live")!;
+    expect(item).not.toHaveProperty("goingCount");
+    // Never 0 or a hidden count on the wire (only Who's Going's on/off switch, which is no count).
+    expect(Object.keys(item).filter((key) => /going|count/i.test(key))).toEqual(["whosGoingShown"]);
+    expect(item.whosGoingShown).toBe(true);
+
+    await goingMember(api, live);
+    item = (await feed()).get("Live")!;
+    expect(item.goingCount).toBe(3);
+    await going(live.eventId, 2);
+    expect((await feed()).get("Live")!.goingCount).toBe(5);
+    // The same number the event page's public count shows.
+    const [{ count }] = await api.db.query<{ count: number }>(
+      `select count(*)::int as count from public.event_attendees where event_id = $1`,
+      [live.eventId],
+    );
+    expect(count).toBe(5);
+  });
+
+  it("leaves suspended members out, as GET /events/{id}/going does", async () => {
+    const live = await publishedEvent(api, organiser, admin, { title: "Live" });
+    const [first] = await going(live.eventId, 4);
+    expect((await feed()).get("Live")!.goingCount).toBe(4);
+    await suspend(api, first);
+    expect((await feed()).get("Live")!.goingCount).toBe(3);
+    const [second] = await api.db.query<{ user_id: string }>(
+      `select user_id from public.event_attendees where event_id = $1 and user_id <> $2 limit 1`,
+      [live.eventId, first.userId],
+    );
+    await suspend(api, { userId: second.user_id });
+    // 2 left who count: below the threshold, so nothing.
+    expect((await feed()).get("Live")!).not.toHaveProperty("goingCount");
+  });
+
+  it("is absent while Who's Going is closed: switched off, or the event has ended", async () => {
+    const off = await publishedEvent(api, organiser, admin, { title: "Switched off" });
+    await going(off.eventId, 3);
+    await api.db.query(`update public.events set whos_going_enabled = false where id = $1`, [off.eventId]);
+    const ended = await publishedEvent(api, organiser, admin, { title: "Ended" });
+    await going(ended.eventId, 3);
+    await setTimes(ended.eventId, "-3 hours", "-1 minute");
+    const open = await publishedEvent(api, organiser, admin, { title: "Open" });
+    await going(open.eventId, 3);
+
+    // Every published event (past ones included), and the home's upcoming=1&recent=1 (ended ones after).
+    const queries: Record<string, string>[] = [{ limit: "50" }, { upcoming: "1", recent: "1", limit: "50" }, { upcoming: "1", recent: "only" }];
+    for (const query of queries) {
+      const items = await feed(query);
+      expect(items.get("Ended"), JSON.stringify(query)).toBeDefined();
+      expect(items.get("Ended")).not.toHaveProperty("goingCount");
+      if (query.recent !== "only") {
+        expect(items.get("Switched off")).not.toHaveProperty("goingCount");
+        expect(items.get("Open")!.goingCount).toBe(3);
+      }
+    }
+  });
+
+  it("for an external event: its \"I'm going\" taps from the threshold, until it ends", async () => {
+    const ext = await external("External");
+    // Tapped through the API once, as on the event page.
+    const tapper = await api.signUp();
+    expect((await api.call(putMyExternalGoing, { token: tapper.token, params: { eventId: ext.eventId }, method: "PUT" })).status).toBe(200);
+    await tapped(ext.eventId, 1);
+    expect((await feed()).get("External")!).not.toHaveProperty("goingCount");
+    await tapped(ext.eventId, 1);
+    expect((await feed()).get("External")!.goingCount).toBe(3);
+    expect((await feed({ upcoming: "1" })).get("External")!.goingCount).toBe(3);
+
+    await setTimes(ext.eventId, "-3 hours", "-1 minute");
+    expect((await feed()).get("External")!).not.toHaveProperty("goingCount");
+    expect((await feed({ upcoming: "1", recent: "1" })).get("External")!).not.toHaveProperty("goingCount");
+  });
+
+  it("counts each kind from its own table only", async () => {
+    // A Sheltüh event's taps (refused by the API, but if a row existed) and an external event's Who's Going rows never count.
+    const ours = await publishedEvent(api, organiser, admin, { title: "Ours" });
+    await tapped(ours.eventId, 3);
+    const ext = await external("External");
+    await going(ext.eventId, 3);
+    const items = await feed();
+    expect(items.get("Ours")).not.toHaveProperty("goingCount");
+    expect(items.get("External")).not.toHaveProperty("goingCount");
+  });
+
+  it("is only on the feed: not on the event page", async () => {
+    const live = await publishedEvent(api, organiser, admin, { title: "Live" });
+    await going(live.eventId, 3);
+    expect((await feed()).get("Live")!.goingCount).toBe(3);
+    const detail = await api.call(getPublicEventBySlug, { params: { slug: live.slug } });
+    expect(detail.body).not.toHaveProperty("goingCount");
+  });
+
+  it("is read in the page's one query, however many events have a count (no query per event)", async () => {
+    const titles: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const title = `Event ${String(i).padStart(2, "0")}`;
+      titles.push(title);
+      const created = i % 3 === 2 ? await external(title) : await publishedEvent(api, organiser, admin, { title });
+      await setTimes(created.eventId, `${i + 1} days`, `${i + 1} days 3 hours`);
+      if (i % 3 === 2) await tapped(created.eventId, 3 + (i % 4));
+      else await going(created.eventId, 3 + (i % 4));
+    }
+    const real = api.db.query.bind(api.db);
+    const queries: string[] = [];
+    api.db.query = (async (text: string, params?: unknown[]) => {
+      queries.push(text);
+      return real(text, params);
+    }) as typeof api.db.query;
+    try {
+      const pages: Record<string, string>[] = [{ limit: "50" }, { upcoming: "1", limit: "50" }, { upcoming: "1", recent: "1", limit: "50" }];
+      for (const query of pages) {
+        queries.length = 0;
+        const items = await feed(query);
+        // One for the page, counts included, and one for all its events' other dates (lib/server/event-groups.ts).
+        expect(queries.map((text) => text.includes("as upcoming")), JSON.stringify(query)).toEqual([false, true]);
+        expect([...items.keys()]).toEqual(titles);
+        for (const [i, title] of titles.entries()) expect(items.get(title)!.goingCount).toBe(3 + (i % 4));
+      }
+    } finally {
+      api.db.query = real;
+    }
+  });
+
+  it("is shared at the CDN like the rest of the feed, the same for every caller", async () => {
+    const live = await publishedEvent(api, organiser, admin, { title: "Live" });
+    const [goer] = await going(live.eventId, 3);
+    const anonymous = await api.call(listPublicEvents, { query: { upcoming: "1" } });
+    const signedIn = await api.call(listPublicEvents, { query: { upcoming: "1" }, token: goer.token });
+    expect(anonymous.headers.get("cache-control")).toBe(PUBLIC_EVENTS_CACHE_CONTROL);
+    expect(signedIn.headers.get("cache-control")).toBe(PUBLIC_EVENTS_CACHE_CONTROL);
+    expect(signedIn.body).toEqual(anonymous.body);
+    expect(anonymous.body.items[0].goingCount).toBe(3);
   });
 });

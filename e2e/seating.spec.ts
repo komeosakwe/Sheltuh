@@ -211,7 +211,7 @@ for (const vp of [
       // The payment page: the seats, the hold, and Stripe's form (the stub) with this order's secret.
       await expect(page.getByRole("heading", { level: 1, name: "Pay for your tickets" })).toBeVisible({ timeout: 30_000 });
       await expect(page.getByRole("list", { name: "Checkout steps" })).toHaveCount(0);
-      await expect(page.getByText(/^Your seats are held until .+ Melbourne time\. Going back releases them\.$/)).toBeVisible();
+      await expect(page.getByText("Going back releases your seats.", { exact: true })).toBeVisible();
       await expect(page.locator('iframe[title="Secure payment form (e2e stub)"]')).toBeVisible({ timeout: 30_000 });
       expect((await seen.stripe.seen()).secrets).toEqual([SECRET]);
       await noSidewaysScroll(page);
@@ -252,7 +252,7 @@ test.describe("seated event at 1280×900", () => {
   test("event page → seat page; seats taken at Checkout are removed with an alert, then Checkout goes to the payment page", async ({ page }) => {
     const seen = await mockApi(page, { takenAtCheckout: ["N-A1"] });
     await page.goto(`/events/${event!.slug}`);
-    const cta = page.locator("#tickets").getByRole("link", { name: "Choose your seats" });
+    const cta = page.locator("[data-ticket-panel]").getByRole("link", { name: "Choose seats" });
     await expect(cta).toBeVisible({ timeout: 30_000 });
     await cta.click();
     await expect(page.getByRole("img", { name: /^Seat map of/ })).toBeVisible({ timeout: 30_000 });

@@ -1,27 +1,34 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import EventArt from "@/components/EventArt";
+import ShareStoryBox from "@/components/share/ShareStoryBox";
+import { orderShareEvent } from "@/components/share/StoryShare";
 import FullTicket from "@/components/tickets/FullTicket";
+import TicketCalendarCard, { useTicketCalendar } from "@/components/tickets/TicketCalendarCard";
 import TicketFullScreen from "@/components/tickets/TicketFullScreen";
 import TicketGettingThere from "@/components/tickets/TicketGettingThere";
+import { TicketBeforeYouGo, TicketOrderSummary } from "@/components/tickets/TicketOrderSummary";
 import TicketPagerButton from "@/components/tickets/TicketPagerButton";
-import TicketCalendarCard, { useTicketCalendar } from "@/components/tickets/TicketCalendarCard";
 import { quietLinkClass, TicketDetailsCard, ticketColumnClass, ticketPageClass, TicketTitleBlock } from "@/components/tickets/TicketPageParts";
-import { ManageOrderSheet, OrderReceiptSheet, type ManageOrderRow } from "@/components/tickets/TicketSheets";
+import { ManageOrderSheet, type ManageOrderRow } from "@/components/tickets/TicketSheets";
 import WalletButtons from "@/components/tickets/WalletButtons";
-import { Button, ButtonLink } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
+import Sheet from "@/components/ui/Sheet";
+import { useMediaQuery } from "@/components/ui/useMediaQuery";
+import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import type { ToastPlacement } from "@/components/ui/Toast";
 import type { CustomerOrder, CustomerTicket, TicketSeat, TransferredTicket } from "@/lib/api/types";
 import { SUPPORT_EMAIL } from "@/lib/contact";
-import { eventZone, formatAud, formatDayMonth, formatEventTime } from "@/lib/format";
+import { eventZone, formatAudExact, formatDayMonth, formatEventTime } from "@/lib/format";
 import { bareSuburb } from "@/lib/place";
 import { firstName } from "@/lib/person-name";
 import { REFUND_ACL_STATEMENT, refundTermsLine } from "@/lib/refund-policy";
 import { compareSeats } from "@/lib/seating/format";
 import { SUPPORT_REFUND_NOTE } from "@/lib/support";
-import { ticketLastEntry, ticketStubDate, ticketStubTime, ticketWhenLine } from "@/lib/ticket-times";
+import { ticketNameWithGroup } from "@/lib/ticket-groups";
+import { ticketInfoWhen, ticketLastEntry, ticketStubDate, ticketStubTime, ticketWhenLine } from "@/lib/ticket-times";
 import { ticketVenue } from "@/lib/ticket-venue";
 import type { SheltuhEvent } from "@/lib/types";
 import { appleWalletDeviceNote } from "@/lib/wallet-badges";
@@ -93,37 +100,38 @@ interface MyTicketViewProps {
   cancelling?: number | null;
   /** Why a ticket's offer couldn't be cancelled, said under Cancel send. */
   transferError?: { ticketNumber: number; message: string } | null;
+  /** The tickets' region, for the caller to move focus to (the share prompt closing). */
+  regionRef?: RefObject<HTMLElement | null>;
+  /** The Who's Going offer (components/whos-going/BookedGoing.tsx), while the shown ticket is one they hold: straight after the ticket on phones, above the share box from 768. */
+  goingSlot?: ReactNode;
   /** The page's toast (components/ui/Toast.tsx), for where it's shown: the page, and over the full-screen ticket while that's open. */
   toast?: (placement: ToastPlacement) => ReactNode;
 }
 
 const pagerButtonClass = "inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-foreground hover:bg-surface";
-const showTicketClass =
-  "label-button flex min-h-14 w-full items-center justify-center gap-2 rounded-control bg-signal p-4 text-ink motion-safe:transition-colors motion-safe:duration-200 hover:bg-ink hover:text-signal focus-visible:bg-ink focus-visible:text-signal active:bg-ink active:text-signal md:hidden print:hidden";
 
 /**
- * The My ticket page for one paid order (Latte's 1120 frames at 1440 / 768 / 390, with the 1201 ticket and its
- * "My ticket waiting" and "My ticket sent" frames, 769:12592 / 769:12704): the full ticket on the left (360 wide
- * from 1024, 296 from 768; above the details on phones; where the page has room, 412 while it waits and 558 once
- * sent, as those frames draw it) with its wallet badges; on the right the order line, the
- * event, and the Add to calendar, Getting there and Ticket details cards, then the help line.
+ * The My ticket page for one paid order, as Latte's 1201 frames draw it: "← My tickets" (the caller's), then the
+ * ticket (FullTicket: 360 wide from 1024, 296 from 768; where the page has room, 412 while it waits and 558 once
+ * sent) and beside it from 768 (under it on phones) the event: the order line in orange Mono ("Order #A90133C9
+ * Confirmed"), the event's name as the h1, its date and venue in Mono, then the cards.
+ *
+ * The shown ticket sets the page's state, as the frames do:
+ * - **Active** (805:9140 / 805:9073): the QR and backup code (the QR opens the ticket full screen for the door), the
+ *   wallet badges under it; "Share to your story" (the story share: components/share/ShareStoryBox.tsx) while
+ *   the event is still to come, Add to calendar, Getting there, Ticket details, the help line.
+ * - **Waiting** (769:12592 / 769:12645): the ticket's Waiting banner, its QR paused; "Cancel send" and when the offer
+ *   runs out under it; Add to calendar, Getting there, Ticket details.
+ * - **Sent** (769:12704 / 769:12740): the Sent ticket, no code ever, and when it was accepted under it; only Ticket
+ *   details (with View receipt) and the help line beside it.
+ *
+ * Ticket details: TICKET ("Second release · 1 of 1"), ORDER, then TOTAL PAID ("A$25.94 incl. fees") under a rule;
+ * View event page and Manage order (Send ticket to a friend, Request a refund, and the refund terms), or View receipt
+ * (the order's amounts) once sent. The frames' rows whose data the page doesn't get are left out, not shown empty:
+ * when a ticket was sent, and a sender's Copy accept link. PURCHASED (the order's date) is the receipt's "Ordered".
  *
  * An order of several tickets shows one at a time at every width, as the full-screen ticket does: Previous / Next
- * with "Ticket 1 of 2" between (said politely on each change), in seat order for seated tickets but each with its
- * own number. The wallet badges and "Show ticket" are the shown ticket's, and the full-screen ticket opens on it.
- * Printing prints them all.
- *
- * The shown ticket sets the page's state:
- * - **Active**: its QR and backup code; on phones "Show ticket" opens it full screen for scanning.
- * - **Waiting** (sent, not yet accepted): the ticket's Waiting state ("Waiting for Sam to accept", its QR paused:
- *   hidden here, though the door still takes it until Sam accepts), "Cancel send" and when the offer runs out. No
- *   wallet badges or full-screen ticket for it.
- * - **Sent** (accepted): the ticket's Sent state, no code ever; the order and receipt stay the buyer's.
- *
- * Rows the frames draw whose data doesn't exist yet are left out, not shown empty: PURCHASED (no order date), when
- * a ticket was sent, the receipt's placed-at / card line, GST line and PDF, and Manage order's rename, resend and
- * contact rows. Sending a ticket (when the API says it can be sent) is Manage order's first row and the full-screen
- * ticket's Send.
+ * with "Ticket 1 of 2" between (said politely on each change). Printing prints them all.
  */
 export default function MyTicketView({
   order,
@@ -137,9 +145,11 @@ export default function MyTicketView({
   onCancelTransfer,
   cancelling = null,
   transferError = null,
+  regionRef,
+  goingSlot,
   toast,
 }: MyTicketViewProps) {
-  const [sheet, setSheet] = useState<"receipt" | "manage" | null>(null);
+  const [sheet, setSheet] = useState<"manage" | "receipt" | null>(null);
   const [fullScreen, setFullScreen] = useState<{ open: boolean; start: number }>({ open: false, start: 0 });
   // The ticket shown (by its place in `tickets`, the seat order): one at a time, at every width.
   const [shownIndex, setShownIndex] = useState(0);
@@ -161,7 +171,6 @@ export default function MyTicketView({
   const current = shown?.kind === "live" ? { ticket: shown.ticket, number: shown.number } : null;
   const offer = current?.ticket.transfer ?? null;
   const showable = current && !offer ? current : null;
-  const currentSlide = showable ? tickets.findIndex(({ number }) => number === showable.number) : -1;
   const canSend = (ticket: CustomerTicket) => Boolean(onSendTicket) && ticket.canSend === true && !ticket.transfer && !ticket.checkedInAt;
 
   // A `?send=n` link's ticket comes into view (adjusting state while rendering, once per number).
@@ -174,7 +183,8 @@ export default function MyTicketView({
 
   // "Cancel send" goes once its offer is taken back (or accepted): focus was on it, so it would fall to the page.
   // A frame later, if it's nowhere, it comes to the tickets.
-  const ticketsRef = useRef<HTMLElement>(null);
+  const ownTicketsRef = useRef<HTMLElement>(null);
+  const ticketsRef = regionRef ?? ownTicketsRef;
   const stripFor = offer && current ? current.number : null;
   const hadStrip = useRef(stripFor);
   useEffect(() => {
@@ -186,11 +196,11 @@ export default function MyTicketView({
       if (!active || active === document.body) ticketsRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [stripFor]);
+  }, [stripFor, ticketsRef]);
 
   // The full-screen ticket shows only tickets that can be shown at the door: once the last of them goes on offer
   // (sent from its own Send), it closes (adjusting state while rendering), and a frame later focus (on the dialog,
-  // now gone, or on Show ticket, gone with it) comes to the tickets, where the ticket now waits.
+  // now gone) comes to the tickets, where the ticket now waits.
   const [refocusTickets, setRefocusTickets] = useState(0);
   if (fullScreen.open && tickets.length === 0) {
     setFullScreen((was) => ({ ...was, open: false }));
@@ -203,7 +213,7 @@ export default function MyTicketView({
       if (!active || active === document.body) ticketsRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [refocusTickets]);
+  }, [refocusTickets, ticketsRef]);
   const hasWallet = Boolean(sessionId && !unlisted && (order.wallet?.apple || order.wallet?.google));
   const paid = order.totalCents > 0;
   // The refund policy: only where something was paid (a free order has nothing to refund) and the event is listed.
@@ -227,10 +237,7 @@ export default function MyTicketView({
   const kinds = entries.map((entry) => (entry.kind === "live" ? entry.ticket : entry.sent));
   const types = new Set(kinds.map((ticket) => ticket.ticketTypeName));
   const oneKind = types.size === 1 && !kinds.some((ticket) => ticket.group);
-  const ticketsLabel = oneKind ? `${count} × ${kinds[0].ticketTypeName}` : "Ticket subtotal";
-  const ticketSummary = oneKind
-    ? `${kinds[0].ticketTypeName} · ${count === 1 ? "1 of 1" : `${count} tickets`}`
-    : `${count} ${count === 1 ? "ticket" : "tickets"}`;
+  const ticketsLabel = oneKind ? `${count} × ${kinds[0].ticketTypeName}` : `${count} ${count === 1 ? "ticket" : "tickets"}`;
 
   // Send ticket to a friend (Latte's Manage order row), for the ticket shown: when it can be sent now, or
   // (signed out) to sign in first. Never for a ticket on offer, checked in or sent already.
@@ -250,8 +257,11 @@ export default function MyTicketView({
             onClick: () => onSignInToSend(sendable.number),
           }
         : null;
+  // Not in the frame's Manage order: the receipt (the order's lines, fee and any support), which the page had and
+  // the frames only show for a sent ticket. Kept here so every order can still see it.
   const manageRows: ManageOrderRow[] = [
     ...(sendRow ? [sendRow] : []),
+    { title: "View receipt", sub: "What you paid, line by line", onClick: () => setSheet("receipt") },
     ...(paid ? [{ title: "Request a refund", sub: "Only if eligible under the policy", href: "/refunds" }] : []),
   ];
 
@@ -287,31 +297,55 @@ export default function MyTicketView({
     sessionId && hasWallet ? (
       <WalletButtons sessionId={sessionId} wallet={order.wallet} ticketNumber={number} ticketCount={count} className={className} />
     ) : null;
+  const openFullScreen = (number: number) => setFullScreen({ open: true, start: Math.max(tickets.findIndex((slide) => slide.number === number), 0) });
 
-  // The shown ticket's state, for the order line: "Order #7C1F2E0A · Waiting for Sam".
+  // The shown ticket's state, for the order line: "Order #A90133C9 · Waiting for Sam". Plain confirmed, just
+  // "Confirmed": the reference is Ticket details' Order row (minimalism audit, fan #23).
   const sentTo = shown?.kind === "sent" ? shown.sent.holderName : undefined;
   const orderLine = offer
     ? `Order ${order.reference} · Waiting for ${offer.toName ? firstName(offer.toName) : "them to accept"}`
     : shown?.kind === "sent"
-      ? `Order ${order.reference} · ${sentTo ? `Sent to ${sentTo}` : "Sent"}`
-      : `Order ${order.reference} · Confirmed`;
+      ? `Order ${order.reference} · ${sentTo ? `Sent to ${firstName(sentTo)}` : "Sent"}`
+      : "Confirmed";
   // Every ticket sent on: the event's practical cards are for whoever holds them now.
   const holdsAny = order.tickets.length > 0;
+  const sentShown = shown?.kind === "sent";
+  const now = useMinuteNow();
+  const beforeYouGo = !unlisted && holdsAny && !sentShown ? (order.beforeYouGo ?? []) : [];
+  const shownTicket = shown ? (shown.kind === "live" ? shown.ticket : shown.sent) : null;
+  const shareEvent = showable ? orderShareEvent(order, listedEvent, now) : null;
+  // Moved in the page, not just on the screen, so it's read and tabbed to where it's seen. Keyed, so turning the phone
+  // moves the same one: a half-filled form, or Undo, is still there.
+  const wide = useMediaQuery("(min-width: 48rem)");
+  const offerGoing = shareEvent && goingSlot ? <Fragment key="going">{goingSlot}</Fragment> : null;
+  const titleBlock = (
+    <TicketTitleBlock
+      key="title"
+      // The reference is a machine code: mono, so 0 and O read apart.
+      eyebrow={orderLine}
+      title={order.eventTitle}
+      when={startsAt ? ticketWhenLine(startsAt, order.eventEndsAt, order.eventTimeZone, order.eventState) : undefined}
+      where={venueLine || undefined}
+    >
+      {emailSlot && <div className="body-s pt-1 text-muted">{emailSlot}</div>}
+    </TicketTitleBlock>
+  );
+  const totalPaid = paid ? `${formatAudExact(order.totalCents)}${order.buyerFeeCents > 0 ? " incl. fees" : ""}` : "Free";
 
   return (
     <div data-my-ticket="" className="@container">
-      <div className={ticketPageClass}>
+      <div data-my-ticket-layout="" className={ticketPageClass}>
         {/*
-          The tickets come first (above the title on phones, left of it from 768), so nothing here is a heading:
-          the page's first heading is its h1. The section is a named region instead, and each ticket's title
-          (the event's name, as the h1) isn't a heading. A group ticket's people each have one: the name counts them.
+          The ticket first, then the details, at every width (the frames' reading order on phones). The tickets are a
+          named region, and each ticket's title (the event's name) isn't a heading: the h1 beside it names the event.
+          A group ticket's people each have one: the name counts them.
         */}
         <section
           ref={ticketsRef}
           // Focus comes here (by script only) when the control that had it goes: Cancel send.
           tabIndex={-1}
           aria-label={order.tickets.some((ticket) => ticket.group) ? `Your tickets (${count})` : "Your tickets"}
-          className={`${ticketColumnClass(offer ? "waiting" : shown?.kind === "sent" ? "sent" : "default")} outline-offset-4`}
+          className={`${ticketColumnClass(offer ? "waiting" : sentShown ? "sent" : "default")} outline-offset-4`}
         >
           {count > 1 && (
             <div className="-my-2 flex items-center justify-between gap-3 print:hidden" data-ticket-pager="">
@@ -340,11 +374,11 @@ export default function MyTicketView({
                     // Still the buyer's until it's accepted (decision D4).
                     holderName={order.buyerName}
                     toName={entry.ticket.transfer.toName ?? ""}
-                    detail={`Back to you ${dayTimeLine(entry.ticket.transfer.expiresAt, zone)} if it isn’t accepted`}
+                    detail={`Back to you ${dayTimeLine(entry.ticket.transfer.expiresAt, zone)}`}
                     headingLevel={null}
                   />
                 ) : entry.kind === "live" ? (
-                  <FullTicket {...ticketProps(entry.ticket, entry.number)} headingLevel={null} />
+                  <FullTicket {...ticketProps(entry.ticket, entry.number)} headingLevel={null} onShowFull={() => openFullScreen(entry.number)} />
                 ) : (
                   // Sent and accepted: no QR, no code, ever.
                   <FullTicket
@@ -353,8 +387,9 @@ export default function MyTicketView({
                     typeName={entry.sent.ticketTypeName}
                     group={entry.sent.group}
                     seat={entry.sent.seat}
-                    // Now the friend's (decision D4).
-                    holderName={entry.sent.holderName}
+                    // The buyer's name, as Latte's Sent frame draws it ("Alex Chen · Second release · Now Sam's ticket"):
+                    // the banner and the line beside it say whose it is now.
+                    holderName={order.buyerName}
                     toName={entry.sent.holderName ?? ""}
                     detail={`${entry.sent.holderName || "They"} accepted on ${formatDayMonth(entry.sent.acceptedAt, zone)}. This ticket is now theirs.`}
                     headingLevel={null}
@@ -382,93 +417,93 @@ export default function MyTicketView({
               {shown.sent.acceptedByMaskedEmail && <p className="break-words">Accepted with {shown.sent.acceptedByMaskedEmail}, not the address you sent it to.</p>}
             </div>
           )}
-          {showable && (
-            <>
-              <button type="button" onClick={() => setFullScreen({ open: true, start: Math.max(currentSlide, 0) })} className={showTicketClass}>
-                Show ticket <span aria-hidden="true">→</span>
-                {count > 1 && <span className="sr-only"> {showable.number} of {count}</span>}
-              </button>
-              {/* The wallet badges are the shown ticket's: Apple's then Google's, 48 tall, side by side. */}
-              {walletFor(showable.number, "")}
-              {/* Apple's badge rules: say how to add the pass from a device without Wallet. */}
-              {hasWallet && order.wallet?.apple && <p className="text-xs leading-4 text-muted print:hidden">{appleWalletDeviceNote("page", count)}</p>}
-            </>
-          )}
+          {/* The shown ticket's wallet badges (Apple's then Google's, 48 tall, side by side), under it. */}
+          {showable && walletFor(showable.number, "")}
+          {/* Apple's badge rules: say how to add the pass from a device without Wallet. */}
+          {showable && hasWallet && order.wallet?.apple && <p className="text-xs leading-4 text-muted print:hidden">{appleWalletDeviceNote("page", count)}</p>}
         </section>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-6">
-          {/* The reference is a machine code: mono, so 0 and O read apart. */}
-          <TicketTitleBlock
-            eyebrow={orderLine}
-            title={order.eventTitle}
-            when={startsAt ? ticketWhenLine(startsAt, order.eventEndsAt, order.eventTimeZone, order.eventState) : undefined}
-            where={venueLine || undefined}
-          >
-            {emailSlot}
-          </TicketTitleBlock>
+        <div data-ticket-details="" className="flex min-w-0 flex-1 flex-col gap-6">
+          {wide ? [titleBlock, offerGoing] : [offerGoing, titleBlock]}
 
-          {calendar && holdsAny && (
+          {shareEvent && order.eventSlug && (
+            <ShareStoryBox
+              event={shareEvent}
+              inviteTitle={order.eventTitle}
+              inviteDate={startsAt ? ticketInfoWhen(startsAt, order.eventEndsAt, order.eventTimeZone, order.eventState).date : ""}
+            />
+          )}
+
+          {holdsAny && !sentShown && calendar && (
             <TicketCalendarCard
               links={calendar}
               subtitle={startsAt ? `${order.eventTitle} · ${ticketStubDate(startsAt, order.eventTimeZone)}, ${ticketStubTime(startsAt, order.eventEndsAt, order.eventTimeZone)}` : order.eventTitle}
             />
           )}
 
-          {venue && holdsAny && <TicketGettingThere venue={venue} event={listedEvent} />}
+          {holdsAny && !sentShown && venue && <TicketGettingThere venue={venue} event={listedEvent} />}
+
+          <TicketBeforeYouGo items={beforeYouGo} />
 
           <TicketDetailsCard
             rows={[
-              { label: "Ticket", value: ticketSummary },
-              { label: "Order", value: <span className="font-mono">{order.reference}</span> },
-              {
-                label: "Total paid",
-                value: <span className="label-button tabular-nums">{paid ? `${formatAud(order.totalCents)} incl. fees` : "Free"}</span>,
-                ruled: true,
-              },
+              ...(shownTicket && shown ? [{ label: "Ticket", value: `${ticketNameWithGroup(shownTicket.ticketTypeName, shownTicket.group)} · ${shown.number} of ${count}` }] : []),
+              { label: "Order", value: order.reference },
+              { label: "Total paid", value: totalPaid, ruled: true },
             ]}
             actions={
-              <>
-                {eventPath && (
-                  <Link href={eventPath} className={quietLinkClass}>
-                    View event page <span aria-hidden="true">&nbsp;→</span>
-                  </Link>
-                )}
-                {manageRows.length > 0 && (
-                  <button type="button" onClick={() => setSheet("manage")} className={quietLinkClass}>
+              sentShown ? (
+                <button type="button" aria-haspopup="dialog" onClick={() => setSheet("receipt")} className={quietLinkClass}>
+                  View receipt
+                </button>
+              ) : (
+                <>
+                  {eventPath && (
+                    <Link href={eventPath} className={quietLinkClass}>
+                      View event page <span aria-hidden="true">&nbsp;→</span>
+                    </Link>
+                  )}
+                  <button type="button" aria-haspopup="dialog" onClick={() => setSheet("manage")} className={quietLinkClass}>
                     Manage order
                   </button>
-                )}
-                {paid && (
-                  <button type="button" onClick={() => setSheet("receipt")} className={quietLinkClass}>
-                    View receipt
-                  </button>
-                )}
-              </>
+                </>
+              )
             }
           />
 
-          {/* Who's Going lives on the event page (the owner, 4 Dec: kept although the 1201 frames leave it off). */}
-          {eventPath && holdsAny && (
-            <ButtonLink variant="outline" size="md" href={`${eventPath}#whos-going`} className="w-full sm:w-auto sm:self-start print:hidden">
-              Add yourself to Who&rsquo;s Going
-            </ButtonLink>
-          )}
+          <p className="body-s text-muted">
+            Need a hand?{" "}
+            <a href={`mailto:${SUPPORT_EMAIL}`} className="underline-offset-2 hover:underline">
+              {SUPPORT_EMAIL}
+            </a>
+            {refunds && <> · {refunds.replace(/\.$/, "")} — you’re still covered by Australian Consumer Law.</>}
+          </p>
+        </div>
+      </div>
 
-          <div className="body-s flex flex-col gap-1 text-muted">
-            <p>
-              Need a hand?{" "}
-              <a href={`mailto:${SUPPORT_EMAIL}`} className="underline underline-offset-2">
-                {SUPPORT_EMAIL}
-              </a>
-            </p>
-            {/* The event's refund policy (the API sends it for listed events only). */}
-            {refunds && (
-              <div data-refund-policy="" className="flex flex-col gap-1">
+      <ManageOrderSheet
+        open={sheet === "manage"}
+        // Only if it's still the one open: its dialog's close event comes after View receipt has opened the receipt.
+        onClose={() => setSheet((open) => (open === "manage" ? null : open))}
+        subtitle={`Order ${order.reference} · ${count} ${count === 1 ? "ticket" : "tickets"}`}
+        rows={manageRows}
+        note={refunds ? `${refunds} ${REFUND_ACL_STATEMENT}` : undefined}
+      />
+      <Sheet open={sheet === "receipt"} onClose={() => setSheet((open) => (open === "receipt" ? null : open))} title="Receipt" subtitle={`Order ${order.reference}`}>
+        <TicketOrderSummary
+          reference={order.reference}
+          orderedAt={order.createdAt}
+          ticketsLabel={ticketsLabel}
+          amounts={{ subtotalCents: order.subtotalCents, buyerFeeCents: order.buyerFeeCents, supportCents: order.supportCents, totalCents: order.totalCents }}
+          notes={
+            // The event's refund policy (the API sends it for listed events only).
+            refunds ? (
+              <div data-refund-policy="" className="flex flex-col gap-2">
                 <p>
                   <span className="font-semibold text-foreground">Refund policy:</span> {refunds}
                 </p>
-                {order.supportCents !== undefined && order.supportCents > 0 && <p>{SUPPORT_REFUND_NOTE}</p>}
                 <p>{REFUND_ACL_STATEMENT}</p>
+                {order.supportCents !== undefined && order.supportCents > 0 && <p>{SUPPORT_REFUND_NOTE}</p>}
                 <p>
                   To ask for one, use{" "}
                   <Link href="/refunds" className="text-foreground underline underline-offset-2">
@@ -477,25 +512,12 @@ export default function MyTicketView({
                   .
                 </p>
               </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <OrderReceiptSheet
-        open={sheet === "receipt"}
-        onClose={() => setSheet(null)}
-        reference={order.reference}
-        ticketsLabel={ticketsLabel}
-        amounts={{ subtotalCents: order.subtotalCents, buyerFeeCents: order.buyerFeeCents, supportCents: order.supportCents, totalCents: order.totalCents }}
-      />
-      <ManageOrderSheet
-        open={sheet === "manage"}
-        onClose={() => setSheet(null)}
-        subtitle={`Order ${order.reference} · ${count} ${count === 1 ? "ticket" : "tickets"}`}
-        rows={manageRows}
-        note={refunds ? `${refunds} ${REFUND_ACL_STATEMENT}` : undefined}
-      />
+            ) : order.supportCents !== undefined && order.supportCents > 0 ? (
+              <p>{SUPPORT_REFUND_NOTE}</p>
+            ) : undefined
+          }
+        />
+      </Sheet>
       <TicketFullScreen
         open={fullScreen.open && tickets.length > 0}
         start={fullScreen.start}
@@ -547,7 +569,7 @@ function OfferControls({
         </Button>
       )}
       {error && (
-        <p role="alert" className="body-s text-danger">
+        <p role="alert" className="body-s text-danger error-icon">
           {error}
         </p>
       )}

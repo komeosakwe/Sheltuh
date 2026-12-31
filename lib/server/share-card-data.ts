@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { isApiConfigured } from "@/lib/api/client";
 import { getEventBySlug } from "@/lib/data";
 import { getSampleOrganiser } from "@/lib/sample-organisers";
-import { BRAND_CARD_ID, cardVersion, eventCardDetail, SHARE_CARD_SIZE } from "@/lib/share-card";
+import { BRAND_CARD_ID, cardVersion, SHARE_CARD_SIZE } from "@/lib/share-card";
 import type { EventShareFields, OrganiserShareFields } from "@/lib/share-metadata";
 import { getDeps } from "./deps";
 import { redactForLog } from "./email-address";
@@ -126,11 +126,6 @@ export async function readDemoPhoto(imageUrl: string): Promise<Uint8Array | null
   }
 }
 
-/** The card id that goes with an event: new whenever its title, date, place or photo changes. */
-export function eventCardId(event: EventShareFields): string {
-  return cardVersion(event.title, eventCardDetail(event), event.imageUrl);
-}
-
 /** The card id that goes with an organiser: new whenever their name or logo changes. */
 export function organiserCardId(organiser: OrganiserShareFields): string {
   return cardVersion(organiser.displayName, organiser.logoVersion);
@@ -167,14 +162,18 @@ export async function readEventCardPhoto(slug: string, event: EventShareFields):
   }
 }
 
-/** The organiser a card is for, or null: unknown, not approved, not a uuid, or an error (logged without details). */
-export async function readOrganiserForCard(organiserId: string): Promise<OrganiserShareFields | null> {
+/**
+ * The organiser a card is for (`idOrSlug` from the page's address), or null:
+ * unknown, not approved, neither a uuid nor a slug, or an error (logged
+ * without details).
+ */
+export async function readOrganiserForCard(idOrSlug: string): Promise<OrganiserShareFields | null> {
   try {
     if (!isApiConfigured) {
-      const sample = getSampleOrganiser(organiserId);
-      return sample ? { organiserId, displayName: sample.profile.displayName, description: sample.profile.description } : null;
+      const sample = getSampleOrganiser(idOrSlug);
+      return sample ? { organiserId: idOrSlug, displayName: sample.profile.displayName, description: sample.profile.description } : null;
     }
-    return await findPublicOrganiserShare(getDeps().db, organiserId);
+    return await findPublicOrganiserShare(getDeps().db, idOrSlug);
   } catch (err) {
     logFailure("Organiser", err);
     return null;

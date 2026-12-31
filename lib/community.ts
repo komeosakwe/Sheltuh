@@ -1,9 +1,10 @@
 import { isApiConfigured } from "@/lib/api/client";
 import { listPublicEvents } from "@/lib/api/public-events";
 import { getUpcomingEvents, isUpcomingEvent } from "@/lib/data";
+import { CITY_RADIUS_KM, cityBySlug, type CitySlug } from "@/lib/cities";
 import { categoryLabel } from "@/lib/event-card";
+import { onePerGroup } from "@/lib/event-group";
 import { distanceKm } from "@/lib/geo";
-import { NEAR_FRAME_RADIUS_KM } from "@/lib/map-near";
 import { bySoonest } from "@/lib/home-sections";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import type { StateCode } from "@/lib/time-zones";
@@ -52,12 +53,19 @@ export interface CommunityCity {
   centre: Coordinates;
 }
 
-/** The proposal's Scenes by city, in its order. */
+/** A city with a listing page (lib/cities.ts), with its centre from there, so the two can't drift. */
+function pageCity(slug: CitySlug): CommunityCity {
+  const city = cityBySlug(slug);
+  if (!city) throw new Error(`lib/community.ts: no city ${slug} in lib/cities.ts`);
+  return { name: city.label, state: city.state, centre: city.centre };
+}
+
+/** The proposal's Scenes by city, in its order. Adelaide has no listing page (yet), so its centre is here. */
 export const COMMUNITY_CITIES: readonly CommunityCity[] = [
-  { name: "Melbourne", state: "VIC", centre: { lat: -37.8136, lng: 144.9631 } },
-  { name: "Sydney", state: "NSW", centre: { lat: -33.8688, lng: 151.2093 } },
-  { name: "Brisbane", state: "QLD", centre: { lat: -27.4698, lng: 153.0251 } },
-  { name: "Perth", state: "WA", centre: { lat: -31.9523, lng: 115.8613 } },
+  pageCity("melbourne"),
+  pageCity("sydney"),
+  pageCity("brisbane"),
+  pageCity("perth"),
   { name: "Adelaide", state: "SA", centre: { lat: -34.9285, lng: 138.6007 } },
 ];
 
@@ -66,7 +74,7 @@ const CITY_CATEGORIES_MAX = 3;
 
 export interface CityScene {
   city: CommunityCity;
-  /** The city's upcoming events, soonest first. */
+  /** The city's upcoming events, soonest first, one with several dates there once. */
   events: SheltuhEvent[];
   /** Their categories' labels, most events first (ties: the label), at most three. */
   categories: string[];
@@ -80,20 +88,24 @@ export interface CityScenes {
 
 /**
  * Each city's upcoming events: those whose position (`positionOf`: the venue's pin, else its
- * suburb's centre) is within NEAR_FRAME_RADIUS_KM (25 km, the radius Nearby frames around a
- * place) of the city's centre. An event that can't be placed counts nowhere, and `allPlaced`
- * says whether any couldn't. Pure.
+ * suburb's centre) is within CITY_RADIUS_KM (lib/cities.ts: 25 km, the city pages' rule, and
+ * the radius Nearby frames around a place) of the city's centre. An event that can't be placed
+ * counts nowhere, and `allPlaced` says whether any couldn't. Pure.
  */
 export function cityScenes(
   events: readonly SheltuhEvent[],
   positionOf: (event: SheltuhEvent) => Coordinates | null,
+  now: Date = new Date(),
 ): CityScenes {
   const placed = events.map((event) => ({ event, position: positionOf(event) }));
   const scenes = COMMUNITY_CITIES.map((city) => {
-    const near = placed
-      .filter(({ position }) => position !== null && distanceKm(city.centre, position) <= NEAR_FRAME_RADIUS_KM)
-      .map(({ event }) => event)
-      .sort(bySoonest);
+    const near = onePerGroup(
+      placed
+        .filter(({ position }) => position !== null && distanceKm(city.centre, position) <= CITY_RADIUS_KM)
+        .map(({ event }) => event)
+        .sort(bySoonest),
+      now,
+    );
     const tally = new Map<string, number>();
     for (const event of near) tally.set(categoryLabel(event), (tally.get(categoryLabel(event)) ?? 0) + 1);
     const categories = [...tally]

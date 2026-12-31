@@ -1,11 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import ContentPage, { ContentSection } from "@/components/ContentPage";
 import { DETAILS_VISIBLE_MONTHS } from "@/lib/buyer-details";
 import { DELETE_ACCOUNT_PATH, SUPPORT_EMAIL } from "@/lib/contact";
 import { CHECK_IN_LOG_MONTHS } from "@/lib/retention";
+import { staticPageMetadata } from "@/lib/share-metadata";
 
-export const metadata: Metadata = { title: "Privacy Policy — Sheltüh" };
+/** Its own title and description, with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
+export function generateMetadata(_props: PageProps<"/privacy">, parent: ResolvingMetadata): Promise<Metadata> {
+  return staticPageMetadata({ title: "Privacy Policy — Sheltüh", description: "Sheltüh’s Privacy Policy: what we collect, why, and who else sees it.", path: "/privacy" }, parent);
+}
 
 export default function PrivacyPage() {
   return (
@@ -115,9 +119,9 @@ export default function PrivacyPage() {
         </ul>
         <p>
           You can remove yourself from an event at any time on its page. You can change your display
-          name, or delete your Who&rsquo;s Going profile to leave every event at once, on your{" "}
-          <Link href="/account">account page</Link>. To report a display name that shouldn&rsquo;t be
-          there, email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+          name on your <Link href="/profile">profile page</Link>, or delete your Who&rsquo;s Going
+          profile to leave every event at once on your <Link href="/account">account page</Link>.
+          To report a display name that shouldn&rsquo;t be there, email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </p>
       </ContentSection>
       <ContentSection title="Messages" id="messages">
@@ -344,8 +348,8 @@ export default function PrivacyPage() {
           Vercel handles the address as described in its own privacy policy.
         </p>
         <p>
-          We don&rsquo;t use this for advertising, we don&rsquo;t sell it, and it isn&rsquo;t shared
-          with ad networks. Pages for Sheltüh&rsquo;s own administrators aren&rsquo;t measured. A link
+          We don&rsquo;t use what PostHog and Vercel collect for advertising, we don&rsquo;t sell it,
+          and it isn&rsquo;t shared with ad networks. Pages for Sheltüh&rsquo;s own administrators aren&rsquo;t measured. A link
           we share may carry a campaign tag (such as <code>utm_source=instagram</code>) so we can see
           which of our posts brought you here.
         </p>
@@ -355,18 +359,96 @@ export default function PrivacyPage() {
           account by emailing <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </p>
       </ContentSection>
+      <ContentSection title="Google Analytics and Google Ads" id="google">
+        {/* Keep this true to lib/google-tag.ts (where the tag loads, what the sale carries) and to the
+            tags set up in the Google Tag Manager container (docs/architecture.md, "Google Tag Manager"). */}
+        <p>
+          On our public pages, such as the home page, event pages and search, we use Google Tag
+          Manager, Google Analytics and Google Ads to measure visits and to see which of our ads led to
+          ticket sales. Google sets cookies in your browser to do this.
+        </p>
+        <p>
+          Google receives the pages you visit, your device and browser type, your approximate location
+          (worked out from your IP address) and, when you buy tickets, the event, the number of tickets
+          and the amount paid. We never send Google your name, email address or phone number, your
+          order number or your ticket codes, and web addresses are cut down first so links with a
+          private code or token in them aren&rsquo;t sent.
+        </p>
+        <p>
+          Google&rsquo;s tags don&rsquo;t load on account, ticket, checkout, messages or admin pages, or
+          for organisers&rsquo; dashboards. The one exception is the page that confirms your order, straight
+          after you pay, so the sale can be counted.
+        </p>
+        <p>
+          To opt out, turn on Do Not Track or Global Privacy Control in your browser (Google&rsquo;s tags
+          then don&rsquo;t load), change your ad settings at{" "}
+          <a href="https://myadcenter.google.com" rel="noopener noreferrer">
+            myadcenter.google.com
+          </a>
+          , block or clear cookies in your browser, or install the{" "}
+          <a href="https://tools.google.com/dlpage/gaoptout" rel="noopener noreferrer">
+            Google Analytics opt-out browser add-on
+          </a>
+          . Google&rsquo;s own privacy policy applies to what it collects, and Google may process it
+          outside Australia.
+        </p>
+      </ContentSection>
+      <ContentSection title="Error reports" id="error-reports">
+        {/* Keep this true to lib/sentry/ and the Sentry project's settings (docs/DEPLOYMENT.md, "Error tracking (Sentry)"). */}
+        <p>
+          When something breaks on Sheltüh, we send a report to <strong>Sentry</strong> so we can find
+          and fix it. It says what failed, which page it was on, your browser and device type, and the
+          steps just before it, such as the pages and buttons used. It doesn&rsquo;t record your screen
+          or what you type.
+        </p>
+        <p>
+          Before a report is sent, we take out cookies, web address parameters, and the email
+          addresses, codes and order numbers we can recognise. Sentry receives your IP address with a
+          report, as any website does, and is set not to keep it. The reports are stored in Germany.
+          We only use them to fix problems, so opting out of usage analytics doesn&rsquo;t turn them
+          off.
+        </p>
+      </ContentSection>
+      <ContentSection title="Sales contacts" id="sales-contacts">
+        {/* Keep this true to lib/server/sales-sync.ts and sales-claude.ts (docs/architecture.md, "Sales tracker: Gmail"). */}
+        <p>
+          If we contact you about hosting, events at your venue, sponsoring or funding, we keep your
+          name, business, contact details, our notes (such as the kind of events you run and what
+          working together could be worth), and a short history of when we were in touch and what you
+          said. We get these from you, from public sources such as your website, from people who
+          introduce us, or from emails between us. If you have a host account on Sheltüh, we may link
+          it to see how many live events you have, when the next one is and how many tickets
+          you&rsquo;ve sold. That never includes who bought them.
+        </p>
+        <p>
+          We use <strong>Claude</strong>, an AI service made by Anthropic, to sort those emails. It
+          reads your replies, and the subject and opening lines of emails we send, and writes a
+          one-line summary. We take out the email addresses and phone numbers we can recognise first.
+          Anthropic stores this in the United States and may process it in other countries.
+        </p>
+        <p>
+          We never use this for tickets, orders or messages on Sheltüh. If you ask us to stop, we
+          stop. To see, correct or delete what we hold, email{" "}
+          <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. If we delete your details, we
+          keep only a scrambled copy of your email address, or of your phone number if that&rsquo;s
+          all we had, so we don&rsquo;t contact you again.
+        </p>
+      </ContentSection>
       <ContentSection title="Who we share it with">
         <p>
           We use service providers to run Sheltüh — for hosting, sign-in, our database (located in Sydney),
-          payments, usage analytics and sending email. They only handle data on our behalf. Organisers see
+          payments, usage analytics, error reports, sending email and sorting our{" "}
+          <a href="#sales-contacts">sales emails</a>. They only handle data on our behalf. Organisers see
           who bought tickets to their own events (see{" "}
           <a href="#organiser-orders">What organisers see</a>). We don’t sell your personal information.
         </p>
       </ContentSection>
       <ContentSection title="Marketing email">
         <p>
-          We’ll only send you marketing email if you’ve agreed to it, and every message will have a
-          way to unsubscribe. Ticket and account emails are not marketing.
+          We’ll only send you marketing email if you’ve agreed to it. The exception is businesses: we
+          may email a publicly listed business address about hosting, venues, sponsoring or funding, where it
+          relates to that person’s work. Every message will have a way to opt out. Ticket and account
+          emails are not marketing.
         </p>
       </ContentSection>
       <ContentSection title="Your choices" id="your-choices">

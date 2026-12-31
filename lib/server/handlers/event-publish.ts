@@ -1,9 +1,12 @@
 import type { PublishEventConflictCode, PublishEventResponse, PublishEventReviewReason } from "@/lib/api/types";
+import { storedTicketingLinkErrors, TICKETING_LINK_REFUSED } from "@/lib/event-sections";
 import { ticketProviderName } from "@/lib/ticketing";
 import { requireCaller } from "../auth";
 import { sendReviewEmailsSoon, sendSelfPublishEmailsSoon } from "../email-outbox";
 import { HttpError, okPrivate } from "../http";
 import { locationRequired } from "../location-refusal";
+import { refuseWithoutLogo } from "../logo-refusal";
+import { refuseIncompleteListing } from "../listing-refusal";
 import { PAYOUTS_REQUIRED_TO_PUBLISH, payoutsRefused, payoutsRequired } from "../payouts-refusal";
 import type { Handler } from "../route";
 import type { EventRecord } from "../types";
@@ -73,6 +76,22 @@ export function needsTicketLinkReview(event: Pick<EventRecord, "ticketingMode" |
 }
 
 /**
+ * Belt and braces: a Sheltüh-ticketed draft or rejected event whose saved
+ * sections link to a ticketing site (the edits refuse that, refuseKeptTicketingLinks
+ * and parseEventSections, but an event saved before they did may have them)
+ * isn't published or sent to review: 409 with fieldErrors naming each link
+ * (TICKETING_LINK_REFUSED), nothing written. The organiser removes them in
+ * the editor. Not for an event already published or in review (the publish
+ * changes nothing then).
+ */
+function refuseTicketingLinks(event: Pick<EventRecord, "status" | "ticketingMode" | "sections">): void {
+  if (event.status !== "draft" && event.status !== "rejected") return;
+  if ((event.ticketingMode ?? "sheltuh") !== "sheltuh") return;
+  const links = storedTicketingLinkErrors(event.sections);
+  if (Object.keys(links).length > 0) throw new HttpError(409, TICKETING_LINK_REFUSED, links);
+}
+
+/**
  * POST /api/events/[eventId]/publish — an approved organiser's draft or
  * rejected event goes live now (private.publish_event: logged `approved` by
  * the organiser's own account; their followers are emailed, and the admins
@@ -93,13 +112,23 @@ export function needsTicketLinkReview(event: Pick<EventRecord, "ticketingMode" |
  * (a paid Sheltüh ticket type, payouts not set up), `event_ended`,
  * `in_review` (already waiting), `event_changed` (its ticket link changed
  * after it was read here: try again), `location_required` (no confirmed venue
- * location: the organiser's pin; fieldErrors.location). The emails are sent after the
- * response (Deps.defer).
+ * location: the organiser's pin; fieldErrors.location); without a `code`, a
+ * Sheltüh-ticketed event's sections linking to a ticketing site
+ * (refuseTicketingLinks). 400 `code: "logo_required"` (fieldErrors.logo): a
+ * draft or rejected event whose organiser has no profile picture (logo) yet
+ * (refuseWithoutLogo). 400 `code: "listing_incomplete"` (fieldErrors on
+ * `summary`, `accessDetails`, `description`, `ageRestriction`): a draft or
+ * rejected event missing what a listing needs (refuseIncompleteListing,
+ * lib/listing-requirements.ts), checked after the logo. The emails are sent
+ * after the response (Deps.defer).
  */
 export const publishEvent: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
   const organiser = await requireApprovedOrganiser(deps.db, caller);
   const event = await requireOwnEvent(deps.db, organiser.organiserId, eventId);
+  refuseTicketingLinks(event);
+  refuseWithoutLogo(organiser, event);
+  await refuseIncompleteListing(deps.db, event);
 
   // The link judged here is passed on; private.publish_event refuses ('stale') if the stored one differs.
   const externalUrl = event.ticketingMode === "external" ? (event.externalTicketUrl ?? null) : null;
@@ -131,6 +160,8 @@ export const publishEvent: Handler<{ eventId: string }> = async (req, { eventId 
       throw locationRequired();
     case "published":
       sendSelfPublishEmailsSoon(deps);
+      // Live now: a page cached while it wasn't (an organiser who opened its link early) is stale.
+      deps.revalidateEventPages();
       break;
     case "submitted":
       sendReviewEmailsSoon(deps, "event_review");

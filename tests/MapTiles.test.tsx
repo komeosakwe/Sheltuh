@@ -11,13 +11,25 @@ import type { SheltuhEvent } from "@/lib/types";
  * organiser's pin map, and reads the tile <img> URLs Leaflet asks for.
  */
 
+/** Each address the map writes (history.replaceState). */
 const replace = vi.fn();
+/** Navigating with the router: the map never does for its own address. */
+const navigate = vi.fn();
 let params = new URLSearchParams();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace, push: vi.fn() }),
+  useRouter: () => ({ replace: navigate, push: navigate }),
   usePathname: () => "/map",
   useSearchParams: () => params,
 }));
+
+const replaceState = window.history.replaceState.bind(window.history);
+beforeEach(() => {
+  replaceState(null, "", "/map");
+  vi.spyOn(window.history, "replaceState").mockImplementation((state, title, url) => {
+    replace(String(url));
+    replaceState(state, title, url);
+  });
+});
 
 let mockEvents: SheltuhEvent[] = [];
 vi.mock("@/lib/data", async (importOriginal) => {
@@ -136,6 +148,7 @@ describe("/map without NEXT_PUBLIC_MAPBOX_TOKEN", () => {
 
   it("keeps a ?tiles= parameter out of the URL it writes", async () => {
     params = new URLSearchParams("tiles=mapbox-dark");
+    replaceState(null, "", "/map?tiles=mapbox-dark");
     await renderSceneMap();
     await waitFor(() => expect(replace).toHaveBeenCalled());
     expect(replace.mock.calls.at(-1)?.[0]).not.toContain("tiles=");

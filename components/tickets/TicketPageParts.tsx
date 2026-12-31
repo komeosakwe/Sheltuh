@@ -2,14 +2,16 @@ import { useId, type ReactNode } from "react";
 import { ticketCardClass, ticketCardTitleClass } from "@/components/tickets/TicketCalendarCard";
 
 /**
- * The parts the ticket pages share (Latte's 1201 frames: My ticket, a received ticket): the title block on the
- * right (an orange Mono eyebrow, the event as the h1, its date and venue in Mono) and the Ticket details card.
+ * The parts the ticket pages share (Latte's 1201 frames: My ticket, MyTicketView, and a received ticket,
+ * ReceivedTicket): the layout, the ticket's column, the title block on the right (an orange Mono eyebrow, the event
+ * as the h1, its date and venue in Mono) and the Ticket details card.
  */
 
 /**
- * The ticket pages' layout: the ticket's column and the details beside it from 768 (stacked on phones). The column is
- * 296 from 768 and 360 from 1024; where the page has room (an `@container` round the page at least 896 wide: the 1440
- * frames' 936) a ticket on offer takes 412 and a sent one 558, as Latte's Waiting and Sent frames draw them.
+ * The ticket pages' layout: the ticket's column and the details beside it from 768 (stacked on phones, the ticket
+ * first). The column is 296 from 768 and 360 from 1024; where the page
+ * has room (an `@container` round the page at least 896 wide: the 1440 frames' 936) a ticket on offer takes 412 and
+ * a sent one 558, as Latte's Waiting and Sent frames draw them.
  */
 export const ticketPageClass = "flex flex-col gap-6 md:flex-row md:items-start lg:gap-12";
 const COLUMN_WIDTHS = {
@@ -43,8 +45,16 @@ export function TicketTitleBlock({
       {/* Small orange text: the darker --signal-text on a light page (4.5:1), the frame's orange in Dark. */}
       <p className="font-mono text-sm leading-5 break-words text-signal-text">{eyebrow}</p>
       <h1 className="heading-ticket break-words text-foreground">{title}</h1>
-      {when && <p className="font-mono text-sm leading-5 text-muted">{when}</p>}
-      {where && <p className="font-mono text-sm leading-5 break-words text-muted">{where}</p>}
+      {when && (
+        <p data-ticket-when-line="" className="font-mono text-sm leading-5 text-muted">
+          {when}
+        </p>
+      )}
+      {where && (
+        <p data-ticket-where-line="" className="font-mono text-sm leading-5 break-words text-muted">
+          {where}
+        </p>
+      )}
       {children}
     </div>
   );
@@ -73,7 +83,8 @@ export function TicketDetailsCard({ rows, actions, note }: { rows: TicketDetailR
           </div>
         ))}
       </dl>
-      {actions && <div className="-my-2 flex flex-wrap items-center gap-x-6 print:hidden">{actions}</div>}
+      {/* Side by side from 768; one under the other on phones (the frames). */}
+      {actions && <div className="-my-2 flex flex-col items-start gap-x-6 md:flex-row md:flex-wrap md:items-center print:hidden">{actions}</div>}
       {note && <p className="body-s text-muted">{note}</p>}
     </section>
   );

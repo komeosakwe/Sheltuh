@@ -8,6 +8,7 @@ import { SessionExpiredError } from "@/lib/auth/session-token";
 import { callsTokenFirst, fakeAuthValue, FakeAuthProvider, switchableSession } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 // The suburb table, stubbed: these tests aren't about the suburb (tests/VenueSuburbField.test.tsx is).
 vi.mock("@/lib/location-loader", async () => (await import("./test-utils/locationStub")).locationLoaderStub());
@@ -50,7 +51,8 @@ const BASE_EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "test-event",
   title: "Test Event",
-  description: "A test event.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Venue",
   venueAddress: "1 Test St",
@@ -104,22 +106,43 @@ describe("EventEditor — ticket id collisions after reopening a draft", () => {
     expect(ids.find((id) => id !== "new-1")).not.toBe("new-1");
   });
 
-  it("defaults a new ticket type to the organiser paying the booking fee, and keeps an existing ticket's choice", async () => {
+  // A new ticket type takes the event's Booking fee choice (the card applies to every ticket), not a fixed
+  // "organiser pays".
+  it("gives a new ticket type the event's booking fee choice", async () => {
     updateEventDraft.mockResolvedValue({ ...BASE_EVENT });
     renderEditor();
 
     showStep(2);
     fireEvent.click(screen.getByRole("button", { name: "Add ticket type" }));
-
-    const selects = screen.getAllByLabelText("Who pays the booking fee?") as HTMLSelectElement[];
-    expect(selects.map((s) => s.value)).toEqual(["buyer-pays", "organiser-absorbs"]);
+    // The event has one choice, so no ticket has its own.
+    expect(screen.queryByLabelText("Who pays the booking fee?")).toBeNull();
     fireEvent.change(screen.getAllByLabelText("Name")[1], { target: { value: "VIP" } });
-    fireEvent.change(selects[1], { target: { value: "buyer-pays" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
     const [, input] = updateEventDraft.mock.calls[0];
     expect(input.ticketTypes.map((t: { feePolicy: string }) => t.feePolicy)).toEqual(["buyer-pays", "buyer-pays"]);
+  });
+
+  // Owner's decision: the organiser absorbs the booking fee on a new event until they choose otherwise.
+  it("starts a new event on I absorb it, for its first ticket and one added after", () => {
+    render(
+      <FakeAuthProvider value={fakeAuthValue({ email: "owner@example.com" })}>
+        <EventEditor getToken={vi.fn().mockResolvedValue("token")} onSaved={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+    showStep(2);
+    expect(screen.getByRole("radio", { name: "I absorb it" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Buyer pays" })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add ticket type" }));
+    for (const price of screen.getAllByLabelText("Price (A$)")) fireEvent.change(price, { target: { value: "25" } });
+    // A$25, less 6% + A$0.50.
+    expect([...document.querySelectorAll("[data-ticket-fee-line]")].map((line) => line.textContent)).toEqual([
+      "Buyer pays A$25. You get A$23.",
+      "Buyer pays A$25. You get A$23.",
+    ]);
+    expect(screen.getByRole("radio", { name: "I absorb it" })).toBeChecked();
   });
 });
 
@@ -132,14 +155,14 @@ describe("EventEditor — Melbourne-local date/time inputs, independent of the b
   it("renders start/end inputs in Melbourne time when the runtime's local timezone is UTC", async () => {
     process.env.TZ = "UTC";
     renderEditor();
-    expect(screen.getByLabelText("Start date")).toHaveValue("2026-09-25");
+    expect(screen.getByLabelText("Starts · date")).toHaveValue("2026-09-25");
     expect(screen.getByLabelText("Start time")).toHaveValue("20:00");
   });
 
   it("renders start/end inputs in Melbourne time when the runtime's local timezone is a non-Melbourne zone (America/New_York)", async () => {
     process.env.TZ = "America/New_York";
     renderEditor();
-    expect(screen.getByLabelText("Start date")).toHaveValue("2026-09-25");
+    expect(screen.getByLabelText("Starts · date")).toHaveValue("2026-09-25");
     expect(screen.getByLabelText("Start time")).toHaveValue("20:00");
   });
 
@@ -168,7 +191,7 @@ describe("EventEditor — an event outside Victoria: inputs in its own zone (own
     // 10:00Z is 6:00 pm AWST, 13:00Z 9:00 pm AWST (8:00 pm and 11:00 pm in Melbourne).
     updateEventDraft.mockResolvedValue({ ...BASE_EVENT, suburb: "Perth", state: "WA", timeZone: "Australia/Perth" });
     renderEditor({ suburb: "Perth", state: "WA", timeZone: "Australia/Perth" });
-    expect(screen.getByLabelText("Start date")).toHaveValue("2026-09-25");
+    expect(screen.getByLabelText("Starts · date")).toHaveValue("2026-09-25");
     expect(screen.getByLabelText("Start time")).toHaveValue("18:00");
     expect(screen.getByLabelText("End time")).toHaveValue("21:00");
     expect(screen.getByText("Starts (Perth time)")).toBeInTheDocument();
@@ -186,7 +209,7 @@ describe("EventEditor — an event outside Victoria: inputs in its own zone (own
 
   it("a late Perth start is on Perth's date (11:30 pm Thursday, though Friday in Melbourne)", () => {
     renderEditor({ state: "WA", timeZone: "Australia/Perth", startsAt: "2026-09-24T15:30:00.000Z" });
-    expect(screen.getByLabelText("Start date")).toHaveValue("2026-09-24");
+    expect(screen.getByLabelText("Starts · date")).toHaveValue("2026-09-24");
     expect(screen.getByLabelText("Start time")).toHaveValue("23:30");
   });
 
@@ -214,19 +237,19 @@ describe("EventEditor — session-expiry recovery preserves the form", () => {
     );
 
     // Change a field so we can prove it survives the expiry + recovery round-trip.
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Updated title" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Updated title" } });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(sessionError.message));
     // The field edited above is still there — the expired save never cleared it.
-    expect(screen.getByLabelText("Title")).toHaveValue("Updated title");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Updated title");
 
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "hunter2" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => expect(signIn).toHaveBeenCalledWith("owner@example.com", "hunter2", undefined));
     // Recovery never navigated away — the field is still there after sign-in.
-    expect(screen.getByLabelText("Title")).toHaveValue("Updated title");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Updated title");
     // Said politely, with focus on the button to try again (the sign-in form has gone).
     expect(screen.getByRole("status")).toHaveTextContent("Signed in again. Your changes are still here — save when you’re ready.");
     expect(screen.getByRole("button", { name: "Save draft" })).toHaveFocus();
@@ -247,7 +270,7 @@ describe("EventEditor — never saves as another account", () => {
         <EventEditor getToken={getToken} initial={BASE_EVENT} onSaved={vi.fn()} />
       </FakeAuthProvider>,
     );
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Updated title" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Updated title" } });
     view.rerender(
       <FakeAuthProvider value={auth({ userId: "user-other", email: "other@example.com" })}>
         <EventEditor getToken={getToken} initial={BASE_EVENT} onSaved={vi.fn()} />
@@ -259,7 +282,7 @@ describe("EventEditor — never saves as another account", () => {
     expect(updateEventDraft).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Email")).toHaveValue("owner@example.com");
     expect(screen.getByText(/^You're signed in as a different account/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Title")).toHaveValue("Updated title");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Updated title");
   });
 });
 
@@ -276,7 +299,7 @@ describe("EventEditor — publishing", () => {
     publishEvent.mockResolvedValue({ ...BASE_EVENT, title: "Edited title", status: "published" });
     const { onSaved } = renderEditor({ location: CONFIRMED_PIN_LOCATION });
 
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Edited title" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Edited title" } });
     publish();
 
     await waitFor(() => expect(publishEvent).toHaveBeenCalledTimes(1));
@@ -288,11 +311,11 @@ describe("EventEditor — publishing", () => {
 
   it("publishes nothing while the form has errors (the question closes, the field is focused)", async () => {
     renderEditor({ location: CONFIRMED_PIN_LOCATION });
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "" } });
     publish();
 
     await waitFor(() => expect(screen.getByText("Enter an event title.")).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText("Event name")).toHaveFocus());
     expect(screen.queryByRole("button", { name: "Publish now" })).toBeNull();
     expect(updateEventDraft).not.toHaveBeenCalled();
     expect(publishEvent).not.toHaveBeenCalled();
@@ -316,14 +339,14 @@ const OTHER = { userId: "user-other", email: "other@example.com" };
 
 /** Fills a new event's required fields (its default ticket is a free one, already valid once named). */
 function fillNewEvent() {
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Night Market" } });
+  fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
   fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Stalls and music." } });
   fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Venue" } });
-  fireEvent.change(screen.getByLabelText("Venue address"), { target: { value: "1 Test St" } });
-  fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Fitzroy" } });
-  fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-03-06" } });
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test St" } });
+  fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Fitzroy" } });
+  fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
   fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-  fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-06" } });
+  fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
   fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General Admission" } });
 }
@@ -347,13 +370,13 @@ async function expectRecoveryForOwner() {
 describe("EventEditor — the other-account check on every action", () => {
   it("Publish: someone else signed in by now: nothing is saved or published", async () => {
     const { become } = renderAs(PINNED_EVENT);
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Edited title" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Edited title" } });
     become(OTHER);
     publish();
     await expectRecoveryForOwner();
     expect(updateEventDraft).not.toHaveBeenCalled();
     expect(publishEvent).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Title")).toHaveValue("Edited title");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Edited title");
   });
 
   it("a new event: someone else signed in by now: it isn't created", async () => {
@@ -363,7 +386,7 @@ describe("EventEditor — the other-account check on every action", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await expectRecoveryForOwner();
     expect(createEventDraft).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Title")).toHaveValue("Night Market");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Night Market");
   });
 });
 
@@ -403,7 +426,7 @@ describe("EventEditor — an account change mid-save (after the check, before th
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     session.become(OTHER);
     await expectRecoveryForOwner();
-    expect(screen.getByLabelText("Title")).toHaveValue("Night Market");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Night Market");
   });
 
   it("with no change, the save goes through with the owner's token", async () => {
@@ -416,19 +439,32 @@ describe("EventEditor — an account change mid-save (after the check, before th
   });
 });
 
-describe("EventEditor — explains the booking-fee choice", () => {
-  it("says what the buyer pays and what the organiser receives for each choice, and is tied to the select", () => {
-    renderEditor({
-      ticketTypes: [{ id: "tt-1", name: "GA", priceCents: 3000, quantityAvailable: 10, feePolicy: "buyer-pays" }],
-    } as Partial<EventRecord>);
-    const select = screen.getByLabelText("Who pays the booking fee?");
-    const help = document.getElementById(select.getAttribute("aria-describedby") ?? "");
-    expect(help).not.toBeNull();
-    const text = help?.textContent ?? "";
+describe("EventEditor — what each ticket costs the buyer and brings the organiser", () => {
+  const ticket = (id: string, priceCents: number, feePolicy: "buyer-pays" | "organiser-absorbs") => ({
+    id,
+    name: id,
+    priceCents,
+    quantityAvailable: 10,
+    feePolicy,
+  });
+  const line = (index: number) => document.getElementById(`ticket-${index}-fee-line`);
+
+  it("one line a ticket, for the choice made; the fee itself is explained once, in the Booking fee card", () => {
+    renderEditor({ ticketTypes: [ticket("GA", 3000, "buyer-pays"), ticket("Free", 0, "buyer-pays")] });
+    showStep(2);
     // A$30 ticket: fee 6% + A$0.50 = A$2.30.
-    expect(text).toContain("A$2.30 on this ticket");
-    expect(text).toContain("The buyer pays A$32.30 and you receive the full A$30");
-    expect(text).toContain("the buyer pays just A$30 and the fee comes out of it, so you receive A$27.70");
+    expect(line(0)).toHaveTextContent("Buyer pays A$32.30. You get A$30.");
+    expect(line(1)).toHaveTextContent("No booking fee.");
+    expect(screen.getAllByText(/6%/)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("radio", { name: "I absorb it" }));
+    expect(line(0)).toHaveTextContent("Buyer pays A$30. You get A$27.70.");
+  });
+
+  it("describes the ticket's own choice, where tickets differ", () => {
+    renderEditor({ ticketTypes: [ticket("Early", 2000, "organiser-absorbs"), ticket("GA", 3000, "buyer-pays")] });
+    const selects = screen.getAllByLabelText("Who pays the booking fee?");
+    expect(selects[0]).toHaveAccessibleDescription("Buyer pays A$20. You get A$18.30.");
+    expect(selects[1]).toHaveAccessibleDescription("Buyer pays A$32.30. You get A$30.");
   });
 });
 
@@ -492,6 +528,8 @@ describe("EventEditor — sequential release (opens when the ticket above sells 
     updateEventDraft.mockResolvedValue({ ...BASE_EVENT });
     renderEditor({ ticketTypes: [TIER("a", "First"), TIER("b", "Second", { opensAfterPrevious: true })] });
     showStep(2);
+    // A saved ticket type is a summary row: Edit opens its fields.
+    fireEvent.click(screen.getByRole("button", { name: "Edit First" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Remove this ticket type" })[0]);
     expect(screen.queryByLabelText(LABEL)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
@@ -525,7 +563,8 @@ describe("EventEditor — bold, italic and underline in the description", () => 
     renderEditor({ description: "Doors at seven. Bring ID." });
     const description = screen.getByLabelText("Description") as HTMLTextAreaElement;
     expect(description).toHaveAccessibleDescription(
-      "Shown in About this event. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
+      // The hint, then the word count as read ("5 of 50 words", not "5/50").
+      "What happens, who it’s for and what to expect, in your own words. At least 50 words to publish. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style. 5 of 50 words",
     );
     expect(screen.getByRole("group", { name: "Format text" })).toBeInTheDocument();
 
@@ -547,6 +586,6 @@ describe("EventEditor — bold, italic and underline in the description", () => 
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     const description = screen.getByLabelText("Description");
     await waitFor(() => expect(description).toHaveAttribute("aria-invalid", "true"));
-    expect(description.getAttribute("aria-describedby")).toBe("description-hint description-error");
+    expect(description.getAttribute("aria-describedby")).toBe("description-hint description-count description-error");
   });
 });

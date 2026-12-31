@@ -1,4 +1,3 @@
-import { isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { DEFAULT_AFTER_SIGN_IN, safeNextPath } from "@/lib/safe-next-path";
 import { parseAuthProviders, type OAuthProvider } from "./oauth-providers";
 
@@ -6,6 +5,10 @@ import { parseAuthProviders, type OAuthProvider } from "./oauth-providers";
  * Signing in with Google or Apple: Supabase Auth's hosted OAuth, a full-page
  * redirect with PKCE that comes back to /auth/callback (components/auth/
  * OAuthCallback.tsx), which exchanges the code for a session once.
+ *
+ * Nothing here imports Supabase's SDK (lib/auth/AuthContext.tsx, on every page,
+ * uses this module): the code exchange's errors are read in
+ * lib/auth/oauth-exchange-error.ts.
  */
 
 export {
@@ -83,11 +86,12 @@ const SIGN_IN_METHOD_NAMES: readonly [string, string][] = [
 /**
  * The sign-in methods line on /account: "Email and password, Google". Only
  * the methods named above, in that order; null when none is known.
+ * `separator`: /account gives them a line of their own, "Email and password · Google".
  */
-export function signInMethodsLabel(providers: readonly string[] | undefined): string | null {
+export function signInMethodsLabel(providers: readonly string[] | undefined, separator = ", "): string | null {
   if (!providers) return null;
   const names = SIGN_IN_METHOD_NAMES.filter(([id]) => providers.includes(id)).map(([, name]) => name);
-  return names.length > 0 ? names.join(", ") : null;
+  return names.length > 0 ? names.join(separator) : null;
 }
 
 /**
@@ -164,13 +168,6 @@ const ERROR_KINDS: Record<string, OAuthErrorKind> = {
 export function oauthErrorKind(errorCode: string | null | undefined, error: string | null | undefined): OAuthErrorKind {
   if (errorCode) return Object.hasOwn(ERROR_CODE_KINDS, errorCode) ? ERROR_CODE_KINDS[errorCode] : "unknown";
   if (error) return Object.hasOwn(ERROR_KINDS, error) ? ERROR_KINDS[error] : "unknown";
-  return "unknown";
-}
-
-/** The kind for a failed code exchange (what `completeOAuthSignIn` rejects with). */
-export function oauthExchangeErrorKind(err: unknown): OAuthErrorKind {
-  if (isAuthRetryableFetchError(err)) return "network";
-  if (isAuthError(err) && err.code) return oauthErrorKind(err.code, null);
   return "unknown";
 }
 

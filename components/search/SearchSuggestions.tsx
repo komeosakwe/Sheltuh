@@ -20,10 +20,7 @@ export function suggestionOptionId(listId: string, option: SearchSuggestion): st
  * Below md it sits in the search sheet's flow, under Search, where nothing follows it; from md it
  * floats under the bar, so nothing on the page moves.
  */
-const FLOAT = {
-  lg: "lg:absolute lg:top-full lg:left-0 lg:z-30 lg:mt-2 lg:max-w-md",
-  xl: "xl:absolute xl:top-full xl:left-0 xl:z-30 xl:mt-2 xl:max-w-md",
-} as const;
+const FLOAT = "lg:absolute lg:top-full lg:left-0 lg:z-30 lg:mt-2 lg:max-w-md";
 
 export default function SearchSuggestions({
   id,
@@ -32,11 +29,8 @@ export default function SearchSuggestions({
   activeKey,
   onActivate,
   onPick,
-  floatFrom = "lg",
 }: {
   id: string;
-  /** Where the list starts floating under the bar: the page search's bar is inline from lg, the header's from xl. */
-  floatFrom?: "lg" | "xl";
   open: boolean;
   groups: SearchSuggestionGroup[];
   /** The option the keyboard (or pointer) is on, or null. */
@@ -48,7 +42,7 @@ export default function SearchSuggestions({
     <div
       hidden={!open}
       data-search-suggestions=""
-      className={`w-full rounded-card border border-surface-border bg-card p-2 text-left text-foreground shadow-soft ${FLOAT[floatFrom]}`}
+      className={`w-full rounded-card border border-surface-border bg-card p-2 text-left text-foreground shadow-soft ${FLOAT}`}
     >
       <div id={id} role="listbox" aria-label="Search suggestions" className="flex flex-col gap-2">
         {groups.map((group) => {

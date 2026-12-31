@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
  * The account area in a real browser (live mode, every /api/* request answered here), as Latte's
  * 1120 frames lay it out: the black sidebar from 1024px, the Account tabs row below it (scrolling
  * sideways on a phone without the page doing so), Saved's grid with "Show 6 more", and Messages'
- * list beside (or above) the open conversation. Screenshots go to E2E_SCREENSHOT_DIR when set.
+ * list beside the open conversation, or (on a phone) one at a time. Screenshots go to E2E_SCREENSHOT_DIR when set.
  */
 
 const DAY = 86_400_000;
@@ -148,7 +148,7 @@ test.describe("account area at 1440px", () => {
     await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
   });
 
-  test("the sidebar tucks in to an 80px rail and out again (« / »), and this browser remembers it", async ({ page }) => {
+  test("the sidebar collapses to a single 48px » and opens again (« / »; FINAL 771:15140), and this browser remembers it", async ({ page }) => {
     await signedIn(page);
     await page.goto("/saved");
     const sidebar = page.locator("[data-account-sidebar]");
@@ -159,9 +159,10 @@ test.describe("account area at 1440px", () => {
     await toggle.focus();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(80);
-    // Each place is still a named link.
-    await expect(sidebar.getByRole("link", { name: /^Saved\s*, 12 events$/ })).toHaveAttribute("aria-current", "page");
+    await expect(toggle).toBeFocused();
+    const button = await toggle.boundingBox();
+    expect([button?.width, button?.height]).toEqual([48, 48]);
+    await expect(sidebar.getByRole("navigation", { name: "Account" })).toBeHidden();
     await noSidewaysScroll(page);
     await shot(page, "account-shell-sidebar-collapsed-1440");
 
@@ -172,7 +173,7 @@ test.describe("account area at 1440px", () => {
     expect(await page.evaluate(() => localStorage.getItem("sheltuh:account-sidebar"))).toBe("expanded");
   });
 
-  test("the sidebar's avatar is the member's photo, as the header's: a 48px rounded square (radius 8), tucked in too", async ({ page }) => {
+  test("the sidebar's avatar is the member's photo, as the header's: a 48px rounded square (radius 8)", async ({ page }) => {
     await signedIn(page, { avatar: true });
     await page.goto("/saved");
     const sidebar = page.locator("[data-account-sidebar]");
@@ -190,11 +191,6 @@ test.describe("account area at 1440px", () => {
     // The header's avatar shows the same photo.
     await expect(page.locator("header img[data-member-photo]").first()).toBeVisible();
     await expect(sidebar.getByText("Latte", { exact: true })).toBeVisible();
-
-    await sidebar.getByRole("button", { name: "Account sidebar" }).click();
-    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(80);
-    await expect.poll(loaded).toBe(true);
-    expect(await looks()).toEqual([48, 48, "8px", "cover"]);
   });
 
   test("Profile: its own page in the frame, the current place; the public profile once members can open it", async ({ page }) => {
@@ -205,11 +201,9 @@ test.describe("account area at 1440px", () => {
     // The link goes to the member page, so /profile is its location, not its page.
     await expect(profile).toHaveAttribute("aria-current", "location", { timeout: 60_000 });
     await expect(profile).toHaveAttribute("href", "/members/p1");
-    await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Your profile" })).toBeVisible();
     await expect(page.getByRole("form", { name: "Your profile" }).getByLabel("Display name")).toHaveValue("Latte");
     await expect(page.getByRole("link", { name: "See your public profile" })).toHaveAttribute("href", "/members/p1");
-    // One link to the member page: the card doesn't repeat the head's.
-    await expect(page.getByRole("link", { name: "See your profile as members see it" })).toHaveCount(0);
     // The head keeps to the card's column, so the link sits over the card's right edge.
     const linkBox = await page.getByRole("link", { name: "See your public profile" }).boundingBox();
     const cardBox = await page.getByRole("region", { name: "Your profile" }).boundingBox();
@@ -242,6 +236,8 @@ test.describe("account area at 768px", () => {
     await expect(page).toHaveURL(/\/messages\/c2$/);
     await expect(page.getByRole("heading", { level: 1, name: "High Note" })).toBeVisible();
     await expect(list.getByRole("link", { name: /High Note/ })).toHaveAttribute("aria-current", "page");
+    // Side by side, the list is the way back.
+    await expect(page.locator("#main").getByRole("link", { name: "All messages" })).toBeHidden();
     await noSidewaysScroll(page);
     await shot(page, "account-shell-messages-768");
   });
@@ -250,20 +246,35 @@ test.describe("account area at 768px", () => {
 test.describe("account area at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("the tabs row scrolls sideways (44px tabs), the page doesn't; Settings stacks its cards", async ({ page }) => {
+  test("all five tabs fit (44px tall), and scroll sideways when narrower, the page never does; Settings is one column", async ({ page }) => {
     await signedIn(page);
     await page.goto("/account");
     const tabs = page.locator("[data-account-tabs]");
     await expect(tabs.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page", { timeout: 60_000 });
     const row = tabs.locator("ul");
-    const [scrollWidth, clientWidth] = await row.evaluate((el) => [el.scrollWidth, el.clientWidth]);
-    expect(scrollWidth).toBeGreaterThan(clientWidth);
+    const widths = () => row.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    // With all three counts showing.
+    await expect(tabs.locator("[data-account-count]")).toHaveCount(3);
+    const phone = await widths();
+    expect(phone.scroll).toBe(phone.client);
+    // With room to spare: other browsers draw the same words a few pixels wider.
+    const gaps = await tabs.getByRole("link").evaluateAll((links) => {
+      const boxes = links.map((link) => link.getBoundingClientRect());
+      return boxes.slice(1).map((box, i) => box.left - boxes[i].right);
+    });
+    expect(Math.min(...gaps)).toBeGreaterThan(7);
+    await page.setViewportSize({ width: 320, height: 844 });
+    const narrow = await widths();
+    expect(narrow.scroll).toBeGreaterThan(narrow.client);
     for (const link of await tabs.getByRole("link").all()) {
       expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     }
-    // The current tab is scrolled into reach by the keyboard: focus it and it's in view.
-    await tabs.getByRole("link", { name: "Settings" }).focus();
-    await expect(tabs.getByRole("link", { name: "Settings" })).toBeInViewport();
+    // Narrower, the row starts with the current tab in view.
+    await page.reload();
+    await expect(tabs.locator("[data-account-count]")).toHaveCount(3);
+    await expect(tabs.getByRole("link", { name: "Settings" })).toBeInViewport({ ratio: 1 });
+    await noSidewaysScroll(page);
+    await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("region", { name: "Sign-in" }).getByRole("button", { name: "Sign out" })).toBeVisible();
     await noSidewaysScroll(page);
     await shot(page, "account-shell-settings-390");
@@ -276,7 +287,7 @@ test.describe("account area at 390px", () => {
     await expect(tabs.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page", { timeout: 60_000 });
     await tabs.getByRole("link", { name: "Profile" }).tap();
     await expect(page).toHaveURL(/\/profile$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Your profile" })).toBeVisible();
     await expect(tabs.getByRole("link", { name: "Profile" })).toHaveAttribute("aria-current", "page");
     await expect(tabs.locator("[aria-current]")).toHaveCount(1);
     await expect(page.getByRole("form", { name: "Your profile" }).getByLabel("Display name")).toHaveValue("Latte");
@@ -299,8 +310,70 @@ test.describe("account area at 390px", () => {
     const publicLink = page.getByRole("link", { name: "See your public profile" });
     await expect(publicLink).toHaveAttribute("href", "/members/p1");
     expect((await publicLink.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-    await expect(page.getByRole("link", { name: "See your profile as members see it" })).toHaveCount(0);
     await noSidewaysScroll(page);
     await shot(page, "account-shell-profile-visible-390");
   });
 });
+
+for (const width of [390, 320]) {
+  test.describe(`a conversation at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true });
+
+    test("one at a time: the list, then only the conversation, and All messages back to its row", async ({ page }) => {
+      await signedIn(page);
+      await page.goto("/messages");
+      const list = page.getByRole("list", { name: "Conversations" });
+      const back = page.locator("#main").getByRole("link", { name: "All messages" });
+      const title = page.getByRole("heading", { level: 1, name: "Messages" });
+      const row = list.getByRole("link", { name: /High Note/ });
+      await expect(row).toBeVisible({ timeout: 60_000 });
+      await expect(back).toHaveCount(0);
+
+      // By keyboard: focus goes with the person, both ways.
+      await row.focus();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(/\/messages\/c2$/, { timeout: 30_000 });
+      const name = page.getByRole("heading", { level: 1, name: "High Note" });
+      await expect(name).toBeVisible();
+      await expect(list).toBeHidden();
+      await expect(page.getByText("Chat with people going to the same events.")).toBeHidden();
+      await expect(page.locator("#main h1:visible")).toHaveCount(1);
+      await expect(back).toBeFocused();
+      expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      // The conversation starts right under it, on the first screen, with the composer.
+      await expect(name).toBeInViewport();
+      await expect(page.getByRole("button", { name: "Send" })).toBeInViewport();
+      // The tabs' unread count is still there.
+      await expect(page.locator("[data-account-tabs]").getByRole("link", { name: /^Messages\s*, 3 unread$/ })).toBeVisible();
+      await noSidewaysScroll(page);
+
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(/\/messages$/, { timeout: 30_000 });
+      await expect(title).toBeVisible();
+      await expect(row).toBeFocused();
+      await expect(back).toHaveCount(0);
+      await noSidewaysScroll(page);
+
+      // The browser's own Back and Forward too.
+      await page.goBack();
+      await expect(name).toBeVisible();
+      await expect(list).toBeHidden();
+      await page.goForward();
+      await expect(row).toBeVisible();
+      await shot(page, `account-shell-messages-${width}`);
+    });
+
+    test("opened from a link: only the conversation, focus left alone, and All messages shows the list", async ({ page }) => {
+      await signedIn(page);
+      await page.goto("/messages/c1");
+      await expect(page.getByRole("heading", { level: 1, name: "Here & Now Collective" })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("list", { name: "Conversations" })).toBeHidden();
+      const back = page.locator("#main").getByRole("link", { name: "All messages" });
+      await expect(back).not.toBeFocused();
+      await noSidewaysScroll(page);
+      await back.tap();
+      await expect(page.getByRole("heading", { level: 1, name: "Messages" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("list", { name: "Conversations" }).getByRole("link")).toHaveCount(3);
+    });
+  });
+}

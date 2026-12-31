@@ -1,6 +1,7 @@
 import type { EventCategory } from "@/lib/types";
+import { fetchCsv } from "./analytics";
 import { ApiError, apiFetch, isApiConfigured, type GetToken } from "./client";
-import type { OrganiserPayouts, OrganiserRecord, OrganiserTagsInput, PublicOrganiserProfile } from "./types";
+import type { OrganiserPayouts, OrganiserRecord, OrganiserTagsInput, PayoutAccount, PublicOrganiserProfile, SaleEmailsSetting } from "./types";
 
 /**
  * Social handles, as the organiser types them: a leading '@' and surrounding
@@ -151,6 +152,21 @@ export async function fetchOrganiserCover(url: string, getToken: GetToken, signa
   return fetchWithToken(url, getToken, signal);
 }
 
+/** The only shape a banner's image URLs take (lib/server/handlers/cover-library.ts libraryCoverUrls). */
+const LIBRARY_COVER_URL = /^\/api\/cover-library\/[0-9a-f-]{36}\/image(\?[^#]*)?$/i;
+export const isLibraryCoverUrl = (url: string) => LIBRARY_COVER_URL.test(url);
+
+/**
+ * Fetches a library banner with the bearer token: how an admin sees a hidden
+ * one. Only `/api/cover-library/{id}/image` URLs. ApiError 404 when it can't
+ * be seen; status 0 offline.
+ */
+export async function fetchLibraryCover(url: string, getToken: GetToken, signal?: AbortSignal): Promise<Blob> {
+  if (!isApiConfigured) throw new Error("The live API is not configured in this environment (Supabase is unset).");
+  if (!isLibraryCoverUrl(url)) throw new Error("Not a banner URL.");
+  return fetchWithToken(url, getToken, signal);
+}
+
 /** GETs one of the API's own image URLs (already checked by the caller) with the bearer token, as a Blob. */
 async function fetchWithToken(url: string, getToken: GetToken, signal?: AbortSignal): Promise<Blob> {
   const token = await getToken();
@@ -209,4 +225,40 @@ export async function getMyPayouts(getToken: GetToken, query: { limit?: number; 
     ...(query.cursor ? { cursor: query.cursor } : {}),
   });
   return apiFetch<OrganiserPayouts>(`/organisers/me/payouts${qs.size > 0 ? `?${qs}` : ""}`, { token });
+}
+
+/**
+ * The signed-in organiser's payouts statement for one calendar year
+ * (OrganiserPayouts.statementYears), as a CSV file: per event, Gross,
+ * Refunds (in full; partial refunds aren't subtracted), Fees absorbed,
+ * Amount, and the paid or due date. No buyer data. ApiError 400 (not a year),
+ * 404 without an organiser application, 429 past 20 an hour.
+ */
+export function downloadPayoutStatement(year: number, getToken: GetToken): Promise<Blob> {
+  return fetchCsv(`/organisers/me/payouts/statement.csv?year=${encodeURIComponent(String(year))}`, getToken);
+}
+
+/**
+ * The bank the signed-in organiser's payouts go to (bank name and last 4
+ * digits, from Stripe), or `{ account: null }` when there's none to show.
+ * ApiError 404 without an organiser application, 429 past 30 in 10 minutes.
+ */
+export async function getPayoutAccount(getToken: GetToken): Promise<PayoutAccount> {
+  const token = await getToken();
+  return apiFetch<PayoutAccount>("/organisers/me/payout-account", { token });
+}
+
+/**
+ * Whether the signed-in organiser is emailed when tickets to their events
+ * sell. `available: false`: not offered yet. ApiError 403 (not approved).
+ */
+export async function getSaleEmails(getToken: GetToken): Promise<SaleEmailsSetting> {
+  const token = await getToken();
+  return apiFetch<SaleEmailsSetting>("/organisers/me/sale-emails", { token });
+}
+
+/** Turns those emails on or off, straight away. ApiError 403 (not approved), 429 (30 changes an hour), 503 (not available yet). */
+export async function setSaleEmails(enabled: boolean, getToken: GetToken): Promise<SaleEmailsSetting> {
+  const token = await getToken();
+  return apiFetch<SaleEmailsSetting>("/organisers/me/sale-emails", { method: "PUT", body: { enabled }, token });
 }

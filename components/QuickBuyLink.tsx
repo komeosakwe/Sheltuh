@@ -62,7 +62,7 @@ export default function QuickBuyLink({
       <Link
         href={cta.href}
         // relative: its visually hidden name is positioned within the button, never the page.
-        className={buttonClass(cta.tone, "md", `relative ${tall ? "min-h-12" : "min-h-11 sm:min-h-10"} ${width}`)}
+        className={buttonClass(cta.tone, "md", `relative ${tall ? "min-h-12" : "min-h-11 lg-fine:min-h-10"} ${width}`)}
       >
         {/* The whole name in one span: a leading space in a separate sr-only suffix can be dropped inside a flex link. */}
         <span className="sr-only">

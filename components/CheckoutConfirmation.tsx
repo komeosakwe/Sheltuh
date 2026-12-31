@@ -6,15 +6,21 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref }
 import { flushSync } from "react-dom";
 import OrderEmail from "@/components/checkout/OrderEmail";
 import { useOptionalNavAccount } from "@/components/nav/useNavAccount";
+import BookedSharePrompt from "@/components/share/BookedSharePrompt";
+import { orderShareEvent } from "@/components/share/StoryShare";
 import MyTicketView from "@/components/tickets/MyTicketView";
 import MyTicketsBackLink from "@/components/tickets/MyTicketsBackLink";
 import SendTicketDialog, { type SendTicketFields } from "@/components/tickets/SendTicketDialog";
-import { useTicketEvent } from "@/components/tickets/useTicketEvent";
+import { useTicketEventStatus } from "@/components/tickets/useTicketEvent";
+import BookedGoing, { RETURN_TO as GOING_RETURN_TO } from "@/components/whos-going/BookedGoing";
+import { useBookedGoing } from "@/components/whos-going/useBookedGoing";
 import { ButtonLink, buttonClass } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import Toast, { useToast } from "@/components/ui/Toast";
+import { useMinuteNow } from "@/components/ui/useMinuteNow";
 import { orderCompletedProperties, trackOrderCompleted } from "@/lib/analytics";
 import { ApiError } from "@/lib/api/client";
+import { reportGooglePurchase } from "@/lib/google-tag";
 import type { GetToken } from "@/lib/api/client";
 import { getOrderBySession, getOrderPayment } from "@/lib/api/orders";
 import { cancelTicketTransfer, sendTicket } from "@/lib/api/ticket-transfers";
@@ -31,11 +37,15 @@ import {
   formatHoldDeadline,
   type CheckoutOrderContext,
 } from "@/lib/checkout-pay";
+import { MY_TICKETS_HREF } from "@/lib/my-tickets-href";
+import { boughtWithAnotherEmail } from "@/lib/order-account";
 import { forgetOrderAccessIfFinal, orderAccessFor } from "@/lib/order-access";
 import { firstName } from "@/lib/person-name";
 import { withNext } from "@/lib/safe-next-path";
 import { formatSeatLine } from "@/lib/seating/format";
 import { forgetPendingCheckout } from "@/lib/seating/pending-checkout";
+import { takeSharePrompt } from "@/lib/share-prompt";
+import { ticketQrLabel } from "@/lib/ticket-qr";
 import { rememberReturnOrder, sendParam, takeReturnOrder } from "@/lib/ticket-transfer-return";
 import type { CustomerOrder, StateCode } from "@/lib/api/types";
 
@@ -46,6 +56,8 @@ export type LoadState =
   | { status: "ready"; order: CustomerOrder; access?: string }
   | { status: "oversold"; order: CustomerOrder }
   | { status: "not-found" }
+  // Back from signing in to show they're going, in a tab that didn't keep the order (the link opened in a new one).
+  | { status: "open-ticket" }
   | { status: "error"; message: string }
   // Back from Stripe without paying (a redirect-based method cancelled or failed): the checkout is still open.
   | {
@@ -66,19 +78,25 @@ export type LoadState =
 
 /**
  * The tab's title for each answer (the route's own, "Your order — Sheltüh", stays while it's loading):
- * what happened, never "Order confirmed" for an order that wasn't.
+ * what happened, never "Order confirmed" for an order that wasn't. A confirmed order's names its event first, so a
+ * tab among many says which ticket it holds ("Neon Static · Your ticket — Sheltüh").
  */
 export function confirmationTitle(state: LoadState): string | null {
   switch (state.status) {
     case "loading":
     case "confirming":
       return null;
-    case "ready":
-      return "Order confirmed — Sheltüh";
+    case "ready": {
+      const { eventTitle, tickets, transferredTickets } = state.order;
+      const several = tickets.length + (transferredTickets?.length ?? 0) > 1;
+      return eventTitle.trim() ? `${eventTitle.trim()} · Your ${several ? "tickets" : "ticket"} — Sheltüh` : "Order confirmed — Sheltüh";
+    }
     case "oversold":
       return state.order.refundReason === "refunded" ? "Order refunded — Sheltüh" : "Tickets not reserved — Sheltüh";
     case "not-found":
       return "Order not found — Sheltüh";
+    case "open-ticket":
+      return "Open your ticket — Sheltüh";
     case "error":
       return "Something went wrong — Sheltüh";
     case "payment-open":
@@ -113,6 +131,8 @@ export default function CheckoutConfirmation() {
   const router = useRouter();
   // `?send=2`: open Send for ticket 2 once the order is in (back from signing in to send, or an offer email's link).
   const sendAsked = sendParam(searchParams.get("send"));
+  // `?going=1`: back from signing in to show they're going (BookedGoing.tsx).
+  const goingAsked = searchParams.get("going") === "1";
   // Signed in, the order is read with the account's token too: signed in with the buying email, the page may
   // send the order's tickets (docs/architecture.md, "Ticket transfers"). Outside an AuthProvider: signed out.
   const auth = useOptionalAuth();
@@ -129,7 +149,9 @@ export default function CheckoutConfirmation() {
   const [sendFor, setSendFor] = useState<number | null>(null);
   const [cancelling, setCancelling] = useState<number | null>(null);
   const [transferError, setTransferError] = useState<{ ticketNumber: number; message: string } | null>(null);
-  /** Back from signing in to send: the order id this tab kept (read once: it's forgotten as it's read). */
+  /** Back from signing in to show they're going: the order, and whether its page has gone to that offer yet. */
+  const [signedInForGoing, setSignedInForGoing] = useState<{ order: string; landed: boolean } | null>(null);
+  /** Back from signing in to send, or to show they're going: the order id this tab kept (read once: it's forgotten as it's read). */
   const returnOrder = useRef<string | null | undefined>(undefined);
   /**
    * Counts the requests whose answer replaces the order on the page (a send, a cancel, a quiet re-read): only
@@ -145,6 +167,11 @@ export default function CheckoutConfirmation() {
     state: { status: "loading" },
   });
   const state: LoadState = loaded.sessionId === sessionId ? loaded.state : { status: "loading" };
+  /** The order just bought in this tab, while its page asks to share it (lib/share-prompt.ts: once per order). */
+  const [sharePromptFor, setSharePromptFor] = useState<string | null>(null);
+  /** The order just bought in this tab, for as long as its page is open: Who's Going says so if they're on the list. */
+  const [justBought, setJustBought] = useState<string | null>(null);
+  const ticketsRef = useRef<HTMLElement>(null);
   const pollCount = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // The visit the page is on now: an email change's answer from an earlier one (another order, or this one
@@ -166,9 +193,18 @@ export default function CheckoutConfirmation() {
   const paidOrder = state.status === "ready" ? state.order : null;
   useEffect(() => {
     if (paidOrder && sessionId) trackOrderCompleted(sessionId, orderCompletedProperties(paidOrder));
+    // Google Ads / Analytics (lib/google-tag.ts): `purchase` once, for the tab that paid, never for a free order.
+    if (paidOrder && sessionId) reportGooglePurchase(sessionId, paidOrder);
   }, [paidOrder, sessionId]);
   // The event's public details (image, street address, map links) for a listed event's tickets: optional extras.
-  const ticketEvent = useTicketEvent(paidOrder && paidOrder.eventListed !== false ? paidOrder.eventSlug : null);
+  const { event: ticketEvent, settled: ticketEventSettled } = useTicketEventStatus(paidOrder && paidOrder.eventListed !== false ? paidOrder.eventSlug : null);
+  // Who's Going, under the ticket: on the same terms as the share (paid, listed, still to end).
+  const now = useMinuteNow();
+  const going = useBookedGoing({
+    event: ticketEvent,
+    eventSettled: ticketEventSettled,
+    open: paidOrder !== null && orderShareEvent(paidOrder, null, now) !== null,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -177,11 +213,14 @@ export default function CheckoutConfirmation() {
     const setState = (next: LoadState) => setLoaded({ sessionId, visit, state: next });
 
     if (!sessionId) {
-      // Back from signing in to send a ticket: this tab kept the order's id (never in the sign-in's `next`).
+      // Back from signing in to send a ticket or to show they're going: this tab kept the order's id (never in the sign-in's `next`).
       if (returnOrder.current === undefined) returnOrder.current = takeReturnOrder();
       if (returnOrder.current) {
-        const params = new URLSearchParams({ session_id: returnOrder.current });
+        const kept = returnOrder.current;
+        const params = new URLSearchParams({ session_id: kept });
         if (sendAsked) params.set("send", String(sendAsked));
+        // Not kept in the address: a reload (maybe at the door) starts at the ticket.
+        if (goingAsked) queueMicrotask(() => setSignedInForGoing({ order: kept, landed: false }));
         router.replace(`/checkout/success?${params}`);
         return () => {
           cancelled = true;
@@ -190,7 +229,7 @@ export default function CheckoutConfirmation() {
       // Deferred via queueMicrotask so the effect body itself never calls
       // setState directly — matches the pattern used elsewhere in this app.
       queueMicrotask(() => {
-        if (!cancelled) setState({ status: "error", message: "No order reference was given." });
+        if (!cancelled) setState(goingAsked ? { status: "open-ticket" } : { status: "error", message: "No order reference was given." });
       });
       return () => {
         cancelled = true;
@@ -276,6 +315,11 @@ export default function CheckoutConfirmation() {
           // The server says the token can't change anything any more: this device stops keeping it.
           if (access) forgetOrderAccessIfFinal(sessionId as string, order.emailChange, needsAccessForTickets(order));
           setState({ status: "ready", order, access });
+          // Not on the way back to send a ticket: that opens Send.
+          if (!sendAsked && takeSharePrompt(sessionId as string)) {
+            setSharePromptFor(sessionId);
+            setJustBought(sessionId);
+          }
         } else if (order.status === "oversold_refund_required" || order.status === "refunded") {
           setState({ status: "oversold", order });
         } else {
@@ -295,7 +339,7 @@ export default function CheckoutConfirmation() {
     return () => {
       cancelled = true;
     };
-  }, [sessionId, sendAsked, router]);
+  }, [sessionId, sendAsked, goingAsked, router]);
 
   /**
    * Shows a later answer for the order on the page (a send's, a cancel's, a quiet reload's), if the page is
@@ -388,10 +432,26 @@ export default function CheckoutConfirmation() {
     );
   }
 
+  if (state.status === "open-ticket") {
+    return (
+      <StateMessage
+        headingRef={headingRef}
+        title="Open your ticket to show you’re going"
+        actions={
+          <Link href={MY_TICKETS_HREF} className={`${linkClass} text-sm`}>
+            My tickets
+          </Link>
+        }
+      >
+        <p className="max-w-md text-sm text-muted">You’ll find it in your ticket email or in My tickets.</p>
+      </StateMessage>
+    );
+  }
+
   if (state.status === "error") {
     return (
       <StateMessage headingRef={headingRef} title="Something went wrong">
-        <p role="alert" className="max-w-md text-sm text-danger">
+        <p role="alert" className="max-w-md text-sm text-danger error-icon">
           {state.message}
         </p>
       </StateMessage>
@@ -547,15 +607,24 @@ export default function CheckoutConfirmation() {
   }
 
   /**
-   * Sign in with the buying email to send ticket `ticketNumber`: back here after, with Send open for it. Signed
-   * in with another email, this signs out on this device first (Switch account).
+   * To sign in and back to this order at `returnTo`, which never carries its id: this tab keeps it. Signed in already
+   * (with another email), this signs out on this device first (Switch account).
    */
-  function signInToSend(ticketNumber: number) {
+  function signInFor(returnTo: string) {
     if (!sessionId) return;
     rememberReturnOrder(sessionId);
     if (signedIn) void auth?.signOut("local");
-    router.push(withNext("/login", `/checkout/success?send=${ticketNumber}`));
+    router.push(withNext("/login", returnTo));
   }
+
+  /**
+   * Sign in with the buying email to send ticket `ticketNumber`: back here after, with Send open for it.
+   */
+  function signInToSend(ticketNumber: number) {
+    signInFor(`/checkout/success?send=${ticketNumber}`);
+  }
+
+  const cameForGoing = signedInForGoing !== null && signedInForGoing.order === sessionId;
 
   const offered = order.tickets.some((ticket) => ticket.transfer);
   // Signed in, but the order wants its buyer's account (Manage order's "Switch account").
@@ -588,6 +657,22 @@ export default function CheckoutConfirmation() {
         onSignInToSend={sessionId && transfers?.reason === "sign_in" ? signInToSend : undefined}
         signedInAsOther={signedIn}
         showTicket={sendAsked}
+        regionRef={ticketsRef}
+        goingSlot={
+          <BookedGoing
+            going={going}
+            sentTo={order.email ?? order.maskedEmail}
+            buyerName={order.buyerName}
+            onSignIn={() => {
+              if (sessionId) rememberReturnOrder(sessionId);
+            }}
+            asked={cameForGoing || (justBought !== null && justBought === sessionId)}
+            landing={cameForGoing && !signedInForGoing.landed}
+            onLanded={() => setSignedInForGoing((was) => was && { ...was, landed: true })}
+            wrongAccount={cameForGoing && signedIn && boughtWithAnotherEmail(order, auth?.email)}
+            onSwitchAccount={() => signInFor(GOING_RETURN_TO)}
+          />
+        }
         onCancelTransfer={sessionId ? (ticketNumber, transferId) => void cancel(ticketNumber, transferId) : undefined}
         cancelling={cancelling}
         transferError={transferError}
@@ -619,6 +704,19 @@ export default function CheckoutConfirmation() {
           )
         }
       />
+      {sharePromptFor !== null && sharePromptFor === sessionId && (
+        <BookedSharePrompt
+          order={order}
+          event={ticketEvent}
+          eventSettled={ticketEventSettled}
+          onClose={() => {
+            // Closed first, so the ticket is there to take focus.
+            flushSync(() => setSharePromptFor(null));
+            ticketsRef.current?.focus({ preventScroll: true });
+            bringOfferUnderTicket(ticketsRef.current);
+          }}
+        />
+      )}
       <SendTicketDialog
         open={sendFor !== null}
         onClose={() => setSendFor(null)}
@@ -631,6 +729,18 @@ export default function CheckoutConfirmation() {
       />
     </>
   );
+}
+
+/**
+ * On a phone the ticket fills the screen, and Who's Going is just under it: once the prompt closes, the page comes up
+ * far enough to show it, but never so far that the QR code goes under the header.
+ */
+function bringOfferUnderTicket(tickets: HTMLElement | null) {
+  const offer = document.querySelector("[data-booked-going]")?.getBoundingClientRect();
+  const code = tickets?.querySelector(`[aria-label^="${ticketQrLabel("").trim()}"]`)?.getBoundingClientRect();
+  if (!offer || !code) return;
+  const by = Math.min(offer.bottom + 16 - window.innerHeight, code.top - 80);
+  if (by > 0) window.scrollBy(0, by);
 }
 
 /** The order read with this browser's token and, when signed in, the account's (only the arguments there are). */

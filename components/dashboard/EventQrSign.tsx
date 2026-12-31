@@ -37,7 +37,7 @@ export default function EventQrSign({ text, matrix, paper }: { text: SignText; m
         </div>
         <p className="qr-sign-action">{text.action}</p>
         <p className="qr-sign-address">{text.address}</p>
-        <Wordmark label="Sheltüh" className="qr-sign-wordmark" />
+        <Wordmark label="Sheltuh" className="qr-sign-wordmark" />
       </div>
     </section>
   );

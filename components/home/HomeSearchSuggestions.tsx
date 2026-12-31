@@ -13,7 +13,7 @@ import { useOptionalHomeEvents } from "./HomeEventsProvider";
 export default function HomeSearchSuggestions() {
   const home = useOptionalHomeEvents();
   const state = home?.state;
-  const suggested = useMemo(() => (state?.status === "ready" ? { events: state.events, now: state.now } : undefined), [state]);
+  const suggested = useMemo(() => (state?.status === "ready" ? { events: state.events, now: state.now, preferredState: state.preferredState } : undefined), [state]);
   useOfferSuggestedEvents(suggested);
   return null;
 }

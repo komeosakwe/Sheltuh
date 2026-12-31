@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /** Hand-made 24×24 stroke icons for the home page's category row. Decorative: the label beside each carries the meaning. */
 
-export type CategoryIconName = "all" | "music" | "art" | "workshop" | "pop-up" | "theatre" | "free";
+export type CategoryIconName = "all" | "music" | "art" | "workshop" | "pop-up" | "theatre" | "fashion" | "third-space" | "free";
 
 const paths: Record<CategoryIconName, ReactNode> = {
   // Four squares: every category (the proposal's "All events" chip).
@@ -53,6 +53,21 @@ const paths: Record<CategoryIconName, ReactNode> = {
     <>
       <path d="M3 3.5h18M3 20.5h18M4 3.5v17M20 3.5v17" />
       <path d="M4 3.5c0 5.5 2.5 8.5 6.5 9.5M20 3.5c0 5.5-2.5 8.5-6.5 9.5" />
+    </>
+  ),
+  // A coat hanger.
+  fashion: (
+    <>
+      <path d="M9.5 6.5A2.5 2.5 0 1 1 12 9v2.5" />
+      <path d="M12 11.5 3.6 16.9A1.4 1.4 0 0 0 4.4 19.5h15.2a1.4 1.4 0 0 0 .8-2.6z" />
+    </>
+  ),
+  // A cup with steam: the café, the third place between home and work.
+  "third-space": (
+    <>
+      <path d="M4.5 10h11v4.5a5.5 5.5 0 0 1-5.5 5.5 5.5 5.5 0 0 1-5.5-5.5z" />
+      <path d="M15.5 11.5h1.75a2.75 2.75 0 0 1 0 5.5H15" />
+      <path d="M8.5 3.5c-1 1 1 2 0 3.5M12 3.5c-1 1 1 2 0 3.5" />
     </>
   ),
   // A price tag.

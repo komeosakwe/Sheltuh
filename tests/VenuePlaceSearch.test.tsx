@@ -232,7 +232,7 @@ describe("VenuePlaceSearch — searching", () => {
     await typeAndWait(box, "Venue");
     expect(box).toHaveAccessibleDescription(/Couldn’t search Google Maps: Too many searches this hour\./);
     expect(onManual).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Can’t find it on Google Maps?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" })).toBeInTheDocument();
   });
 
   it("the field's error is read with it", () => {
@@ -243,9 +243,9 @@ describe("VenuePlaceSearch — searching", () => {
 });
 
 describe("VenuePlaceSearch — the pin instead", () => {
-  it("“Can’t find it on Google Maps?” switches to the pin", () => {
+  it("“Can’t find it? Enter it yourself” switches to the pin", () => {
     const { onManual } = renderSearch();
-    fireEvent.click(screen.getByRole("button", { name: "Can’t find it on Google Maps?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Can’t find it? Enter it yourself" }));
     expect(onManual).toHaveBeenCalledWith("chosen");
   });
 

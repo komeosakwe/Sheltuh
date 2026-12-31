@@ -135,7 +135,7 @@ describe("opting in: who is eligible", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ going: true, eligible: true, hasProfile: true });
     expect(await attendeeRows()).toEqual([{ user_id: m.userId }]);
-    expect((await summary()).body).toEqual({ count: 0, closed: false, countHidden: true });
+    expect((await summary()).body).toEqual({ count: 0, closed: false, countHidden: true, interestedCount: null });
   });
 
   it("a free ticket holder can opt in (free tickets are A$0 paid orders)", async () => {
@@ -200,6 +200,44 @@ describe("opting in: who is eligible", () => {
     expect((await api.call(putMyGoing, { params: params(), method: "PUT" })).status).toBe(401);
     expect((await api.call(getMyGoing, { params: params() })).status).toBe(401);
     expect((await api.call(deleteMyGoing, { params: params(), method: "DELETE" })).status).toBe(401);
+  });
+
+  describe("the name on their own ticket, to start a display name from", () => {
+    it("is given to its buyer until they have a profile", async () => {
+      const m = await member({ profile: false, email: "Buyer.Name@example.com" });
+      await insertOrder(api, event, "buyer.name@example.com", "paid", { buyerName: "Mia Tran" });
+      expect((await mine(m)).body).toEqual({ going: false, eligible: true, hasProfile: false, ticketName: "Mia Tran" });
+      await api.db.query(`insert into public.profiles (user_id, display_name, adult_confirmed_at) values ($1, 'Mia', now())`, [m.userId]);
+      expect((await mine(m)).body).toEqual({ going: false, eligible: true, hasProfile: true });
+    });
+
+    it("isn't given without a verified email, a paid order, or an order of their own here", async () => {
+      const unverified = await member({ profile: false, emailVerified: false });
+      await insertOrder(api, event, unverified.email, "paid", { buyerName: "Not Verified" });
+      const refunded = await member({ profile: false });
+      await insertOrder(api, event, refunded.email, "refunded", { buyerName: "Was Refunded" });
+      const stranger = await member({ profile: false });
+      for (const m of [unverified, refunded, stranger]) {
+        expect((await mine(m)).body).toEqual({ going: false, eligible: false, hasProfile: false });
+      }
+    });
+
+    it("is never the buyer's, for a ticket passed on to them", async () => {
+      const buyer = await member({ profile: false });
+      const holder = await member({ profile: false });
+      const orderId = await insertOrder(api, event, buyer.email, "paid", { buyerName: "The Buyer" });
+      const moved = await api.db.query(
+        `insert into private.ticket_transfers (ticket_code, order_id, event_id, sender_kind, sender_user_id, sender_name,
+           recipient_name, recipient_email, status, expires_at, decided_at, accepted_user_id, accepted_email, holder_name,
+           holder_notice_at, issued_code, wallet_serial)
+         select t.code, t.order_id, t.event_id, 'buyer', $2, 'The Buyer', 'New Holder', $4, 'accepted', now() + interval '1 day',
+                now(), $3, $4, 'New Holder', now(), 'ABCD-2345', gen_random_uuid()
+           from public.tickets t where t.order_id = $1 returning id`,
+        [orderId, buyer.userId, holder.userId, holder.email],
+      );
+      expect(moved).toHaveLength(1);
+      expect((await mine(holder)).body).toEqual({ going: false, eligible: true, hasProfile: false });
+    });
   });
 
   it("asks for a profile first (409), reporting eligible but no profile", async () => {
@@ -319,23 +357,23 @@ describe("public count", () => {
     // A ticket holder who hasn't opted in isn't counted.
     const quiet = await member();
     await insertOrder(api, event, quiet.email);
-    expect((await summary()).body).toEqual({ count: 4, closed: false, countHidden: false });
+    expect((await summary()).body).toEqual({ count: 4, closed: false, countHidden: false, interestedCount: null });
 
     await suspend(going[0]);
     const res = await summary();
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ count: 3, closed: false, countHidden: false });
+    expect(res.body).toEqual({ count: 3, closed: false, countHidden: false, interestedCount: null });
   });
 
   it("withholds the number below 3, so nobody can tell 0, 1 or 2 apart", async () => {
-    const hidden = { count: 0, closed: false, countHidden: true };
+    const hidden = { count: 0, closed: false, countHidden: true, interestedCount: null };
     expect((await summary()).body).toEqual(hidden);
     await goingMember();
     expect((await summary()).body).toEqual(hidden);
     const second = await goingMember();
     expect((await summary()).body).toEqual(hidden);
     const third = await goingMember();
-    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false });
+    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false, interestedCount: null });
 
     // Suspended members don't count towards the threshold either.
     await suspend(third);
@@ -347,12 +385,12 @@ describe("public count", () => {
   it("shows nothing once the event has ended or Who's Going is switched off", async () => {
     for (let i = 0; i < 3; i++) await goingMember();
     await disableWhosGoing();
-    expect((await summary()).body).toEqual({ count: 0, closed: true, countHidden: false });
+    expect((await summary()).body).toEqual({ count: 0, closed: true, countHidden: false, interestedCount: null });
 
     await api.db.query(`update public.events set whos_going_enabled = true where id = $1`, [event.eventId]);
-    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false });
+    expect((await summary()).body).toEqual({ count: 3, closed: false, countHidden: false, interestedCount: null });
     await endEvent();
-    expect((await summary()).body).toEqual({ count: 0, closed: true, countHidden: false });
+    expect((await summary()).body).toEqual({ count: 0, closed: true, countHidden: false, interestedCount: null });
   });
 
   it("is a 404 unless the event is published", async () => {

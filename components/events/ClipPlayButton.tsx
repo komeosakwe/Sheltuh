@@ -2,6 +2,7 @@
 
 import type { MouseEvent } from "react";
 import { clipPlayName, clipTimeLabel } from "@/lib/clip-display";
+import { eventPhotoUrl } from "@/lib/event-photo-sizes";
 import type { SheltuhEvent } from "@/lib/types";
 import { useClipViewer } from "./ClipViewer";
 
@@ -47,7 +48,8 @@ export default function ClipPlayButton({
     viewer.open({
       title: event.title,
       clip: { url: clip.url, description: clip.description, width: clip.width, height: clip.height },
-      poster: event.imageUrl,
+      // The photo's 1280 px copy (lib/event-photo-sizes.ts), not the original: it only stands in until the clip plays.
+      poster: event.imageUrl ? eventPhotoUrl(event.imageUrl, 1280) : undefined,
       trigger: e.currentTarget,
     });
   }

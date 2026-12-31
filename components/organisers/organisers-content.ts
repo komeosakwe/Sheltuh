@@ -17,6 +17,8 @@
  *   (lib/fees.ts), and organisers are paid out through Stripe Connect.
  */
 
+import { PRICING_HREF } from "@/lib/plans";
+
 export const ORGANISERS_EYEBROW = "For organisers";
 /** The h1, read as one line; drawn on two. */
 export const ORGANISERS_TITLE_LINES = ["Your event.", "Your community."] as const;
@@ -61,14 +63,18 @@ export const WHY_STAT = {
   figure: "13 of 15",
   caption: "people we spoke to skipped an event because they didn’t know anyone going",
 } as const;
-export const WHY_ROWS: readonly { title: string; body: string }[] = [
+export const WHY_ROWS: readonly { title: string; body: string; link?: { href: string; label: string } }[] = [
   {
     title: "Creative audiences",
     body: "Music, art, fashion and culture — niche events reach people who are looking for them.",
   },
   { title: "Curated discovery", body: "Only the good stuff. Every organiser is checked by a person." },
   { title: "Community connections", body: "Who’s going turns a ticket into a night with your people." },
-  { title: "Clear pricing", body: "Free events are free. Paid tickets carry one small booking fee each, and your ticket sales are paid out to you through Stripe." },
+  {
+    title: "Clear pricing",
+    body: "Free events are free. Paid tickets carry one small booking fee each, and your ticket sales are paid out to you through Stripe.",
+    link: { href: PRICING_HREF, label: "See pricing" },
+  },
 ];
 
 export const START_EYEBROW = "Start organising";

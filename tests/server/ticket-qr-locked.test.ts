@@ -3,7 +3,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
-import { ticketQrPng } from "@/lib/server/qr-image";
+import { ticketPosterQrPng } from "@/lib/server/qr-image";
 
 // The ticket-offer email's QR placeholder (public/email/ticket/qr-locked.png,
 // scripts/render-ticket-qr-locked.ts) must never decode: it stands in for a
@@ -27,7 +27,7 @@ async function decode(png: Buffer): Promise<string[]> {
 
 describe("the locked QR placeholder", () => {
   it("a real ticket QR decodes with this reader", async () => {
-    const real = ticketQrPng("7KQM-2HXD");
+    const real = ticketPosterQrPng("7KQM-2HXD");
     expect(real).not.toBeNull();
     expect(await decode((real as { png: Buffer }).png)).toEqual(["SH1:7KQM-2HXD"]);
   });

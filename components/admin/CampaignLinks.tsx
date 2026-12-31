@@ -11,6 +11,7 @@ import {
   MEDIUM_SUGGESTIONS,
   SOURCE_SUGGESTIONS,
 } from "@/lib/campaign-links";
+import { organiserProfilePath } from "@/lib/organiser-profile";
 import { siteOrigin } from "@/lib/share-metadata";
 import CampaignQr from "./CampaignQr";
 
@@ -49,7 +50,7 @@ async function search(kind: "event" | "organiser", needle: string, getToken: Get
     return page.items.map((event) => ({ path: `/events/${encodeURIComponent(event.slug)}`, label: `${event.title} (${event.slug})` }));
   }
   const page = await adminListOrganisers({ status: "approved", q: needle || undefined, limit: SEARCH_LIMIT }, getToken);
-  return page.items.map((organiser) => ({ path: `/organisers/${encodeURIComponent(organiser.organiserId)}`, label: organiser.displayName }));
+  return page.items.map((organiser) => ({ path: organiserProfilePath(organiser.organiserId, organiser.slug), label: organiser.displayName }));
 }
 
 /** Finds an event or an organiser to link to; says when it is loading, found nothing or failed. */
@@ -124,7 +125,7 @@ function DestinationSearch({
           {status}
         </p>
         {state.status === "error" && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-danger error-icon">
             {state.message}
           </p>
         )}
@@ -295,7 +296,7 @@ export default function CampaignLinks() {
                 {copied === "copied" ? "Link copied." : ""}
               </p>
               {copied === "failed" && (
-                <p role="alert" className="text-sm text-danger">
+                <p role="alert" className="text-sm text-danger error-icon">
                   Couldn’t copy. Select the link above and copy it yourself.
                 </p>
               )}

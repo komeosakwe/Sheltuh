@@ -279,7 +279,7 @@ describe("Support Sheltüh in the ticket selector (general admission)", () => {
     fireEvent.click(chip("A$10"));
     removeGa();
     expect(screen.queryByRole("group", { name: GROUP_NAME })).toBeNull();
-    expect(total()).toHaveTextContent("A$0");
+    expect(screen.queryByText("Order summary")).toBeNull();
     expect(status()).toHaveTextContent("General admission: 0. No tickets chosen.");
     addGa();
     expect(chip("A$10")).not.toBeChecked();

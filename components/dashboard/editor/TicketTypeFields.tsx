@@ -1,9 +1,9 @@
-import { fieldClass } from "@/components/ui/Field";
 import type { TicketTypeInput } from "@/lib/api/types";
-import { calculateBookingFeeCents, calculateOrderSummary, describeBookingFee } from "@/lib/fees";
+import { calculateBookingFeeCents, calculateOrderSummary } from "@/lib/fees";
 import { formatAud } from "@/lib/format";
 import { admitsOf, groupsIn, groupOfLabel } from "@/lib/ticket-groups";
 import { admitsPatch, groupDisabledReason, groupSizeOptions, MAX_TICKET_DESCRIPTION_LENGTH } from "./draft";
+import { FORM_LABEL, FORM_INPUT } from "@/components/dashboard/editor/form-styles";
 
 /** What decides whether a ticket's "People per ticket" shows and can change (group tickets, behind NEXT_PUBLIC_GROUP_TICKETS). */
 export interface GroupContext {
@@ -15,10 +15,15 @@ export interface GroupContext {
   sold: number;
 }
 
+/** The share of the description's limit from which its count shows. */
+const DESCRIPTION_COUNT_FROM = 0.8;
+
 /**
  * One ticket type's fields (docs/design/event-editor.md §5.6): name, price, people per ticket (when shown),
- * quantity, who pays the booking fee, and the optional description buyers see under the name. A block, not a nested box: the
- * second and later ones are ruled off. Prices are the all-inclusive amounts from lib/fees.ts.
+ * quantity, and the optional description buyers see under the name, then what the buyer pays and the organiser gets
+ * (all-inclusive, from lib/fees.ts). Who pays the booking fee is the event's (the Booking fee card): a ticket has its own
+ * choice only where the event's tickets differ (`feeChoice`). A block, not a nested box: the second and later ones are
+ * ruled off.
  *
  * A group ticket (one ticket that admits several people) keeps its capacity in PEOPLE (as the API does):
  * above 1 person per ticket, the quantity field is groups (people = groups x people per ticket).
@@ -30,6 +35,8 @@ export default function TicketTypeFields({
   isAdmin,
   errors,
   groups,
+  feeChoice,
+  rowHeading = false,
   onChange,
   onRemove,
 }: {
@@ -40,10 +47,15 @@ export default function TicketTypeFields({
   isAdmin: boolean;
   errors: Record<string, string>;
   groups: GroupContext;
+  /** Show this ticket's own "Who pays the booking fee?" (while it has a price): the event's tickets differ. */
+  feeChoice: boolean;
+  /** Inside a row that already shows the ticket's name (the steps page): "Ticket N" is then for screen readers only. */
+  rowHeading?: boolean;
   onChange: (patch: Partial<TicketTypeInput>) => void;
   onRemove: () => void;
 }) {
-  const summary = calculateOrderSummary(ticket.priceCents, 1, ticket.feePolicy);
+  const paid = ticket.priceCents > 0;
+  const feeLineId = `ticket-${index}-fee-line`;
   const field = (name: "name" | "price" | "qty" | "lock" | "admits") => `ticket-${index}-${name}`;
   /** A field's error wiring: aria-invalid, and aria-describedby pointing at its error, while it has one. */
   const invalid = (key: string) => ({
@@ -52,11 +64,12 @@ export default function TicketTypeFields({
   });
   const error = (key: string) =>
     errors[key] ? (
-      <p id={`${key}-error`} className="text-sm text-danger">
+      <p id={`${key}-error`} className="text-sm text-danger error-icon">
         {errors[key]}
       </p>
     ) : null;
   const description = ticket.description ?? "";
+  const nearLimit = description.length >= MAX_TICKET_DESCRIPTION_LENGTH * DESCRIPTION_COUNT_FROM;
   // Sequential release: only a general admission ticket after the first can wait for the one above it.
   const canWait = index > 0 && ticket.seated !== true;
   const admits = admitsOf(ticket);
@@ -67,8 +80,12 @@ export default function TicketTypeFields({
   const groupCount = groupsIn(ticket, Math.max(ticket.quantityAvailable, 0));
   return (
     <div className={`flex flex-col gap-3 ${index > 0 ? "border-t border-surface-border pt-5" : ""}`.trim()}>
-      <div className="flex items-center justify-between gap-3">
-        <p className="eyebrow text-muted">Ticket {index + 1}</p>
+      <div
+        className={
+          !rowHeading ? "flex items-center justify-between gap-3" : count > 1 ? "flex items-center justify-end gap-3" : "sr-only"
+        }
+      >
+        <p className={rowHeading ? "sr-only" : FORM_LABEL}>Ticket {index + 1}</p>
         {count > 1 && (
           <button
             type="button"
@@ -81,7 +98,7 @@ export default function TicketTypeFields({
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
-          <label htmlFor={field("name")} className="eyebrow text-muted">
+          <label htmlFor={field("name")} className={FORM_LABEL}>
             Name
           </label>
           <input
@@ -89,12 +106,12 @@ export default function TicketTypeFields({
             value={ticket.name}
             onChange={(e) => onChange({ name: e.target.value })}
             {...invalid(field("name"))}
-            className={fieldClass}
+            className={FORM_INPUT}
           />
           {error(field("name"))}
         </div>
         <div className="flex flex-col gap-1">
-          <label htmlFor={field("price")} className="eyebrow text-muted">
+          <label htmlFor={field("price")} className={FORM_LABEL}>
             {isGroup ? "Price per group (A$)" : "Price (A$)"}
           </label>
           <input
@@ -105,13 +122,13 @@ export default function TicketTypeFields({
             value={ticket.priceCents / 100}
             onChange={(e) => onChange({ priceCents: Math.round(Number(e.target.value) * 100) || 0 })}
             {...invalid(field("price"))}
-            className={fieldClass}
+            className={FORM_INPUT}
           />
           {error(field("price"))}
         </div>
         {showPeople && (
           <div className="flex flex-col gap-1">
-            <label htmlFor={field("admits")} className="eyebrow text-muted">
+            <label htmlFor={field("admits")} className={FORM_LABEL}>
               People per ticket
             </label>
             <select
@@ -125,7 +142,7 @@ export default function TicketTypeFields({
                   .join(" ") || undefined
               }
               aria-invalid={errors[field("admits")] ? true : undefined}
-              className={fieldClass}
+              className={FORM_INPUT}
             >
               {groupSizeOptions(ticket, groups.enabled).map((n) => (
                 <option key={n} value={n}>
@@ -142,7 +159,7 @@ export default function TicketTypeFields({
           </div>
         )}
         <div className="flex flex-col gap-1">
-          <label htmlFor={field("qty")} className="eyebrow text-muted">
+          <label htmlFor={field("qty")} className={FORM_LABEL}>
             {isGroup ? "Groups available" : "Quantity available"}
           </label>
           <input
@@ -161,7 +178,7 @@ export default function TicketTypeFields({
                 .filter(Boolean)
                 .join(" ") || undefined
             }
-            className={fieldClass}
+            className={FORM_INPUT}
           />
           {isGroup && (
             <p id={`${field("qty")}-hint`} className="meta text-muted tabular-nums">
@@ -170,26 +187,25 @@ export default function TicketTypeFields({
           )}
           {error(field("qty"))}
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`ticket-${index}-fee-policy`} className="eyebrow text-muted">
-            Who pays the booking fee?
-          </label>
-          <select
-            id={`ticket-${index}-fee-policy`}
-            value={ticket.feePolicy}
-            onChange={(e) => onChange({ feePolicy: e.target.value as TicketTypeInput["feePolicy"] })}
-            aria-describedby={`ticket-${index}-fee-help`}
-            className={fieldClass}
-          >
-            <option value="organiser-absorbs">Organiser pays</option>
-            <option value="buyer-pays">Buyer pays</option>
-          </select>
-        </div>
-        <div className="sm:col-span-2">
-          <FeePolicyHelp id={`ticket-${index}-fee-help`} priceCents={ticket.priceCents} isAdmin={isAdmin} />
-        </div>
+        {feeChoice && paid && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`ticket-${index}-fee-policy`} className={FORM_LABEL}>
+              Who pays the booking fee?
+            </label>
+            <select
+              id={`ticket-${index}-fee-policy`}
+              value={ticket.feePolicy}
+              onChange={(e) => onChange({ feePolicy: e.target.value as TicketTypeInput["feePolicy"] })}
+              aria-describedby={feeLineId}
+              className={FORM_INPUT}
+            >
+              <option value="organiser-absorbs">Organiser pays</option>
+              <option value="buyer-pays">Buyer pays</option>
+            </select>
+          </div>
+        )}
         <div className="flex flex-col gap-1 sm:col-span-2">
-          <label htmlFor={`ticket-${index}-description`} className="eyebrow text-muted">
+          <label htmlFor={`ticket-${index}-description`} className={FORM_LABEL}>
             Description (optional)
           </label>
           <textarea
@@ -198,17 +214,15 @@ export default function TicketTypeFields({
             maxLength={MAX_TICKET_DESCRIPTION_LENGTH}
             value={description}
             onChange={(e) => onChange({ description: e.target.value })}
-            aria-describedby={`ticket-${index}-description-hint`}
-            className={fieldClass}
+            aria-describedby={nearLimit ? `ticket-${index}-description-count` : undefined}
+            className={FORM_INPUT}
           />
-          <div className="flex items-start justify-between gap-3">
-            <p id={`ticket-${index}-description-hint`} className="text-xs leading-4 text-muted">
-              Shown under the ticket name.
-            </p>
-            <p className="meta shrink-0 text-muted tabular-nums">
+          {/* The count only near the limit (the box stops at it). */}
+          {nearLimit && (
+            <p id={`ticket-${index}-description-count`} className="meta self-end text-muted tabular-nums">
               {description.length}/{MAX_TICKET_DESCRIPTION_LENGTH}
             </p>
-          </div>
+          )}
         </div>
         {canWait && (
           <div className="flex flex-col gap-1 sm:col-span-2">
@@ -226,54 +240,25 @@ export default function TicketTypeFields({
           </div>
         )}
       </div>
-      <p className="text-sm leading-5 text-foreground">
-        {ticket.priceCents === 0 ? (
-          "Free — no booking fee."
-        ) : (
+      <p id={feeLineId} data-ticket-fee-line="" className="text-sm leading-5 text-foreground">
+        {paid ? (
           <>
-            Buyer pays <span className="font-semibold tabular-nums">{formatAud(summary.totalCents)}</span> total
-            {isGroup ? ` per ${groupOfLabel(admits).toLowerCase()}` : ""} (
-            {formatAud(ticket.priceCents)} ticket
-            {summary.buyerFeeCents > 0
-              ? ` + ${formatAud(summary.buyerFeeCents)} booking fee`
-              : isAdmin
-                ? ", fee absorbed by the organiser"
-                : ", fee absorbed by you"}
-            ).
+            Buyer pays{" "}
+            <span className="font-semibold tabular-nums">
+              {formatAud(calculateOrderSummary(ticket.priceCents, 1, ticket.feePolicy).totalCents)}
+            </span>
+            {isGroup ? ` per ${groupOfLabel(admits).toLowerCase()}` : ""}. {isAdmin ? "Organiser gets" : "You get"}{" "}
+            <span className="font-semibold tabular-nums">{formatAud(organiserGetsCents(ticket))}</span>.
           </>
+        ) : (
+          "No booking fee."
         )}
       </p>
     </div>
   );
 }
 
-/**
- * What each booking-fee choice means for this ticket, in plain words, under
- * "Who pays the booking fee?". Amounts come from lib/fees.ts.
- */
-function FeePolicyHelp({ id, priceCents, isAdmin }: { id: string; priceCents: number; isAdmin: boolean }) {
-  const you = isAdmin ? "the organiser receives" : "you receive";
-  if (priceCents <= 0) {
-    return (
-      <p id={id} className="text-xs text-muted">
-        Free tickets have no booking fee, so this choice doesn&rsquo;t apply.
-      </p>
-    );
-  }
-  const fee = calculateBookingFeeCents(priceCents);
-  const price = formatAud(priceCents);
-  return (
-    <div id={id} className="flex flex-col gap-1 text-xs text-muted">
-      <p>Sheltüh&rsquo;s booking fee is {describeBookingFee()}: {formatAud(fee)} on this ticket.</p>
-      <p>
-        <span className="font-semibold text-foreground">Buyer pays:</span> the fee is added on top. The buyer pays{" "}
-        {formatAud(priceCents + fee)} and {you} the full {price}.
-      </p>
-      <p>
-        <span className="font-semibold text-foreground">Organiser absorbs:</span> the buyer pays just {price} and the fee
-        comes out of it, so {you} {formatAud(Math.max(priceCents - fee, 0))}.
-      </p>
-      <p>Card processing costs are covered by Sheltüh either way.</p>
-    </div>
-  );
+/** The organiser's share of one paid ticket: its price, less the booking fee when they pay it. */
+function organiserGetsCents({ priceCents, feePolicy }: Pick<TicketTypeInput, "priceCents" | "feePolicy">): number {
+  return feePolicy === "buyer-pays" ? priceCents : Math.max(priceCents - calculateBookingFeeCents(priceCents), 0);
 }

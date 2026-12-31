@@ -80,6 +80,9 @@ const FROM_EVENT_CATEGORY: Record<EventCategory, OrganiserTag> = {
   workshop: "workshops",
   "pop-up": "pop-ups-markets",
   theatre: "theatre",
+  fashion: "fashion",
+  // No list item of its own (adding one means changing the database's check, organisers_profile_tags_check): the nearest.
+  "third-space": "community",
 };
 
 /**

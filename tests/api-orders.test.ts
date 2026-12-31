@@ -80,6 +80,23 @@ describe("createCheckoutSession and createSeatedCheckout (Support Sheltüh)", ()
   });
 });
 
+describe("createCheckoutSession (promo code)", () => {
+  it("sends promoCode only when there is one, and a changed code is a new attempt (a new key)", async () => {
+    const fetch = stubFetch({ url: "/checkout/pay?order=o", orderId: "o" }, 201);
+    const lines = [{ ticketTypeId: "ga", quantity: 1 }];
+    const send = (code?: string) =>
+      createCheckoutSession("evt-promo", lines, undefined, undefined, undefined, undefined, undefined, code);
+    await send();
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ lineItems: lines });
+    await send("EARLY20");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ lineItems: lines, promoCode: "EARLY20" });
+    await send("MATES5");
+    expect(new Set(fetch.mock.calls.map((call) => call[1].headers["idempotency-key"])).size).toBe(3);
+    // In the body only: an address is logged.
+    expect(fetch.mock.calls.some((call) => String(call[0]).includes("EARLY20"))).toBe(false);
+  });
+});
+
 describe("createCheckoutSession (free orders)", () => {
   it("sends the account's token when given one, and goes the guest way when there's none to be had", async () => {
     const fetch = stubFetch({ status: "confirmation_sent", expiresInHours: 24 }, 202);

@@ -771,11 +771,11 @@ describe("payloads and links", () => {
       totalCents: 0,
       lineItems: [],
     } as unknown as OrderRecord;
-    const place = buildTicketEmail(order, { ...base, location: PLACES } as EventRecord, "https://sheltuh.test").html;
+    const place = buildTicketEmail(order, { ...base, location: PLACES } as EventRecord, "https://sheltuh.test").text;
     expect(place).toContain(`destination_place_id=${TOTE_PLACE_ID}`);
-    const pinned = buildTicketEmail(order, { ...base, location: MANUAL } as EventRecord, "https://sheltuh.test").html;
+    const pinned = buildTicketEmail(order, { ...base, location: MANUAL } as EventRecord, "https://sheltuh.test").text;
     expect(pinned).toContain("destination=-37.79794,144.98884");
-    const legacy = buildTicketEmail(order, base, "https://sheltuh.test").html;
+    const legacy = buildTicketEmail(order, base, "https://sheltuh.test").text;
     expect(legacy).toContain("destination=The%20Tote%2C%2071%20Johnston%20St");
     expect(legacy).not.toContain("destination_place_id");
   });

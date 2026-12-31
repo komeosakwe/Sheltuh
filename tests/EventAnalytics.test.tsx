@@ -110,7 +110,8 @@ describe("EventAnalytics — report", () => {
     expect(screen.getByText("Fri 23 Oct · The Shed · Published")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View event page" })).toHaveAttribute("href", "/events/night-market");
     expect(screen.getByLabelText("Date range")).toHaveValue("all");
-    expect(screen.getByRole("checkbox", { name: "Compare with the previous period" })).toBeDisabled();
+    // All time has no earlier period: no compare box.
+    expect(screen.queryByRole("checkbox", { name: "Compare with the previous period" })).toBeNull();
   });
 
   it("charts are labelled images with the numbers as a table, null views as 'No data'", async () => {
@@ -184,9 +185,21 @@ describe("EventAnalytics — report", () => {
     const free = within(table).getByRole("rowheader", { name: "Free list" }).closest("tr");
     expect(free).toHaveTextContent("FreeNo booking fee");
     expect(free).toHaveTextContent("18 of 18 · Sold out");
+    // The totals are at the top of the page: no Total row repeating them.
+    expect(within(table).queryByRole("rowheader", { name: "Total" })).toBeNull();
   });
 
-  it("traffic sources: the API's buckets with shares, social grouped, and no sales by source", async () => {
+  it("traffic sources with no views at all: says so, with no table of zeros", async () => {
+    api.getEventAnalytics.mockResolvedValue(
+      eventReport({ bySource: [{ source: "direct", views: 0 }, { source: "instagram", views: 0 }] }),
+    );
+    renderEvent();
+    const panel = await screen.findByRole("region", { name: "Traffic sources" });
+    expect(within(panel).getByText("No page views in this period.")).toBeInTheDocument();
+    expect(within(panel).queryByRole("table")).toBeNull();
+  });
+
+  it("traffic sources: the API's buckets with views, with shares, social grouped, and no sales by source", async () => {
     api.getEventAnalytics.mockResolvedValue(eventReport());
     renderEvent();
     const panel = await screen.findByRole("region", { name: "Traffic sources" });
@@ -195,8 +208,10 @@ describe("EventAnalytics — report", () => {
     expect(social).toHaveTextContent("80467%");
     const tiktok = within(table).getByRole("rowheader", { name: "TikTok" }).closest("tr");
     expect(tiktok).toHaveTextContent("<1%");
-    const x = within(table).getByRole("rowheader", { name: "X (Twitter)" }).closest("tr");
-    expect(x).toHaveTextContent("00%");
+    // Sources with no views aren't listed.
+    for (const name of ["X (Twitter)", "Eventbrite", "Other websites"]) {
+      expect(within(table).queryByRole("rowheader", { name })).toBeNull();
+    }
     expect(within(table).queryByRole("columnheader", { name: "Orders" })).toBeNull();
     expect(within(panel).getByText("Sales can’t be split by source, only by tracking link.")).toBeInTheDocument();
   });
@@ -222,11 +237,26 @@ describe("EventAnalytics — report", () => {
     expect(screen.queryByText(/Door check-ins/)).toBeNull();
   });
 
+  it.each([
+    ["ended, few scanned", 2, "2026-10-23T12:00:00.000Z", true],
+    ["ended, enough scanned", 129, "2026-10-23T12:00:00.000Z", false],
+    ["not ended yet", 2, "2027-10-23T12:00:00.000Z", false],
+  ])("attendance, %s: whether it says it isn't the turnout", async (_, checkedIn, endsAt, shown) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-24T00:00:00.000Z"));
+    const report = eventReport({ attendance: { checkedIn, ticketsSold: 240, byTicketType: [] } });
+    api.getEventAnalytics.mockResolvedValue({ ...report, event: { ...report.event, endsAt } });
+    renderEvent();
+    const panel = await screen.findByRole("region", { name: "At the door" });
+    const line = within(panel).queryByText("Most tickets weren’t scanned, so this may not be the turnout.");
+    if (shown) expect(line).toBeInTheDocument();
+    else expect(line).toBeNull();
+  });
+
   it("attendance null (nothing sold yet): says so, no numbers", async () => {
     api.getEventAnalytics.mockResolvedValue(eventReport({ attendance: null }));
     renderEvent();
     const panel = await screen.findByRole("region", { name: "At the door" });
-    expect(within(panel).getByText("No tickets have been sold yet, so there’s no one to check in.")).toBeInTheDocument();
+    expect(within(panel).getByText("There are no sold tickets to check in.")).toBeInTheDocument();
   });
 
   it("attendance missing (an older response): no panel", async () => {

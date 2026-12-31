@@ -41,14 +41,37 @@ function numberFrom(value: unknown): number | null {
  * this tool never shows the organiser an address (buyers' names and emails are
  * in the Orders tab, for 12 months after the event). Live mode only, and not
  * for an event whose tickets are sold elsewhere (there are no holders).
- * Docs/architecture.md, "Messages to ticket holders".
+ * Docs/architecture.md, "Messages to ticket holders". It sits in a panel
+ * whose own title names it (`titleId`): when a send leaves nothing to type
+ * into, focus goes to that title.
  */
-export default function MessageHoldersPanel({ event, getToken }: { event: EventRecord; getToken: GetToken }) {
+export default function MessageHoldersPanel({
+  event,
+  getToken,
+  titleId,
+}: {
+  event: EventRecord;
+  getToken: GetToken;
+  /** The id of the heading the panel is under, focused when the form goes away. */
+  titleId: string;
+}) {
   if (!isApiConfigured || event.ticketingMode === "external") return null;
-  return <Panel eventId={event.eventId} getToken={getToken} />;
+  return <Panel eventId={event.eventId} getToken={getToken} titleId={titleId} />;
 }
 
-function Panel({ eventId, getToken }: { eventId: string; getToken: GetToken }) {
+/**
+ * Focus a heading that isn't in the tab order: focusable only while it has focus (so a dialog's first focus never
+ * lands on it, and it isn't left a click target afterwards).
+ */
+function focusTitle(id: string) {
+  const title = document.getElementById(id);
+  if (!title) return;
+  title.tabIndex = -1;
+  title.addEventListener("blur", () => title.removeAttribute("tabindex"), { once: true });
+  title.focus();
+}
+
+function Panel({ eventId, getToken, titleId }: { eventId: string; getToken: GetToken; titleId: string }) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -70,7 +93,6 @@ function Panel({ eventId, getToken }: { eventId: string; getToken: GetToken }) {
   // after a try): the API treats the same id as the same message.
   const requestId = useRef<string | null>(null);
   const tried = useRef(false);
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const subjectRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const focusHeading = useRef(false);
@@ -94,7 +116,7 @@ function Panel({ eventId, getToken }: { eventId: string; getToken: GetToken }) {
   useEffect(() => {
     if (!focusHeading.current || confirming) return;
     focusHeading.current = false;
-    headingRef.current?.focus();
+    focusTitle(titleId);
   });
 
   /** The latest state, kept on screen while it refreshes. Null if it couldn't be read. */
@@ -229,11 +251,7 @@ function Panel({ eventId, getToken }: { eventId: string; getToken: GetToken }) {
   }
 
   return (
-    <section aria-labelledby="message-holders-title" className="rounded-card border border-foreground bg-card p-4 sm:p-5">
-      <h2 id="message-holders-title" ref={headingRef} tabIndex={-1} className="font-heading text-xl outline-offset-2">
-        Message ticket holders
-      </h2>
-
+    <div data-message-holders="">
       {load.status === "loading" && <LoadingState text="Loading…" className="mt-3" />}
 
       {load.status === "error" && (
@@ -332,7 +350,7 @@ function Panel({ eventId, getToken }: { eventId: string; getToken: GetToken }) {
           />
         </>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -385,7 +403,7 @@ function SubjectField({
         className={`${fieldClass} min-h-12 sm:min-h-11`}
       />
       {error && (
-        <p id={`${id}-error`} className="text-sm text-danger">
+        <p id={`${id}-error`} className="text-sm text-danger error-icon">
           {error}
         </p>
       )}
@@ -393,26 +411,24 @@ function SubjectField({
   );
 }
 
+/** The messages sent so far; nothing until there's one. */
 function History({ messages }: { messages: HolderMessageSummary[] }) {
+  if (messages.length === 0) return null;
   return (
     <div className="mt-5 border-t border-foreground/15 pt-4">
       <h3 className="eyebrow text-muted">Sent messages</h3>
-      {messages.length === 0 ? (
-        <p className="mt-2 text-sm text-muted">None yet.</p>
-      ) : (
-        <ul className="mt-2 divide-y divide-foreground/15">
-          {messages.map((message) => (
-            <li key={message.messageId} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
-              <p className="font-semibold break-words">{message.subject}</p>
-              <p className="text-sm text-muted">
-                <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
-                {" · "}Sent {message.sentCount} of {message.recipientCount}
-                {message.cancelled && <> · Stopped</>}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="mt-2 divide-y divide-foreground/15">
+        {messages.map((message) => (
+          <li key={message.messageId} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
+            <p className="font-semibold break-words">{message.subject}</p>
+            <p className="text-sm text-muted">
+              <time dateTime={message.createdAt}>{formatMessageTime(message.createdAt)}</time>
+              {" · "}Sent {message.sentCount} of {message.recipientCount}
+              {message.cancelled && <> · Stopped</>}
+            </p>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

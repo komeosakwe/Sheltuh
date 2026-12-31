@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import OrganiserApplyPage, { metadata } from "@/app/organisers/apply/page";
+import OrganiserApplyPage, { generateMetadata } from "@/app/organisers/apply/page";
 import type { AuthContextValue } from "@/lib/auth/AuthContext";
 import { FakeAuthProvider, fakeAuthValue } from "./test-utils/fakeAuth";
 
@@ -40,9 +40,13 @@ const text = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim()
 const parts = (el: Element) => Array.from(el.children).map(text).filter(Boolean).join(" ");
 
 describe("/organisers/apply (For organisers)", () => {
-  it("is titled For organisers, with the mock's h1 and lede", () => {
+  it("is titled Create Your Event, with the mock's h1 and lede", async () => {
     renderPage();
-    expect(metadata.title).toBe("For organisers — Sheltüh");
+    const metadata = await generateMetadata(
+      { params: Promise.resolve({}), searchParams: Promise.resolve({}) },
+      Promise.resolve({}) as Parameters<typeof generateMetadata>[1],
+    );
+    expect(metadata.title).toBe("Create Your Event | Sheltüh");
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(h1).toHaveAccessibleName("Your event. Your community.");
     // Display (Bootzy, in capitals by CSS), as Community's h1.
@@ -116,8 +120,9 @@ describe("/organisers/apply (For organisers)", () => {
       "Music, art, fashion and culture — niche events reach people who are looking for them.",
       "Only the good stuff. Every organiser is checked by a person.",
       "Who’s going turns a ticket into a night with your people.",
-      "Free events are free. Paid tickets carry one small booking fee each, and your ticket sales are paid out to you through Stripe.",
+      "Free events are free. Paid tickets carry one small booking fee each, and your ticket sales are paid out to you through Stripe. See pricing",
     ]);
+    expect(within(why).getByRole("link", { name: "See pricing" })).toHaveAttribute("href", "/pricing");
   });
 
   it("drops every claim the code doesn't support (§7)", () => {

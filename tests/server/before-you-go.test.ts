@@ -421,8 +421,8 @@ describe("the editor's helpers (lib/before-you-go.ts)", () => {
     expect(sixth?.rows[5]).toEqual({ label: "Row 6 needs a label and a value." });
   });
 
-  it("suggests the reference labels", () => {
-    expect(BEFORE_YOU_GO_SUGGESTED_LABELS).toEqual(["Entry", "Age", "Extras"]);
+  it("suggests the reference labels, without Age (the age restriction is its own field)", () => {
+    expect(BEFORE_YOU_GO_SUGGESTED_LABELS).toEqual(["Entry", "Access", "Extras"]);
   });
 });
 

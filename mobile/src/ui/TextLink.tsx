@@ -11,16 +11,18 @@ interface Props {
   variant?: TextStyleName;
   /** Can't be used right now (e.g. while the form is busy): greyed out, and said as dimmed. */
   disabled?: boolean;
+  /** Working on it ("Sending…"): said as busy, still focusable and never dimmed; the caller ignores taps meanwhile. */
+  busy?: boolean;
 }
 
 /** Underlined words in a 48pt target: never orange (orange text fails on white). */
-export function TextLink({ label, onPress, role = "link", hint, variant = "bodyS", disabled = false }: Props) {
+export function TextLink({ label, onPress, role = "link", hint, variant = "bodyS", disabled = false, busy = false }: Props) {
   return (
     <Pressable
       accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityHint={hint}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.target, pressed && styles.pressed]}

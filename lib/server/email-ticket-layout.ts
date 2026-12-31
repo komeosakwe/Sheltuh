@@ -1,52 +1,37 @@
 import type { InlineImage } from "./email";
+import { EMAIL_WORDMARK_BLACK_PNG_BASE64 } from "./email-display";
 import { WORDMARK_CID } from "./email-layout";
-import { TICKET_EMAIL_WORDMARK } from "./email-ticket-wordmark";
-import { WALLET_BADGE_EMAIL_PHONE_WIDTH, WALLET_BADGE_EMAIL_WIDTH, walletBadgeHeight } from "@/lib/wallet-badges";
+import { walletBadgeHeight } from "@/lib/wallet-badges";
 
 /**
- * The ticket email's own look (docs/design/ticket-email.md): white, black
- * type, Signal Orange as the ticket's frame, notches and stripes and the
- * primary button's fill, and a darker orange (#D03E00, 4.8:1 on white) for
- * the two small orange texts (owner decision P1). Instrument Sans and IBM
- * Plex Mono, self-hosted on the site's own https origin (never a third-party
- * font host), with Arial / Courier New where a client ignores web fonts
- * (Gmail, Outlook). Light only.
+ * What the shared email layout (lib/server/email-kit.ts) and the ticket email's own ticket
+ * (lib/server/ticket-email.ts ticketCard) both use, to the owner's Dec 2026 designs (docs/design/ticket-email.md):
+ * the colours, the two self-hosted faces, the hosted assets, the wallet badges and the wordmark.
  *
- * Bulletproof markup: `role="presentation"` tables, `bgcolor` beside every
- * background, inline styles on every cell (the desktop values), and a
- * `@media (max-width:620px)` block of short classes for the phone values; a
- * client that ignores the media query (the Gmail app with a non-Google
- * account) shows the fluid desktop layout, which scales down because every
- * width is `width:100%; max-width:…`. Outlook for Windows gets a fixed 600px
- * wrapper and `mso-padding-alt` on the buttons; it drops the radii, which is
- * acceptable.
+ * Instrument Sans and IBM Plex Mono come from the site's own https origin (never a third-party font host), with
+ * Helvetica / Arial and Menlo / Consolas / Courier New where a client ignores web fonts (Gmail, Outlook). Light only.
  *
- * Its colours, fonts, assets, phone rules and wordmark are shared by the
- * one layout every email uses (lib/server/email-kit.ts) and the ticket
- * email's full ticket card (lib/server/ticket-email.ts).
+ * Bulletproof markup: `role="presentation"` tables, `bgcolor` beside every background, inline styles on every cell,
+ * and one `@media (max-width:620px)` block for the phone. A client that ignores it still gets a layout that fits,
+ * because every width is `width:100%; max-width:…`. Outlook for Windows gets a fixed 600px wrapper and
+ * `mso-padding-alt` on the buttons; it squares the corners and drops the button's glow.
  */
 
 export const TICKET_EMAIL_COLOURS = {
-  /** The page, the column and the ticket's inside. */
+  /** The page, the column, the ticket and the orange button's label. */
   white: "#ffffff",
-  /** Text, the perforation, the outline button and chips' strokes (21:1 on white). */
+  /** Text, the ticket's edge and perforation, the outlined button. */
   ink: "#000000",
-  /** Signal Orange: the ticket's border, notches and stripes, the primary button (black text on it, 6.18:1). Never small text. */
+  /** Signal Orange: the primary button's fill only, never text. */
   signal: "#ff4800",
-  /** The order label and the venue line: small orange text at 4.8:1 on white (owner decision P1). */
-  signalText: "#d03e00",
-  /** Secondary text: 6.69:1 on white, 6.48:1 on cream. */
-  muted: "#5c5c5c",
+  /** Secondary text and labels (7.7:1 on white). */
+  muted: "#55524a",
   /** Hairline dividers. */
-  line: "#e5e3de",
-  /** The info rows' icon circles. */
-  surface: "#f2f1ee",
-  /** The "Going with friends?" box. */
-  cream: "#fffae7",
+  line: "#e4e4e4",
 } as const;
 
-export const SANS = `'Instrument Sans',Arial,Helvetica,sans-serif`;
-export const MONO = `'IBM Plex Mono','Courier New',monospace`;
+export const SANS = `'Instrument Sans',Helvetica,Arial,sans-serif`;
+export const MONO = `'IBM Plex Mono',Menlo,Consolas,'Courier New',monospace`;
 
 /** The self-hosted faces (public/fonts/…, OFL; the same files the site's next/font serves). */
 export const TICKET_EMAIL_FONTS = {
@@ -58,40 +43,51 @@ export const TICKET_EMAIL_FONTS = {
 
 /** The decorative PNGs, hosted on the site's origin (scripts/render-ticket-email-assets.ts draws them at 2x). */
 export const TICKET_EMAIL_ASSETS = {
+  // The old orange-framed card's stripes and notches: no longer in new emails, but kept (and still served) for the
+  // emails already sent, which load them from the site.
   stripesDesktop: "/email/ticket/stripes-112.png",
   stripesPhone: "/email/ticket/stripes-72.png",
   notchLeft: "/email/ticket/notch-left.png",
   notchRight: "/email/ticket/notch-right.png",
+  // The info rows' icons on a transparent ground: what emails sent before Dec 2026 load (kept, never overwritten).
   calendar: "/email/ticket/calendar.png",
   pin: "/email/ticket/pin.png",
   info: "/email/ticket/info.png",
-  /** A ticket offer's QR placeholder (scripts/render-ticket-qr-locked.ts): a faded pattern that doesn't decode. */
+  // The info rows' icons on their own grey tile (40 x 40, radius 10), the tile part of the image: a client's dark
+  // mode never recolours an image, so the black icon stays on its light tile (Figma's dark-mode rule 6).
+  calendarTile: "/email/ticket/calendar-tile.png",
+  pinTile: "/email/ticket/pin-tile.png",
+  infoTile: "/email/ticket/info-tile.png",
+  /** An earlier offer placeholder (scripts/render-ticket-qr-locked.ts), kept for emails already sent. */
   qrLocked: "/email/ticket/qr-locked.png",
+  /** The ticket offer's placeholder: the faded pattern with a lock tile, 160 x 160. */
+  qrLockedLock: "/email/ticket/qr-locked-lock.png",
 } as const;
+
+/**
+ * The badge images' shown heights: both badges are drawn 48 tall. Apple's artwork leaves the last 3% of its artboard
+ * empty, at the bottom and on the right, so its image is 49.
+ */
+const WALLET_BADGE_EMAIL_HEIGHT = { apple: 49, google: 48 } as const;
+
+/** A badge image as shown: its height, and its width from the artwork's proportions (walletBadgeHeight at a wide reference). */
+function walletBadgeSize(provider: "apple" | "google"): { width: number; height: number } {
+  const reference = 10000;
+  const height = WALLET_BADGE_EMAIL_HEIGHT[provider];
+  return { width: Math.round((reference * height) / walletBadgeHeight(provider, reference)), height };
+}
 
 /**
  * The vendors' official wallet badges as PNGs (email clients can't be relied
  * on for SVG), rasterised unmodified from the committed SVGs
  * (lib/wallet-badges.ts) by scripts/render-ticket-email-assets.ts at 2x and
- * 3x, transparent outside the badge. Both are shown at the same width, each
- * at its own proportions: 174 wide (Google's at the design's 48px tall,
- * 199 x 55 scaled: 173.7), so Google's is 174 x 48 and Apple's 174 x 55
- * (110.739 x 35.016 scaled: 55.0). On a phone both are 166 wide (`.wb`;
- * Google's 46 tall, Apple's 52), so each fits half of the row.
+ * 3x, transparent outside the badge. Each is at its own proportions: Apple's
+ * 155 x 49 (110.739 x 35.016 scaled), Google's 174 x 48 (199 x 55 scaled).
+ * Smaller on a phone (./ticket-email, WALLET_PHONE_RULES).
  */
 export const TICKET_EMAIL_WALLET_BADGES = {
-  apple: {
-    x2: "/email/ticket/apple-wallet-badge@2x.png",
-    x3: "/email/ticket/apple-wallet-badge@3x.png",
-    width: WALLET_BADGE_EMAIL_WIDTH,
-    height: walletBadgeHeight("apple", WALLET_BADGE_EMAIL_WIDTH),
-  },
-  google: {
-    x2: "/email/ticket/google-wallet-badge@2x.png",
-    x3: "/email/ticket/google-wallet-badge@3x.png",
-    width: WALLET_BADGE_EMAIL_WIDTH,
-    height: walletBadgeHeight("google", WALLET_BADGE_EMAIL_WIDTH),
-  },
+  apple: { x2: "/email/ticket/apple-wallet-badge@2x.png", x3: "/email/ticket/apple-wallet-badge@3x.png", ...walletBadgeSize("apple") },
+  google: { x2: "/email/ticket/google-wallet-badge@2x.png", x3: "/email/ticket/google-wallet-badge@3x.png", ...walletBadgeSize("google") },
 } as const;
 
 /** The site's https origin, or null (a local http dev server gets no web fonts). */
@@ -123,43 +119,17 @@ export function ticketFontFace(siteUrl: string): string {
   );
 }
 
-/**
- * The phone values (≤620px), as classes on the elements whose inline style
- * holds the desktop value (the ticket card's too, so the shared layout,
- * lib/server/email-kit.ts, adds them wherever the card appears). Kept short:
- * Gmail clips a message over 102KB.
- */
-export const TICKET_PHONE_RULES = `.pg{padding:34px 16px 40px 16px!important}
-.h1{font-size:22px!important;line-height:28px!important}
-.tx{padding-left:16px!important;padding-right:16px!important}
-.pf{padding-left:4px!important;padding-right:4px!important}
-.g16{padding-top:18px!important}.g25{padding-top:25px!important}.gp{padding-top:24px!important}
-.gl{padding-bottom:10px!important}.gv{padding-top:8px!important}
-.tt{font-size:22px!important;line-height:28px!important}
-.tv{font-size:10px!important;line-height:14px!important}
-.sv{font-size:13px!important;line-height:20px!important}
-.sc{width:92px!important}
-.qr{width:231px!important;height:231px!important}
-.ei{max-height:144px!important}
-.sd{display:none!important}
-.wb{width:${WALLET_BADGE_EMAIL_PHONE_WIDTH}px!important;height:auto!important}
-.sm{display:block!important;width:72px!important;height:14px!important;max-height:none!important;overflow:visible!important}
-.bt{padding:14px 4px!important}
-.bo{padding:12.5px 4px!important}
-.bl{padding-right:4px!important}.br{padding-left:4px!important}
-.wt{width:100%!important}.wh{width:50%!important}.wa{width:auto!important}`;
-
-/** The wordmark, inline (`cid:`), at `width` x `height` (106 x 24 in the header, 88 x 20 in the footer). */
+/** The wordmark, inline (`cid:`), at `width` x `height` (152 x 34 in the header, 104 x 24 in the footer). */
 export function wordmarkTag(width: number, height: number): string {
-  return `<img src="cid:${WORDMARK_CID}" width="${width}" height="${height}" alt="Sheltüh" style="display:block;border:0;width:${width}px;height:${height}px;font-family:${SANS};font-size:16px;line-height:20px;font-weight:700;color:${TICKET_EMAIL_COLOURS.ink}">`;
+  return `<img src="cid:${WORDMARK_CID}" width="${width}" height="${height}" alt="Sheltüh" style="display:block;border:0;width:${width}px;height:auto;font-family:${SANS};font-size:20px;line-height:24px;font-weight:700;color:${TICKET_EMAIL_COLOURS.ink}">`;
 }
 
-/** The wordmark's inline attachment: Signal Orange on transparent. Its name is the brand's, never anything about the order. */
+/** The wordmark's inline attachment: black on its own white ground. Its name is the brand's, never anything about the order. */
 export function ticketWordmarkImage(): InlineImage {
   return {
     cid: WORDMARK_CID,
     contentType: "image/png",
-    content: Buffer.from(TICKET_EMAIL_WORDMARK.pngBase64, "base64"),
+    content: Buffer.from(EMAIL_WORDMARK_BLACK_PNG_BASE64, "base64"),
     filename: "sheltuh.png",
   };
 }

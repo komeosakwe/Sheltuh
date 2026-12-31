@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { requireCaller, requireVerifiedCaller } from "../auth";
 import type { Db } from "../db";
+import { withEventGroups } from "../event-groups";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
-import { EVENT_SELECT, toPublicEventFromRow } from "../records";
+import { organiserSlugOf, PUBLIC_EVENT_SELECT, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
-import type { FollowedOrganiser, FollowStatus, UnsubscribeFollowResult } from "../types";
+import { queryWithTicketsLeft } from "../ticket-holds";
+import type { FollowedOrganiser, FollowingIds, FollowStatus, UnsubscribeFollowResult } from "../types";
 import { fail } from "../validation";
 
 /**
@@ -135,8 +137,8 @@ export const listMyFollowing: Handler = async (req, _params, { db, verifyAccessT
   const qs = new URL(req.url).searchParams;
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
-  const rows = await db.query<{ id: string; display_name: string; notify: boolean; created_at: string | Date }>(
-    `select o.id, o.display_name, f.notify_new_events as notify, f.created_at
+  const rows = await db.query<{ id: string; slug: string | null; display_name: string; notify: boolean; created_at: string | Date }>(
+    `select o.id, ${organiserSlugOf("o")} as slug, o.display_name, f.notify_new_events as notify, f.created_at
        from public.organiser_follows f
        join public.organisers o on o.id = f.organiser_id and o.status = 'approved'
       where f.user_id = $1
@@ -146,6 +148,7 @@ export const listMyFollowing: Handler = async (req, _params, { db, verifyAccessT
   );
   const items: FollowedOrganiser[] = rows.map((r) => ({
     organiserId: r.id,
+    ...(r.slug ? { slug: r.slug } : {}),
     displayName: r.display_name,
     notifyNewEvents: r.notify,
     followedAt: new Date(r.created_at).toISOString(),
@@ -154,25 +157,51 @@ export const listMyFollowing: Handler = async (req, _params, { db, verifyAccessT
 };
 
 /**
+ * GET /api/me/following/ids — signed in: ids only (for the Follow buttons),
+ * the approved organisers the caller follows, most recently followed first
+ * (as GET /me/following), at most FOLLOW_LIMITS.maxFollows. Ownership is the
+ * token's: the query is pinned to the caller. One query over the
+ * (user_id, organiser_id) unique index; the sort is over at most the
+ * account's follows (capped at 500 by private.follow_organiser).
+ */
+export const listMyFollowingIds: Handler = async (req, _params, { db, verifyAccessToken }) => {
+  const caller = await requireCaller(req, verifyAccessToken);
+  const rows = await db.query<{ organiser_id: string }>(
+    `select f.organiser_id
+       from public.organiser_follows f
+       join public.organisers o on o.id = f.organiser_id and o.status = 'approved'
+      where f.user_id = $1
+      order by f.created_at desc, f.organiser_id
+      limit $2`,
+    [caller.userId, FOLLOW_LIMITS.maxFollows],
+  );
+  const body: FollowingIds = { organiserIds: rows.map((r) => r.organiser_id) };
+  return okPrivate(body);
+};
+
+/**
  * GET /api/me/following/events?cursor&limit — signed in: published events
  * that haven't ended from the organisers the caller follows (approved ones),
  * soonest first, up to 50 a page, in the feed's public shape (the home's
  * "From organisers you follow").
  */
-export const listFollowingEvents: Handler = async (req, _params, { db, verifyAccessToken }) => {
-  const caller = await requireCaller(req, verifyAccessToken);
+export const listFollowingEvents: Handler = async (req, _params, deps) => {
+  const { db } = deps;
+  const caller = await requireCaller(req, deps.verifyAccessToken);
   const qs = new URL(req.url).searchParams;
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
-  const rows = await db.query(
-    `${EVENT_SELECT}
+  const rows = await queryWithTicketsLeft(
+    db,
+    `${PUBLIC_EVENT_SELECT}
       where e.organiser_id in (select f.organiser_id from public.organiser_follows f where f.user_id = $1)
         and e.status = 'published' and e.ends_at > now() and o.status = 'approved'
       order by e.starts_at, e.id
       limit $2 offset $3`,
     [caller.userId, limit + 1, offset],
   );
-  return okPrivate(toPage(rows.map(toPublicEventFromRow), offset, limit));
+  const page = toPage(rows.map(toPublicEventFromRow), offset, limit);
+  return okPrivate({ ...page, items: await withEventGroups(page.items, req, deps) });
 };
 
 /**

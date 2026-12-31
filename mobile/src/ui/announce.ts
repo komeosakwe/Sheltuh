@@ -20,6 +20,17 @@ export function announceQueued(message: string): void {
 }
 
 /**
+ * useAnnouncement's queued kind (announceQueued): for a line that can land as a system sheet closes (Apple's or
+ * Google's sign-in), when VoiceOver is busy saying where its focus went back to and would cut a plain announcement
+ * off.
+ */
+export function useQueuedAnnouncement(message: string | null | undefined): void {
+  useEffect(() => {
+    if (message) announceQueued(message);
+  }, [message]);
+}
+
+/**
  * Moves VoiceOver's (or TalkBack's) focus to `ref`'s element a frame from now, so a view that has only just mounted
  * is there to take it, then runs `after` (an announcement, said once focus has moved, so neither cuts the other
  * off). Returns a cancel, for an effect's cleanup.

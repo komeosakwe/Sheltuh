@@ -260,7 +260,7 @@ Layout `flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-6`.
   - Error: "Choose an end date on or after the start date." in `text-sm text-danger` under To, with `aria-invalid`,
     and focus moves to To.
 - **Compare:** `label.flex.min-h-11.items-center.gap-3.text-sm` wrapping a checkbox and "Compare with the previous
-  period". Disabled for All time, with `text-xs text-muted` "There's no earlier period to compare with All time."
+  period". Not shown for All time (there's no earlier period to compare with).
 - **URL:** state is mirrored to `?range=7d|30d|90d|12m|all|custom&from=&to=&compare=1` via `router.replace` (no
   scroll). Invalid params fall back to the defaults.
 - **On change:** the results region gets `aria-busy="true"` and stale numbers drop to `opacity-60` (layout kept). The
@@ -276,12 +276,14 @@ Layout `flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-6`.
 - **Definitions:** `details.mt-4.text-sm` with `summary.inline-flex.min-h-11.items-center.underline.underline-offset-4`
   "How these are worked out", then a `dl`:
   - Views: Times your event page was opened. We count page loads, not people.
-  - Orders: Completed orders, free and paid. Refunded and failed orders aren't counted.
+  - Orders: Completed orders, free and paid. Orders refunded in full, failed or unfinished aren't counted.
   - Tickets sold: Tickets in those orders.
-  - Gross: What buyers paid, including any booking fees they paid.
-  - Fees: Sheltüh booking fees (6% of ticket face value + A$0.50 per paid ticket), whether buyers paid them or you absorbed them.
-  - Net: Gross minus fees. This is what Stripe pays out to you. Card processing costs come out of our share, not yours.
+  - Gross: What buyers paid, including any booking fees they paid, less any refunds.
+  - Fees: Sheltüh booking fees (6% of ticket face value + A$0.50 per paid ticket), whether buyers paid them or you absorbed them, less their share of any refunds.
+  - Net: Gross minus fees: your share. Card processing costs come out of our share, not yours. Payouts shows your share before any part refunds.
   - Conversion: Orders divided by views.
+
+The overview's own metrics are `MetricGrid.tsx` (5.18); an event's report and its ticket link clicks use this one.
 
 **5.11 `TimeSeriesChart.tsx`.** Props: `{ id: string; title: string; unitLabel: string; points: { date: string; value: number | null }[]; previous?: (number | null)[]; previousLabel?: string; bucket: "day" | "week" | "month" }`.
 The event page shows two as small multiples, "Page views" and "Tickets sold". Never a dual axis.
@@ -322,6 +324,7 @@ The event page shows two as small multiples, "Page views" and "Tickets sold". Ne
   (`dt.text-muted`, `dd.text-right.tabular-nums`). The totals are a final `li` with `border-foreground`, headed
   "Total".
 - `display:none` takes the inactive version out of the accessibility tree, so nothing is read twice.
+- `phoneList={false}`: only ever the table, for a page with its own rows where the table doesn't fit (5.18).
 
 **5.13 `TrafficSources.tsx`.** A `Panel title="Traffic sources"` holding a `DataTable` with the columns Source, Views,
 Share, Orders and Conversion.
@@ -375,28 +378,36 @@ Price, Sold, Gross, Fees and Net, plus totals.
 once per event per day, as totals. We don't use cookies, store IP addresses or give visitors an ID, so we can't show
 unique visitors. Today's numbers are still adding up." It's also the explainer whenever there's no data.
 
-**5.17 `LaterStagesNote.tsx`** (layout reserve). `section.border-t.border-surface-border.pt-5` with
-`p.eyebrow.text-muted` "Coming later" and `p.mt-2.text-sm.text-muted.max-w-2xl` "Door check-ins and which suburbs your
-attendees come from. They'll appear here when they're ready." No fake chart and no placeholder numbers. Stage C
-sections slot in above it at full width.
+**5.17** Removed: the "Coming later" note. The pages promise nothing that isn't built.
 
-**5.18 `/dashboard/analytics`:** `app/dashboard/analytics/page.tsx` (metadata "Analytics — Sheltüh") and
-`components/analytics/AnalyticsOverview.tsx`, in order:
-1. **Back link:** `Link.eyebrow.inline-flex.min-h-11.items-center.underline.underline-offset-4` "← Your events"
-   (`/dashboard`).
-2. **Header:** `PageHeader eyebrow="Organiser" title="Analytics"` with the intro "Ticket sales and page views across
-   your events. Free for every organiser."
-   - Action: `Button variant="outline"` "Export CSV" (sr-only " for {range label}"), busy label "Preparing…".
-   - The CSV is built client-side from the loaded data as `sheltuh-analytics_{from}_{to}.csv`, with the columns
-     Event, Starts, Status, Views, Orders, Tickets sold, Gross (AUD), Fees (AUD), Net (AUD), Conversion (%), and a
-     Total row.
-3. `RangeControls`, then `StatGrid` of the totals.
-4. **`Panel title="By event"`:** a `DataTable` with Event, Views, Orders, Tickets, Gross, Net and Conversion, plus
-   totals.
-   - The row header links to that event's analytics (`font-semibold hover:underline underline-offset-4`), with
-     `text-xs text-muted` "Fri 25 Sep · Published" under it.
-   - Order: upcoming soonest first, then past newest first. Events with no activity show 0s.
-5. `AnalyticsPrivacyNote`, then `LaterStagesNote`.
+**5.18 `/dashboard/analytics`** (*rebuilt compact, Dec 2026, to the owner's brief*): `app/dashboard/analytics/page.tsx`
+and `components/analytics/AnalyticsOverview.tsx`. Layouts go by the page's own column (container queries), not the
+window, since the organiser side panel takes some of it. In order:
+1. **Head:** the H1 "Analytics" (`dash-h2`: 28, 32 from 768px) and, close under it, "Orders, sales and page views across
+   your events."
+2. **Toolbar** (`AnalyticsTopBar.tsx`): one 1.5px box with "In:", the Events and Analytics chips, the search and •••.
+   - ••• opens the date range, custom dates, Compare with the previous period and Export CSV. It opens by itself when the
+     API refuses a range, so the message on To is seen.
+   - The search narrows By event by title. From 512px its field is always there. Under that a magnifier swaps the chips
+     for it; × or Escape clears it and brings them back, so a search is never on out of sight.
+3. **Summary** (`MetricGrid.tsx`): Views, Orders, Conversion / Tickets sold, Gross, Net, divided by hairlines. Labels
+   Body/S 400, values 20px bold (18 at 320px), the change in words under a value when comparing.
+   - One row of six, three columns, two or one: the most in which the page's **widest value** fits whole
+     (`metric-grid` in `app/globals.css`). A$0.00 gets three at 390px, A$12,345.60 two; nothing shrinks or clips. Open
+     rows get the same columns.
+   - The notes that qualify the numbers (views not counted yet, or possibly missing) stay in view right under them.
+4. **Ticket link clicks** (`OutboundClicks` with `compact`), only for an organiser with an external event.
+5. **By event**, in the API's order (upcoming soonest first, then past newest first).
+   - **Under 768px of column** (`EventRows.tsx`): rows that open. Closed: name, status pill, date, views and tickets
+     sold (one aligned line from 576px). Open: all six numbers, an external event's ticket link clicks, and "Event
+     analytics" to that event's report. The whole row is a button (`aria-expanded`, `aria-controls`), and several can be
+     open. They stay open through a search, a new range and a failed load.
+   - **From 768px** (`EventTable.tsx`): a table. All six numbers fit beside the name and status, so there's nothing to
+     open and columns can be compared. The name links to the event's report.
+   - No Total: it was the summary again, figure for figure. While searching, a line says the numbers above are for every
+     event; past 500 events, that the totals include them all.
+6. **How we count** (`HowWeCount.tsx`): closed, "Page views, not unique visitors. Today's numbers are still adding up.";
+   open, the whole of 5.16 and what each number is (5.10's definitions).
 
 **5.19 `/dashboard/events/[id]/analytics`:** `app/dashboard/events/[id]/analytics/page.tsx` and
 `components/analytics/EventAnalytics.tsx`, in order:
@@ -407,9 +418,11 @@ sections slot in above it at full width.
    - Actions: `ButtonLink variant="outline"` "View event page" (published only) and "Export CSV" (the daily table, as
      `sheltuh-{slug}_{from}_{to}.csv`).
 3. `RangeControls` (`allowAllTime`), then `StatGrid`.
+   - Then `Attendance` ("At the door") and `Waitlist`, side by side from `col-lg` (7 and 5 columns), not for an
+     external event. What they say when little or nothing was scanned: `docs/architecture.md`, "Organiser analytics".
 4. **`Panel title="Over time"`:** the two charts (`gap-8`), then the table `details`.
 5. **Row:** `TicketTypeTable` and `TrafficSources`.
-6. `TrackingLinks`, `AnalyticsPrivacyNote`, `LaterStagesNote`.
+6. `TrackingLinks`, `AnalyticsPrivacyNote`.
 
 | State (both pages) | Render |
 | --- | --- |
@@ -495,7 +508,7 @@ sections slot in above it at full width.
 - Demo analytics with sample numbers (later: `lib/sample-analytics.ts` with a `DemoNotice`).
 - Sortable columns, per-link time series and email reports.
 - Hearts on map rows, and count badges on the nav heart.
-- Unique visitors, and stage C beyond the §5.17 note.
+- Unique visitors, and where attendees come from.
 - Unifying `/dashboard/[eventId]` with `/dashboard/events/[id]`.
 
 **Docs after the build:**

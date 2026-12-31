@@ -1,10 +1,11 @@
+import { EMAIL_DISPLAY } from "./email-display";
 import { publicEventUrl } from "@/lib/event-url";
 import { eventPlaceName } from "@/lib/place";
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import { kitButtons, kitFooter, kitFooterText, kitHeader, kitHelp, kitHelpText, kitIntro, kitPage, kitStack, kitText } from "./email-kit";
+import { kitButtons, kitDetails, kitFooter, kitFooterText, kitHelpText, kitIntro, kitIntroText, kitNotice, kitPage, kitStack, kitText } from "./email-kit";
 import { ticketWordmarkImage } from "./email-ticket-layout";
-import { emailEventCard, formatTicketDate, formatTicketTime } from "./ticket-email";
+import { emailSummaryCard, formatTicketDate, formatTicketTime, ticketDetails } from "./ticket-email";
 import type { EventRecord } from "./types";
 
 /**
@@ -14,9 +15,8 @@ import type { EventRecord } from "./types";
  * second carries a working leave link (Spam Act 2003: a functional
  * unsubscribe facility) in the body and as `List-Unsubscribe`.
  *
- * The brand look (white page, one white card, Signal Orange only on the button,
- * black text on it) is lib/server/email-kit.ts, shared with every email.
- * Everything essential is real text.
+ * The look is lib/server/email-kit.ts, shared with every email. Everything
+ * essential is real text.
  */
 
 /**
@@ -48,21 +48,6 @@ export function where(event: EventRecord): string {
   return [event.venueName, eventPlaceName(event)].filter(Boolean).join(", ");
 }
 
-/**
- * The event as the waitlist and follower emails show it: the compact Ticket
- * card (date and time, title, venue name, image; `href` links the title),
- * then the full date and time and the place (venue, suburb and state:
- * where()) on one muted line, so an event with no venue name, or a generic
- * one ("Town Hall"), still says which town it's in.
- */
-export function emailEventDetails(event: EventRecord, siteUrl: string, href?: string): string {
-  const place = where(event);
-  return kitStack(
-    [emailEventCard(event, siteUrl, href), kitText(escapeHtml([when(event), place].filter(Boolean).join(" · ")), { muted: true })],
-    16,
-  );
-}
-
 /** The site's origin, from a link the handler built on it. */
 function linkOrigin(link: string): string {
   try {
@@ -79,20 +64,30 @@ export function buildWaitlistConfirmationEmail(
   link: string,
   hoursValid: number,
 ): EmailMessage {
-  const headline = "Confirm you want to join the waitlist";
+  const headline = "Confirm your spot on the waitlist.";
   const siteUrl = linkOrigin(link);
-  const footer = { siteUrl, tone: "customer" as const };
+  const title = subjectLine(event.title);
+  const lead = `${title} is sold out. Confirm below and we’ll email you the moment tickets come back.`;
+  // Nothing is held for anyone on the list (first come, first served).
+  const how = [
+    "When tickets come back, we email everyone on the waitlist — first come, first served.",
+    "You only pay if you get them.",
+    "Leave the waitlist any time from the event page.",
+  ];
+  const card = emailSummaryCard(event, siteUrl);
+  const display = { siteUrl, image: EMAIL_DISPLAY.confirmSpot };
+  const footer = { siteUrl, tone: "customer" as const, reason: "You’re getting this email because you asked to join a waitlist on Sheltüh." };
   const text = [
-    headline,
+    ...kitIntroText("Waitlist", headline, { display }),
     "",
-    event.title,
-    when(event),
-    where(event),
+    lead,
     "",
-    `Confirm here (the link works for ${hoursValid} hours): ${link}`,
+    ...card.text,
     "",
-    "Open the link and press Confirm. We'll email you if tickets are released.",
-    "Joining doesn't reserve a ticket or charge you.",
+    "HOW THE WAITLIST WORKS",
+    ...how,
+    "",
+    `Join the waitlist (the link works for ${hoursValid} hours): ${link}`,
     "Didn't ask for this? Ignore this email: you won't be added.",
     "",
     kitHelpText("customer"),
@@ -102,24 +97,15 @@ export function buildWaitlistConfirmationEmail(
 
   const html = kitPage({
     title: headline,
-    preheader: `${event.title} · ${when(event)}`,
+    preheader: `${title} · ${when(event)}`,
     siteUrl,
     tone: "customer",
     body: kitStack([
-      kitHeader(),
-      kitIntro("", headline),
-      emailEventDetails(event, siteUrl),
-      kitButtons(siteUrl, [{ label: "Confirm and join", href: link, kind: "primary" }]),
-      kitStack(
-        [
-          kitText(
-            `The link works for ${hoursValid} hours. Open it and press Confirm: we&rsquo;ll email you if tickets are released. Joining doesn&rsquo;t reserve a ticket or charge you.`,
-          ),
-          kitText("Didn&rsquo;t ask for this? Ignore this email: you won&rsquo;t be added.", { muted: true }),
-        ],
-        8,
-      ),
-      kitHelp("customer"),
+      kitIntro("Waitlist", headline, { display }),
+      { before: 18, html: kitText(escapeHtml(lead), { lead: true }) },
+      { before: 28, html: card.html },
+      { before: 22, html: kitButtons(siteUrl, [{ label: "Join the waitlist", href: link, kind: "primary" }]) },
+      kitNotice("How the waitlist works", how.map(escapeHtml)),
       kitFooter(footer),
     ]),
   });
@@ -128,9 +114,8 @@ export function buildWaitlistConfirmationEmail(
 }
 
 /**
- * "Tickets are available again", to someone on the waitlist. First come,
- * first served: nothing is held for them. `eventLink` is the event page's
- * tickets section; `leaveLink` takes them off this event's list.
+ * "Tickets are back", to someone on the waitlist. First come, first served: nothing is held for them. `eventLink` is the event
+ * page's tickets section; `leaveLink` takes them off this event's list.
  */
 export function buildWaitlistAvailableEmail(
   to: string,
@@ -138,24 +123,29 @@ export function buildWaitlistAvailableEmail(
   eventLink: string,
   leaveLink: string,
 ): EmailMessage {
-  const headline = "Tickets are available again";
+  const title = subjectLine(event.title);
+  const headline = `Tickets are back for ${title}.`;
   const siteUrl = linkOrigin(eventLink);
+  const lead = "Some tickets have just been released. They’re first come, first served — the waitlist doesn’t hold one for you.";
+  const card = emailSummaryCard(event, siteUrl);
+  const display = { siteUrl, image: EMAIL_DISPLAY.ticketsBack };
+  const details = ticketDetails(event, siteUrl);
   const footer = {
     siteUrl,
     tone: "customer" as const,
-    reason: `You’re getting this because you joined the waitlist for ${event.title} on Sheltüh.`,
+    reason: `You’re getting this because you joined the waitlist for ${title} on Sheltüh.`,
     reasonLink: { label: "Leave the waitlist", href: leaveLink, after: " to stop emails about this event." },
   };
   const text = [
-    headline,
+    ...kitIntroText("Waitlist · Tickets available", headline, { display }),
     "",
-    event.title,
-    when(event),
-    where(event),
+    lead,
+    "",
+    ...card.text,
     "",
     `Buy tickets: ${eventLink}`,
-    "",
-    "Some tickets have just been released. They're first come, first served: being on the waitlist doesn't hold one for you, and they may be gone by the time you look.",
+    `Leave the waitlist: ${leaveLink}`,
+    ...(details.text.length ? ["", ...details.text] : []),
     "",
     kitHelpText("customer"),
     "",
@@ -164,18 +154,18 @@ export function buildWaitlistAvailableEmail(
 
   const html = kitPage({
     title: headline,
-    preheader: `${event.title} · ${when(event)}`,
+    preheader: `${title} · ${when(event)}`,
     siteUrl,
     tone: "customer",
     body: kitStack([
-      kitHeader(),
-      kitIntro("", headline),
-      emailEventDetails(event, siteUrl),
-      kitButtons(siteUrl, [{ label: "Buy tickets", href: eventLink, kind: "primary" }]),
-      kitText(
-        "Some tickets have just been released. They&rsquo;re first come, first served: being on the waitlist doesn&rsquo;t hold one for you, and they may be gone by the time you look.",
-      ),
-      kitHelp("customer"),
+      kitIntro("Waitlist · Tickets available", headline, { display }),
+      { before: 18, html: kitText(escapeHtml(lead), { lead: true }) },
+      { before: 28, html: card.html },
+      kitButtons(siteUrl, [
+        { label: "Buy tickets", href: eventLink, kind: "primary" },
+        { label: "Leave the waitlist", href: leaveLink, kind: "secondary" },
+      ]),
+      details.rows.length ? kitDetails(siteUrl, details.rows) : "",
       kitFooter(footer),
     ]),
   });

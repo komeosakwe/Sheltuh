@@ -2,9 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TicketSelector from "@/components/TicketSelector";
+import { TICKETS_HEADING_ID } from "@/components/checkout/BuyBar";
 import { ApiError } from "@/lib/api/client";
 import { describeBookingFeeNote } from "@/lib/fees";
 import { sampleEvents } from "@/lib/sample-events";
+import { takeSharePrompt } from "@/lib/share-prompt";
 import { setTrackingRef } from "@/lib/tracking-ref";
 import type { SheltuhEvent } from "@/lib/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
@@ -26,12 +28,19 @@ const createCheckoutSession = vi.fn();
 vi.mock("@/lib/api/orders", () => ({
   createCheckoutSession: (...args: unknown[]) => createCheckoutSession(...args),
 }));
+// Back from the payment page releases the held tickets through the cancel route (lib/seating/pending-checkout.ts).
+const cancelPendingOrder = vi.fn();
+vi.mock("@/lib/api/seating", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/seating")>()),
+  cancelPendingOrder: (...args: unknown[]) => cancelPendingOrder(...args),
+}));
 
 afterEach(() => {
   cleanup();
   track.mockReset();
   rememberCheckoutStarted.mockReset();
   createCheckoutSession.mockReset();
+  cancelPendingOrder.mockReset();
   window.sessionStorage.clear();
 });
 
@@ -47,10 +56,9 @@ function live(slug: string): SheltuhEvent {
 }
 
 describe("TicketSelector (live)", () => {
-  it("offers a 48px (btn-lg) Checkout, enabled once a ticket is chosen", () => {
+  it("offers a 48px (btn-lg) Checkout once a ticket is chosen", () => {
     render(<TicketSelector event={live("neon-static")} />);
-    // Nothing chosen yet: a paid event, so the (disabled) button already reads "Checkout".
-    expect(screen.getByRole("button", { name: "Checkout" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Checkout" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     const checkout = screen.getByRole("button", { name: "Checkout" });
     expect(checkout).toHaveClass("btn-lg");
@@ -59,12 +67,12 @@ describe("TicketSelector (live)", () => {
 
   it("keeps its Checkout on every screen when there is no phone buy bar around it", () => {
     render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     expect(screen.getByRole("button", { name: "Checkout" }).className).not.toMatch(/hidden/);
   });
 
-  it("Checkout is described by the total, as the bar's button is, and says Total when nothing's chosen only via its hint", () => {
+  it("Checkout is described by the total, as the bar's button is", () => {
     render(<TicketSelector event={live("neon-static")} />);
-    expect(screen.getByRole("button", { name: "Checkout" })).toHaveAccessibleDescription("Choose tickets to continue.");
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     expect(screen.getByRole("button", { name: "Checkout" })).toHaveAccessibleDescription("Total A$32.30");
   });
@@ -95,9 +103,9 @@ describe("TicketSelector (live)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Enter the email address to send your tickets to.");
     expect(email).toHaveAttribute("aria-invalid", "true");
-    // The hint (a guest's: nothing about an account), the error and the details notice describe the field.
+    // The error and the details notice describe the field (a guest has no hint: nothing about an account).
     expect(email).toHaveAccessibleDescription(
-      "Tickets are sent here. Enter the email address to send your tickets to. Your name and email are shared with the organiser of this event.",
+      "Enter the email address to send your tickets to. Your name and email are shared with the organiser of this event.",
     );
     expect(createCheckoutSession).not.toHaveBeenCalled();
   });
@@ -137,6 +145,8 @@ describe("TicketSelector: usage analytics", () => {
     await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
     expect(track).toHaveBeenCalledWith("checkout_started", expect.objectContaining({ event_slug: "neon-static", ticket_count: 1, free: false }));
     expect(rememberCheckoutStarted).toHaveBeenCalledWith(result);
+    // And its page opens on the share prompt.
+    expect(takeSharePrompt("ord_1")).toBe(true);
     quiet.mockRestore();
   });
 
@@ -169,7 +179,7 @@ describe("TicketSelector (live, signed in)", () => {
     const email = screen.getByLabelText("Email for your tickets");
     expect(email).toHaveValue("mia@example.com");
     expect(email).toHaveAccessibleDescription(
-      "Tickets are sent here. Use your account email to join Who’s Going. Your name and email are shared with the organiser of this event.",
+      "Use your account email to join Who’s Going. Your name and email are shared with the organiser of this event.",
     );
     typeName();
     fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
@@ -444,6 +454,31 @@ describe("TicketSelector (free tickets)", () => {
     expect(email).toHaveValue("fan@example.com");
   });
 
+  it("Use a different email once the tickets have gone (the event read again): focus goes to the tickets' heading, never nowhere", async () => {
+    createCheckoutSession.mockResolvedValue({ status: "confirmation_sent", expiresInHours: 24 });
+    const event = freeEvent();
+    const view = (e: SheltuhEvent) => (
+      <>
+        <h2 id={TICKETS_HEADING_ID} tabIndex={-1}>
+          Choose your tickets
+        </h2>
+        <TicketSelector event={e} />
+      </>
+    );
+    const { rerender } = render(view(event));
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for Free entry" }));
+    fireEvent.change(screen.getByLabelText("Email for your tickets"), { target: { value: "fan@example.com" } });
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
+    await waitFor(async () => expect(await screen.findByRole("heading", { name: "Check your inbox" })).toHaveFocus());
+    rerender(view({ ...event, ticketTypes: event.ticketTypes.map((t) => ({ ...t, soldOut: true, remaining: 0 })) }));
+    const different = screen.getByRole("button", { name: "Use a different email" });
+    act(() => different.focus());
+    fireEvent.click(different);
+    expect(screen.queryByLabelText("Email for your tickets")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Choose your tickets" })).toHaveFocus());
+  });
+
   it("shows the server's reason when a free booking is refused", async () => {
     createCheckoutSession.mockRejectedValue(new ApiError(409, "This email address already has them."));
     render(<TicketSelector event={freeEvent()} />);
@@ -554,7 +589,9 @@ describe("TicketSelector (the ticket email's checks)", () => {
     render(<TicketSelector event={live("neon-static")} />);
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     expect(document.body.textContent).not.toMatch(/Stripe will ask/);
-    expect(screen.getByText("You’ll pay on the next page, via Stripe.")).toBeInTheDocument();
+    // Nor explains the next page (headed "Pay for your tickets"): minimalism audit, fan #14.
+    expect(screen.queryByText(/via Stripe/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Checkout" })).toBeInTheDocument();
   });
 });
 
@@ -575,6 +612,10 @@ describe("TicketSelector (tracking-link attribution)", () => {
 describe("TicketSelector (demo)", () => {
   it("keeps checkout disabled and explains why", () => {
     render(<TicketSelector event={findEvent("neon-static")} />);
+    // Nothing chosen: only that nothing here is real, with no button.
+    expect(screen.queryByRole("button", { name: /Checkout/ })).toBeNull();
+    expect(screen.getByText("Demo only. Nothing is charged or issued.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     const button = screen.getByRole("button", { name: "Checkout unavailable in this demo" });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-disabled", "true");
@@ -855,28 +896,69 @@ describe("TicketSelector announcements (one status for the panel)", () => {
 });
 
 describe("TicketSelector before anything is chosen", () => {
-  it("a paid event says Checkout and to choose tickets, never 'Free tickets' or 'No payment step'", () => {
+  it("nothing chosen: the ticket rows and the promo code only; no summary of zeros, no fields, no Checkout, no terms", () => {
     render(<TicketSelector event={live("neon-static")} />);
-    expect(screen.getByRole("button", { name: "Checkout" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Free tickets" })).toBeNull();
-    // Not visible copy: the disabled button's accessible description says it.
-    expect(screen.getByRole("button", { name: "Checkout" })).toHaveAccessibleDescription("Choose tickets to continue.");
-    expect(screen.getByText("Choose tickets to continue.")).toHaveClass("sr-only");
-    expect(screen.queryByText(/No payment step/)).toBeNull();
-    // Once chosen, the copy follows the total.
-    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
-    expect(
-      screen.getByText("You’ll pay on the next page, via Stripe."),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Stripe's own checkout page/)).toBeNull();
-    expect(screen.queryByText("Choose tickets to continue.")).toBeNull();
+    expect(screen.getByRole("group", { name: "Quantity for General admission" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Promo code")).toBeInTheDocument();
+    expect(screen.queryByText("Order summary")).toBeNull();
+    expect(screen.queryByText("Your details")).toBeNull();
+    expect(document.body).not.toHaveTextContent("A$0");
+    expect(screen.queryByLabelText("Your name")).toBeNull();
+    expect(screen.queryByLabelText("Email for your tickets")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Checkout|Free tickets/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Purchase Terms" })).toBeNull();
+    // The rows still say the price is all-inclusive.
+    expect(screen.getByText(priceLine("A$32.30 incl. booking fee"))).toBeInTheDocument();
   });
 
-  it("an all-free event says Free tickets", () => {
+  it("0 → 1 → 0 → 1: the order comes and goes with focus left on the stepper, each change said, and what was typed kept", () => {
+    render(<TicketSelector event={live("neon-static")} />);
+    const more = screen.getByRole("button", { name: "Increase quantity for General admission" });
+    const less = screen.getByRole("button", { name: "Decrease quantity for General admission" });
+    more.focus();
+    fireEvent.click(more);
+    expect(more).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("General admission: 1. Total A$32.30 incl. booking fees.");
+    expect(screen.getByRole("heading", { name: "Order summary" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Checkout" })).toBeInTheDocument();
+    typeName("Mia Tran", "mia@example.com");
+
+    less.focus();
+    fireEvent.click(less);
+    expect(less).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("General admission: 0. No tickets chosen.");
+    expect(screen.queryByRole("heading", { name: "Order summary" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Checkout" })).toBeNull();
+
+    fireEvent.click(more);
+    expect(screen.getByLabelText("Your name")).toHaveValue("Mia Tran");
+    expect(screen.getByLabelText("Email for your tickets")).toHaveValue("mia@example.com");
+  });
+
+  it("the event read again takes the last ticket out while the buyer is in the fields: focus goes to the tickets' heading", () => {
+    const event = live("neon-static");
+    const view = (e: SheltuhEvent) => (
+      <>
+        <h2 id={TICKETS_HEADING_ID} tabIndex={-1}>
+          Choose your tickets
+        </h2>
+        <TicketSelector event={e} />
+      </>
+    );
+    const { rerender } = render(view(event));
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    act(() => screen.getByLabelText("Your name").focus());
+    rerender(view({ ...event, ticketTypes: event.ticketTypes.map((t, i) => (i === 0 ? { ...t, soldOut: true, remaining: 0 } : t)) }));
+    expect(screen.queryByLabelText("Your name")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Choose your tickets" })).toHaveFocus();
+  });
+
+  it("an all-free event: no summary or button until a ticket is chosen, then Free tickets", () => {
     render(<TicketSelector event={live("brunswick-zine-fair")} />);
-    const button = screen.getByRole("button", { name: "Free tickets" });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription("Choose tickets to continue.");
+    expect(screen.queryByText("Order summary")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Free tickets" })).toBeNull();
+    addTicket("Free entry");
+    expect(screen.getByRole("button", { name: "Free tickets" })).toBeEnabled();
   });
 
   it("a mixed event with only a free ticket chosen is a free booking", () => {
@@ -889,10 +971,24 @@ describe("TicketSelector before anything is chosen", () => {
       ],
     };
     render(<TicketSelector event={event} />);
-    expect(screen.getByRole("button", { name: "Checkout" })).toBeDisabled();
     addTicket("Listener");
     expect(screen.getByRole("button", { name: "Free tickets" })).toBeEnabled();
     expect(screen.getByText(/We’ll email a link to confirm your tickets/)).toBeInTheDocument();
+  });
+
+  it("a free tier on sale above a paid one not open yet keeps the Order summary (any paid tier at all, as the price note)", () => {
+    const base = live("neon-static");
+    const [ga] = base.ticketTypes;
+    const event: SheltuhEvent = {
+      ...base,
+      ticketTypes: [
+        { id: "free", name: "Listener", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 10 },
+        { ...ga, opensAfterPrevious: true, opensAfter: { ticketTypeId: "free", name: "Listener" } },
+      ],
+    };
+    render(<TicketSelector event={event} />);
+    addTicket("Listener");
+    expect(screen.getByRole("heading", { name: "Order summary" })).toBeInTheDocument();
   });
 });
 
@@ -908,6 +1004,7 @@ describe("TicketSelector terms and privacy", () => {
 
   it("says what booking agrees to, under Checkout", () => {
     render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     const checkout = screen.getByRole("button", { name: "Checkout" });
     expectTermsLinks();
     expect(
@@ -934,6 +1031,7 @@ describe("TicketSelector booking fee note", () => {
 
   it("is said once, under Checkout with an (i) mark, from lib/fees.ts, and the long rule above the tickets is gone", () => {
     render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     expect(screen.getAllByText(NOTE)).toHaveLength(1);
     expect(NOTE).toBe("Prices include a booking fee of 6% of ticket face value + A$0.50 per paid ticket.");
     expect(screen.queryByText(/^Booking fee: /, { selector: "dd" })).toBeNull();
@@ -945,6 +1043,7 @@ describe("TicketSelector booking fee note", () => {
 
   it("the Booking fees (i) closes with Escape and when focus leaves it", () => {
     render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     const info = screen.getByRole("button", { name: "About the booking fee" });
     info.focus();
     fireEvent.click(info);
@@ -959,6 +1058,7 @@ describe("TicketSelector booking fee note", () => {
 
   it("the Booking fees (i) is a keyboard toggletip: it says what the fee is, under the row and in the panel's status", () => {
     render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     const info = screen.getByRole("button", { name: "About the booking fee" });
     expect(info).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText(/^Booking fee: /, { selector: "dd" })).toBeNull();
@@ -1066,6 +1166,69 @@ describe("TicketSelector: sequential release (a tier waiting for the one above)"
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent("\"Second release\" opens after \"First release\" sells out."),
     );
+  });
+});
+
+describe("TicketSelector: a refusal about what's left reads the event again", () => {
+  /** neon-static with its first ticket type as given. */
+  const having = (first: Partial<SheltuhEvent["ticketTypes"][number]>) => {
+    const event = live("neon-static");
+    return { ...event, ticketTypes: event.ticketTypes.map((t, i) => (i === 0 ? { ...t, soldOut: false, ...first } : t)) };
+  };
+  const refusal = (code: string, message: string) => new ApiError(409, message, undefined, { code });
+  /** Two of the first ticket type, and Checkout. */
+  function askForTwo() {
+    const more = screen.getByRole("button", { name: "Increase quantity for General admission" });
+    fireEvent.click(more);
+    fireEvent.click(more);
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+  }
+
+  it("tickets_held: what's left now shows, the message stays, and one press down can be booked", async () => {
+    const message = 'Only 1 of "General admission" left right now (others are in people\'s baskets). Choose fewer, or try again in a few minutes.';
+    createCheckoutSession.mockRejectedValueOnce(refusal("tickets_held", message));
+    const onTicketsReleased = vi.fn(async () => true);
+    const { rerender } = render(<TicketSelector event={having({ remaining: 5 })} onTicketsReleased={onTicketsReleased} />);
+    askForTwo();
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(onTicketsReleased).toHaveBeenCalledTimes(1);
+
+    rerender(<TicketSelector event={having({ remaining: 1 })} onTicketsReleased={onTicketsReleased} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByText("Only 1 left.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Decrease quantity for General admission" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => expect(createCheckoutSession).toHaveBeenCalledTimes(2));
+    expect(createCheckoutSession.mock.calls[1][1]).toEqual([expect.objectContaining({ quantity: 1 })]);
+  });
+
+  it("ticket_locked: the ticket that isn't on sale leaves the order, which its row could no longer take out", async () => {
+    const message = '"General admission" opens after "Early bird" sells out.';
+    createCheckoutSession.mockRejectedValueOnce(refusal("ticket_locked", message));
+    const onTicketsReleased = vi.fn(async () => true);
+    const { rerender } = render(<TicketSelector event={having({})} onTicketsReleased={onTicketsReleased} />);
+    askForTwo();
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(onTicketsReleased).toHaveBeenCalledTimes(1);
+
+    rerender(<TicketSelector event={having({ opensAfter: { ticketTypeId: "early", name: "Early bird" } })} onTicketsReleased={onTicketsReleased} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByText("Opens after Early bird")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Decrease quantity for General admission" })).toBeNull();
+    // The order's details went with its last ticket; why is still said.
+    expect(screen.queryByRole("button", { name: "Checkout" })).toBeNull();
+    expect(screen.getByText("General admission: no longer on sale, so it was taken out of your order.")).toHaveAttribute("role", "status");
+  });
+
+  it("any other refusal doesn't", async () => {
+    createCheckoutSession.mockRejectedValueOnce(refusal("checkout_in_progress", "Your checkout is still opening."));
+    const onTicketsReleased = vi.fn(async () => true);
+    render(<TicketSelector event={having({})} onTicketsReleased={onTicketsReleased} />);
+    askForTwo();
+    await screen.findByRole("alert");
+    expect(onTicketsReleased).not.toHaveBeenCalled();
   });
 });
 
@@ -1220,6 +1383,7 @@ describe("TicketSelector (buyer name)", () => {
         <TicketSelector event={live("neon-static")} />
       </FakeAuthProvider>,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
     expect(screen.getByLabelText("Your name")).toHaveValue("");
   });
 
@@ -1270,5 +1434,190 @@ describe("TicketSelector (buyer name)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Use your name, not an email or a link.");
     await waitFor(() => expect(name).toHaveFocus());
     expect(name).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
+describe("TicketSelector: Back from the payment page releases the held tickets", () => {
+  const ORDER = `ord_${"c".repeat(32)}`;
+  const KEY = "sheltuh:pending-checkout";
+  const RELEASED = "You left the payment page, so the tickets held for you have been released. You weren’t charged.";
+  const stored = () => JSON.parse(window.sessionStorage.getItem(KEY) ?? "null") as { orderId: string; slug: string } | null;
+  const storeOrder = () => window.sessionStorage.setItem(KEY, JSON.stringify({ orderId: ORDER, slug: "neon-static", at: Date.now(), held: true }));
+
+  it("a paid checkout whose tickets are held stores its order for this tab before leaving for the payment page", async () => {
+    createCheckoutSession.mockResolvedValue({ url: `/checkout/pay?order=${ORDER}`, orderId: ORDER, ticketsHeld: true });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => expect(rememberCheckoutStarted).toHaveBeenCalledTimes(1));
+    expect(stored()).toMatchObject({ orderId: ORDER, slug: "neon-static", held: true });
+    // Nothing was stored before it, so nothing was released.
+    expect(cancelPendingOrder).not.toHaveBeenCalled();
+    quiet.mockRestore();
+  });
+
+  it("a paid checkout that holds nothing (no holds on the server's database, or over the cap) stores nothing", async () => {
+    createCheckoutSession.mockResolvedValue({ url: `/checkout/pay?order=${ORDER}`, orderId: ORDER });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => expect(rememberCheckoutStarted).toHaveBeenCalledTimes(1));
+    expect(stored()).toBeNull();
+    quiet.mockRestore();
+  });
+
+  it("a free booking stores nothing (it holds nothing)", async () => {
+    createCheckoutSession.mockResolvedValue({ status: "confirmation_sent", expiresInHours: 24 });
+    render(<TicketSelector event={live("brunswick-zine-fair")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for Free entry" }));
+    fireEvent.change(screen.getByLabelText("Email for your tickets"), { target: { value: "fan@example.com" } });
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
+    await screen.findByRole("heading", { name: "Check your inbox" });
+    expect(stored()).toBeNull();
+  });
+
+  it("coming back (a fresh load): the stored checkout is cancelled once, and the panel says the tickets were released", async () => {
+    storeOrder();
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    render(<TicketSelector event={live("neon-static")} />);
+    // Said in the panel's one status region, and shown under Checkout.
+    const said = await screen.findAllByText(RELEASED);
+    expect(said.map((element) => element.getAttribute("role"))).toEqual(["status", null]);
+    expect(cancelPendingOrder).toHaveBeenCalledTimes(1);
+    expect(cancelPendingOrder).toHaveBeenCalledWith(ORDER);
+    expect(stored()).toBeNull();
+  });
+
+  it("restored from the back/forward cache: released on pageshow", async () => {
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    render(<TicketSelector event={live("neon-static")} />);
+    await act(async () => {});
+    expect(cancelPendingOrder).not.toHaveBeenCalled();
+    storeOrder();
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    expect(await screen.findAllByText(RELEASED)).toHaveLength(2);
+    expect(cancelPendingOrder).toHaveBeenCalledWith(ORDER);
+  });
+
+  it("paid meanwhile: nothing to release, nothing said", async () => {
+    storeOrder();
+    cancelPendingOrder.mockResolvedValue({ status: "paid" });
+    render(<TicketSelector event={live("neon-static")} />);
+    await waitFor(() => expect(stored()).toBeNull());
+    expect(screen.queryByText(RELEASED)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a release that fails is said, kept, and tried again before Checkout; failing again doesn't stop the new order", async () => {
+    storeOrder();
+    cancelPendingOrder.mockRejectedValueOnce(new ApiError(503, "Stripe is busy"));
+    render(<TicketSelector event={live("neon-static")} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t release the tickets from your last checkout. We’ll retry at Checkout, and they’re released within 20 minutes anyway. You weren’t charged.",
+    );
+    expect(stored()).toMatchObject({ orderId: ORDER });
+
+    // Checkout: it fails again, and there aren't enough other tickets. They're the buyer's own, and it says so.
+    cancelPendingOrder.mockRejectedValueOnce(new ApiError(503, "Stripe is busy"));
+    createCheckoutSession.mockRejectedValueOnce(
+      new ApiError(409, "The rest are in other people's baskets right now.", undefined, { code: "tickets_held" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Your last checkout is still holding its tickets, and there aren’t enough others left. Try Checkout again in a moment;",
+      ),
+    );
+    expect(createCheckoutSession).toHaveBeenCalledTimes(1);
+    expect(stored()).toMatchObject({ orderId: ORDER });
+    expect(screen.getByRole("button", { name: "Checkout" })).not.toHaveAttribute("aria-disabled", "true");
+
+    // Checkout again: released first, then the new order, which replaces the stored one.
+    const next = `ord_${"d".repeat(32)}`;
+    cancelPendingOrder.mockResolvedValueOnce({ status: "released" });
+    createCheckoutSession.mockResolvedValue({ url: `/checkout/pay?order=${next}`, orderId: next, ticketsHeld: true });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    await waitFor(() => expect(createCheckoutSession).toHaveBeenCalledTimes(2));
+    expect(cancelPendingOrder).toHaveBeenCalledTimes(3);
+    expect(cancelPendingOrder.mock.invocationCallOrder[2]).toBeLessThan(createCheckoutSession.mock.invocationCallOrder[1]);
+    await waitFor(() => expect(stored()).toMatchObject({ orderId: next }));
+    quiet.mockRestore();
+  });
+
+  const BASKETS = "The rest are in other people's baskets. Try again in a few minutes.";
+  /** The event with its first ticket type all held (`remaining` 0, not sold out), or with `remaining` left. */
+  const withLeft = (remaining: number) => {
+    const event = live("neon-static");
+    return { ...event, ticketTypes: event.ticketTypes.map((t, i) => (i === 0 ? { ...t, remaining, soldOut: false } : t)) };
+  };
+
+  it("what's left is read again before it says the tickets were released, so it never says both", async () => {
+    storeOrder();
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    let refreshed: (ok: boolean) => void = () => {};
+    const onTicketsReleased = vi.fn(() => new Promise<boolean>((resolve) => (refreshed = resolve)));
+    const { rerender } = render(<TicketSelector event={withLeft(0)} onTicketsReleased={onTicketsReleased} />);
+    await waitFor(() => expect(onTicketsReleased).toHaveBeenCalledTimes(1));
+    expect(screen.getAllByText(BASKETS, { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(RELEASED)).toBeNull();
+
+    rerender(<TicketSelector event={withLeft(2)} onTicketsReleased={onTicketsReleased} />);
+    await act(async () => refreshed(true));
+    expect(screen.getAllByText(RELEASED)).toHaveLength(2);
+    expect(screen.queryByText(BASKETS, { exact: false })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    expect(screen.getByRole("button", { name: "Checkout" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("what's left couldn't be read again: still not both", async () => {
+    storeOrder();
+    cancelPendingOrder.mockResolvedValue({ status: "released" });
+    const onTicketsReleased = vi.fn(async () => false);
+    render(<TicketSelector event={withLeft(0)} onTicketsReleased={onTicketsReleased} />);
+    await waitFor(() => expect(onTicketsReleased).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(screen.queryByText(RELEASED)).toBeNull();
+    expect(screen.getAllByText(BASKETS, { exact: false }).length).toBeGreaterThan(0);
+  });
+
+  it("an older message goes when a later release works", async () => {
+    storeOrder();
+    cancelPendingOrder.mockRejectedValueOnce(new ApiError(503, "Stripe is busy")).mockResolvedValueOnce({ status: "released" });
+    render(<TicketSelector event={live("neon-static")} />);
+    await screen.findByRole("alert");
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    expect(await screen.findAllByText(RELEASED)).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("tickets really in other people's baskets: the server's own words", async () => {
+    createCheckoutSession.mockRejectedValueOnce(
+      new ApiError(409, "The rest are in other people's baskets right now.", undefined, { code: "tickets_held" }),
+    );
+    render(<TicketSelector event={live("neon-static")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Increase quantity for General admission" }));
+    typeName();
+    fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The rest are in other people's baskets right now.");
+  });
+
+  it("a stored checkout that holds no tickets (a promo code's use) isn't released just by coming back", async () => {
+    window.sessionStorage.setItem(KEY, JSON.stringify({ orderId: ORDER, slug: "neon-static", at: Date.now() }));
+    render(<TicketSelector event={live("neon-static")} />);
+    await act(async () => {});
+    expect(cancelPendingOrder).not.toHaveBeenCalled();
+    expect(stored()).toMatchObject({ orderId: ORDER });
   });
 });

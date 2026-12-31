@@ -1,11 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The event editor's preview panel (docs/design/event-editor.md §5.10), from 1280px, in the admin
- * editor (/admin/events/new): the rail, the form and a 352px preview column, Hide / Show. The
- * organiser editor sits in the organiser dashboard's frame, where the preview stays in its sheet
- * (e2e/dashboard-editor.spec.ts); this keeps the panel covered where it's still shown. Live mode,
- * signed in as an admin with a stored test session, every /api/* request answered here.
+ * The admin's New event (/admin/events/new, FINAL frame 807:12529) from 1280px: the steps' rail, the
+ * form and the Preview column (the frame's phone card, following the draft), Hide / Show, and the card
+ * opening the real event page in the Preview sheet. Live mode, signed in as an admin with a stored test
+ * session, every /api/* request answered here.
  */
 
 const DAY = 86_400_000;
@@ -44,30 +43,38 @@ async function signedInAsAdmin(page: Page) {
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("admin editor at 1440: the preview is a 352px panel beside the form, follows the draft, and hides and shows", async ({ page }) => {
+test("admin editor at 1440: the Preview column sits beside the form, follows the draft, opens the real page, and hides and shows", async ({ page }) => {
   await signedInAsAdmin(page);
   await page.goto("/admin/events/new");
-  await expect(page.getByLabel("Title", { exact: true })).toBeVisible({ timeout: 30_000 });
+  const name = page.getByLabel("Event name", { exact: true });
+  await expect(name).toBeVisible({ timeout: 30_000 });
   const frame = page.frameLocator("iframe[title='Event page preview']");
 
   const panel = page.getByRole("complementary", { name: "Event page preview" });
   await expect(panel).toBeVisible();
-  // Three columns: the rail, the form, the preview (352px).
-  expect(Math.round((await panel.boundingBox())?.width ?? 0)).toBe(352);
-  expect((await page.locator("[data-step-panel='1']").boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(560);
-  expect(Math.round((await page.locator("iframe[title='Event page preview']").boundingBox())?.width ?? 0)).toBe(320);
-  // No Preview button where the panel is.
-  await expect(page.getByRole("button", { name: "Preview", exact: true })).toBeHidden();
+  // Three columns: the rail, the form, the preview (320px, the frame's), side by side.
+  expect(Math.round((await panel.boundingBox())?.width ?? 0)).toBe(320);
+  const form = await page.locator("[data-step-panel='1']").boundingBox();
+  expect(form?.width ?? 0).toBeGreaterThanOrEqual(560);
+  expect((await panel.boundingBox())?.x ?? 0).toBeGreaterThan((form?.x ?? 0) + (form?.width ?? 0));
+  // No Preview button where the column is.
+  await expect(page.getByRole("button", { name: "Preview event page", exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(panel.getByRole("button", { name: "Preview event page" })).toBeVisible();
 
-  await expect(frame.getByRole("heading", { level: 1, name: "Untitled event" })).toBeVisible({ timeout: 30_000 });
-  await page.getByLabel("Title", { exact: true }).fill("Neon Static");
-  await expect(frame.getByRole("heading", { level: 1, name: "Neon Static" })).toBeVisible({ timeout: 10_000 });
-  // Nothing in it is a control: inert (no tab stop, no click).
+  const card = panel.locator("[data-phone-preview]");
+  await expect(card).toContainText("Untitled event");
+  await name.fill("Neon Static");
+  await expect(card).toContainText("Neon Static");
+
+  // The card opens the real event page: following the draft, nothing in it a control (inert).
+  await panel.getByRole("button", { name: "Preview event page" }).click();
+  await expect(frame.getByRole("heading", { level: 1, name: "Neon Static" })).toBeVisible({ timeout: 30_000 });
   await expect(frame.locator("[data-event-preview]")).toHaveJSProperty("inert", true);
+  await page.getByRole("dialog", { name: "Preview" }).getByRole("button", { name: "Close" }).click();
 
   await page.getByRole("button", { name: "Hide preview" }).click();
-  await expect(page.locator("iframe[title='Event page preview']")).toHaveCount(0);
-  expect((await page.locator("[data-step-panel='1']").boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(700);
+  await expect(card).toBeHidden();
+  expect((await page.locator("[data-step-panel='1']").boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(560);
   await page.getByRole("button", { name: "Show preview" }).click();
-  await expect(page.locator("iframe[title='Event page preview']")).toBeVisible();
+  await expect(card).toBeVisible();
 });

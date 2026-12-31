@@ -64,7 +64,7 @@ export function LocationCardClose({ onDismiss }: { onDismiss: () => void }) {
       type="button"
       onClick={onDismiss}
       aria-label="Dismiss location message"
-      className="absolute top-0 right-0 flex size-8 items-center justify-center rounded-control text-foreground"
+      className="absolute top-0 right-0 flex size-11 items-center justify-center rounded-control text-foreground lg-fine:size-10"
     >
       <CloseIcon className="size-3.5" />
     </button>

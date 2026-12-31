@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
+import { fieldClass } from "@/components/ui/Field";
 import ActionErrorNotice from "@/components/whos-going/ActionErrorNotice";
 import type { GetToken } from "@/lib/api/client";
 import { useAccountOwner } from "@/lib/auth/useAccountOwner";
@@ -21,12 +22,17 @@ export type SendOutcome =
 
 type Problem = { kind: "message"; message: string } | { kind: "session" };
 
+/** Over a draft the thread refused because the member's request is still waiting for a reply. */
+export const UNSENT_MESSAGE = "Your message wasn’t sent.";
+
 /**
  * The message box at the foot of a conversation. `mode`:
  * - `reply`: an ordinary message.
  * - `accept`: replying to a request, which accepts it.
  * - `waiting`: the member's own request is waiting for a reply, so they
- *   can't send more. Disabled (and dimmed), with `waitingNote` saying why.
+ *   can't send more: just `waitingNote` saying so, with no box or Send that
+ *   can't be used (minimalism audit, messages #6). A draft a 409 refused is
+ *   said not sent and kept above it, read-only.
  *
  * One row that grows with the text (capped, so it never fills a phone
  * screen), and a short visible label with the person's name for screen
@@ -57,6 +63,8 @@ export default function Composer({
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const problemRef = useRef<HTMLDivElement>(null);
+  // The waiting note, which takes the focus a refused send would give the problem (the box has gone with it).
+  const waitingRef = useRef<HTMLParagraphElement>(null);
   // Applied once the render that shows the error (or clears the box) has committed.
   const pendingFocus = useRef<"input" | "problem" | null>(null);
   const waiting = mode === "waiting";
@@ -67,7 +75,7 @@ export default function Composer({
     const target = pendingFocus.current;
     if (!target) return;
     // Consumed only once its element exists: an earlier render's effects can run first.
-    const element = target === "problem" ? problemRef.current : inputRef.current;
+    const element = target === "problem" ? (problemRef.current ?? waitingRef.current) : inputRef.current;
     if (!element) return;
     pendingFocus.current = null;
     if (!(element instanceof HTMLTextAreaElement && element.disabled)) element.focus();
@@ -129,13 +137,39 @@ export default function Composer({
       </>
     );
 
-  return (
-    <form noValidate aria-busy={busy} onSubmit={handleSubmit} className="flex flex-col gap-2">
-      {waiting && waitingNote && (
-        <p id="composer-waiting" className="text-sm leading-5">
+  if (waiting) {
+    // A send refused because their request is still waiting (a 409, from another tab or a stale page) leaves the
+    // member's words: said not sent (focus lands on it) and kept, read-only, to copy for later. No box or Send that
+    // can't be used.
+    const unsent = text.trim() !== "";
+    return (
+      <div className="flex flex-col gap-2">
+        {unsent && (
+          <>
+            <div ref={problemRef} tabIndex={-1} className="outline-offset-2">
+              <ActionErrorNotice message={UNSENT_MESSAGE} returnTo={returnTo} announce={false} />
+            </div>
+            <label htmlFor="composer-unsent" className="sr-only">
+              Your unsent message
+            </label>
+            <textarea
+              id="composer-unsent"
+              readOnly
+              value={text}
+              rows={3}
+              className={`${fieldClass} max-h-40 w-full resize-none rounded-control border-transparent bg-surface px-5 py-3 sm:text-sm`}
+            />
+          </>
+        )}
+        <p ref={waitingRef} id="composer-waiting" tabIndex={-1} className="text-sm leading-5 outline-offset-2">
           {waitingNote}
         </p>
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <form noValidate aria-busy={busy} onSubmit={handleSubmit} className="flex flex-col gap-2">
       {problem?.kind === "message" && (
         <div ref={problemRef} tabIndex={-1} className="outline-offset-2">
           <ActionErrorNotice message={problem.message} returnTo={returnTo} announce={false} />
@@ -162,8 +196,6 @@ export default function Composer({
         }}
         error={fieldError?.text}
         errorAnnounced={fieldError?.announced}
-        describedBy={waiting && waitingNote ? "composer-waiting" : undefined}
-        disabled={waiting}
         rows={1}
         autoGrow
         filled
@@ -173,8 +205,8 @@ export default function Composer({
         onSubmitShortcut={() => void send()}
         trailing={
           // busy, not disabled: focus stays on the button through the send. Orange, as Latte's
-          // Messages frames draw Send (Label/Tag, 40px; 44px to touch).
-          <Button type="submit" variant="signal" size="sm" busy={busy} disabled={waiting} className="label-tag min-h-11 shrink-0 px-5 lg:min-h-10">
+          // Messages frames draw Send (Label/Tag), and 44px at every width: the field beside it is 44px from 640px.
+          <Button type="submit" variant="signal" size="sm" busy={busy} className="label-tag min-h-11 shrink-0 px-5">
             {busy ? "Sending…" : "Send"}
           </Button>
         }

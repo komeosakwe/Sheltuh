@@ -255,8 +255,7 @@ export default function OrganiserTagsField({ organiser }: { organiser: Organiser
       >
         <legend className="font-heading text-xl leading-6">Categories</legend>
         <p id="tags-note" className="text-sm text-muted">
-          Up to {MAX_PROFILE_TAGS}, shown on your profile under your name. Choose from the list, and add up to{" "}
-          {MAX_CUSTOM_TAGS} in your own words.
+          Choose up to {MAX_PROFILE_TAGS}.
         </p>
         <div className="flex flex-col gap-1">
           <p id="tags-count" className="text-sm tabular-nums">
@@ -312,7 +311,7 @@ export default function OrganiserTagsField({ organiser }: { organiser: Organiser
             })}
           </div>
           {serverErrors.list && (
-            <p id="tags-list-error" className="text-sm text-danger">
+            <p id="tags-list-error" className="text-sm text-danger error-icon">
               {serverErrors.list}
             </p>
           )}
@@ -321,24 +320,15 @@ export default function OrganiserTagsField({ organiser }: { organiser: Organiser
         <div
           role="group"
           aria-labelledby="tags-own-label"
-          aria-describedby={[
-            "tags-own-hint",
-            serverErrors.own && "tags-own-error",
-            tooMany && "tags-too-many",
-          ]
-            .filter(Boolean)
-            .join(" ")}
+          aria-describedby={
+            [serverErrors.own && "tags-own-error", tooMany && "tags-too-many"].filter(Boolean).join(" ") || undefined
+          }
           className="flex flex-col gap-3"
         >
-          <div className="flex flex-col gap-1">
-            <p id="tags-own-label" className="eyebrow text-muted">
-              In your own words (optional)
-            </p>
-            <p id="tags-own-hint" className="text-xs text-muted">
-              {CUSTOM_TAG_MIN_LENGTH} to {CUSTOM_TAG_MAX_LENGTH} characters: letters, numbers, spaces, &amp; &rsquo; and
-              -. No links, @, #, emoji or claims like &ldquo;official&rdquo;.
-            </p>
-          </div>
+          {/* The character rules show as each word's error, when one breaks them. */}
+          <p id="tags-own-label" className="eyebrow text-muted">
+            In your own words (optional)
+          </p>
           {words.map((word, i) => {
             const id = ownWordId(i);
             const error = ownWordError(words, i) ?? serverErrors.rows[i] ?? null;
@@ -378,7 +368,7 @@ export default function OrganiserTagsField({ organiser }: { organiser: Organiser
                   {length} / {CUSTOM_TAG_MAX_LENGTH}
                 </p>
                 {error && (
-                  <p id={`${id}-error`} className="text-sm text-danger">
+                  <p id={`${id}-error`} className="text-sm text-danger error-icon">
                     {error}
                   </p>
                 )}
@@ -406,12 +396,12 @@ export default function OrganiserTagsField({ organiser }: { organiser: Organiser
             </div>
           )}
           {serverErrors.own && (
-            <p id="tags-own-error" className="text-sm text-danger">
+            <p id="tags-own-error" className="text-sm text-danger error-icon">
               {serverErrors.own}
             </p>
           )}
           {/* Always in the page, so it's announced as the count goes over; empty, it takes no room. */}
-          <p id="tags-too-many" aria-live="polite" className="text-sm text-danger empty:sr-only">
+          <p id="tags-too-many" aria-live="polite" className="text-sm text-danger error-icon empty:sr-only">
             {tooMany ? TAG_SET_ERRORS.tooMany : ""}
           </p>
         </div>
@@ -431,7 +421,7 @@ export default function OrganiserTagsField({ organiser }: { organiser: Organiser
           </div>
         )}
         {submitError && !sessionExpired && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-sm text-danger error-icon">
             {submitError}
           </p>
         )}

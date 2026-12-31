@@ -113,6 +113,7 @@ async function organiserPage(page: Page) {
           description: "Warehouse nights.",
           categories: ["live-music"],
           status: "approved",
+          logoUrl: "/api/organisers/org-1/logo?v=1",
           createdAt: new Date(now - 200 * DAY).toISOString(),
           updatedAt: new Date(now - 2 * DAY).toISOString(),
           payoutsEnabled: true,
@@ -149,7 +150,10 @@ for (const vp of [
     test("compose, check, confirm and send; nothing scrolls sideways and the controls are 44px", async ({ page }) => {
       const { posts } = await organiserPage(page);
       await page.goto(`/dashboard/${EVENT_ID}`);
-      const panel = page.getByRole("region", { name: "Message ticket holders" });
+      // The live event's Manage page keeps it in More ⋯, which opens it as a side panel.
+      await page.getByRole("button", { name: "More ⋯" }).click({ timeout: 30_000 });
+      await page.getByRole("menuitem", { name: "Message ticket holders" }).click();
+      const panel = page.getByRole("dialog", { name: "Message ticket holders", exact: true });
       await expect(panel).toBeVisible({ timeout: 30_000 });
       await expect(panel).toContainText("12 ticket holders · 2 left today · 5 left in total");
       await expect(panel.getByRole("listitem")).toContainText("Parking changes tonight");
@@ -168,11 +172,11 @@ for (const vp of [
       await body.fill("Tickets and details at https://example.com/doors tonight");
       await send.click();
       await expect(panel.getByText("The message can't include links or web addresses.")).toBeVisible();
-      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page.getByRole("dialog", { name: /^Send to / })).toHaveCount(0);
       await body.fill("Doors now open at 7pm instead of 8pm. See you there.");
 
       await send.click();
-      const dialog = page.getByRole("dialog");
+      const dialog = page.getByRole("dialog", { name: /^Send to / });
       await expect(dialog.getByRole("heading", { name: "Send to 12 ticket holders?" })).toBeVisible();
       await expect(dialog).toContainText("Doors now open at 7pm instead of 8pm. See you there.");
       const box = await dialog.boundingBox();

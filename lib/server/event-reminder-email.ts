@@ -1,3 +1,4 @@
+import { EMAIL_DISPLAY } from "./email-display";
 import { formatEventDateShort } from "@/lib/format";
 import { cachedDateTimeFormat, PLATFORM_TIME_ZONE } from "@/lib/time-zones";
 import { subjectLine, type EmailMessage } from "./email";
@@ -7,10 +8,9 @@ import {
   kitDetails,
   kitFooter,
   kitFooterText,
-  kitHeader,
-  kitHelp,
   kitHelpText,
   kitIntro,
+  kitIntroText,
   kitLink,
   kitPage,
   kitStack,
@@ -19,6 +19,7 @@ import {
 import { ticketWordmarkImage } from "./email-ticket-layout";
 import {
   eventImageEmailUrl,
+  eventImageFocus,
   formatStubTime,
   ticketCalendarLinks,
   ticketDirectionsLink,
@@ -32,7 +33,7 @@ import type { EventRecord } from "./types";
  * The reminder sent to a ticket holder the day before an event, or the
  * morning of it (private.queue_event_reminders, docs/architecture.md, "Event
  * reminders"). One email per person per event, on the shared layout
- * (lib/server/email-kit.ts, Latte's 1120 frame). It is service information about
+ * (lib/server/email-kit.ts). It is service information about
  * a purchase the person made, so it has no unsubscribe link and no marketing;
  * its footer says why they got it. Sent as an automatic message (`Auto-Submitted`), so
  * out-of-office replies and the like don't answer it.
@@ -55,14 +56,11 @@ export function reminderDay(startsAt: string, now: Date, timeZone: string = PLAT
 }
 
 /**
- * The reminder (Latte's 1120 "Reminder (day before)" frame), on the shared
- * layout (lib/server/email-kit.ts): "Tomorrow · Sat 14 Nov" and "See you
- * tomorrow at {event}.", the compact Ticket card (date and time, title,
- * venue, image), the date row with its calendar links and the venue row with
- * Get directions, "Open your ticket", "Need a hand?" and the footer. The
- * frame's "Before you go" box is left out: its lines (doors, age, phones) are
- * the organiser's, and events don't carry them yet. Organiser-supplied text
- * (the title, the venue) is cleaned with subjectLine first.
+ * The reminder, on the shared layout (lib/server/email-kit.ts): "Tomorrow ·
+ * Sat 14 Nov" and "See you tomorrow at {event}.", the event card, "Open your
+ * ticket", then the date row with its calendar links and the venue row with
+ * Get directions. Organiser-supplied text (the title, the venue) is cleaned
+ * with subjectLine first.
  */
 export function buildEventReminderEmail(input: {
   to: string;
@@ -88,6 +86,7 @@ export function buildEventReminderEmail(input: {
   const eyebrow = `${day === "today" ? "Today" : "Tomorrow"} · ${shortDate}`;
   const heading = `See you ${day} at ${title}.`;
   const footer = { siteUrl, tone: "customer" as const, reason: EVENT_REMINDER_REASON };
+  const display = { siteUrl, image: EMAIL_DISPLAY.seeYouThere };
   const calendarLinks = [
     calendar.google ? ["Google", calendar.google] : null,
     calendar.apple ? ["Apple", calendar.apple] : null,
@@ -121,24 +120,22 @@ export function buildEventReminderEmail(input: {
     siteUrl,
     tone: "customer",
     body: kitStack([
-      kitHeader(),
-      kitIntro(eyebrow, heading),
+      kitIntro(eyebrow, heading, { display }),
       kitTicketCard({
         dateLine: `${shortDate} · ${formatStubTime(event.startsAt, event.endsAt, event)}`,
         title,
         venue,
         imageUrl: eventImageEmailUrl(siteUrl, event.imageUrl),
+        imageFocus: eventImageFocus(event),
       }),
+      { before: 22, html: kitButtons(siteUrl, [{ label: "Open your ticket", href: ticketsLink, kind: "primary" }]) },
       kitDetails(siteUrl, rows),
-      kitButtons(siteUrl, [{ label: "Open your ticket", href: ticketsLink, kind: "primary" }]),
-      kitHelp("customer"),
       kitFooter(footer),
     ]),
   });
 
   const text = [
-    eyebrow,
-    heading,
+    ...kitIntroText(eyebrow, heading, { display }),
     "",
     title,
     `${shortDate} · ${formatStubTime(event.startsAt, event.endsAt, event)}`,

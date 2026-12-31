@@ -6,6 +6,7 @@ import { buttonClass } from "@/components/ui/Button";
 import CardPrice from "@/components/ui/CardPrice";
 import PlaceLines from "@/components/ui/PlaceLines";
 import { categoryLabel, startLabel } from "@/lib/event-card";
+import { datesLabel } from "@/lib/event-group";
 import { resolveEventCoordinates, type SuburbLookup } from "@/lib/geo";
 import type { SheltuhEvent } from "@/lib/types";
 
@@ -85,7 +86,7 @@ export default function SceneMapEventCard({
           className={sheet ? "h-20 w-20 shrink-0 overflow-hidden rounded-control" : "aspect-[3/2] w-full"}
         />
         <div className={`min-w-0 ${sheet ? "flex-1 pr-1" : "px-4 pt-3"}`}>
-          <p className="eyebrow text-muted">{categoryLabel(event)}</p>
+          <p className="eyebrow text-muted">{[categoryLabel(event), datesLabel(event, new Date())].filter(Boolean).join(" · ")}</p>
           <p className="meta mt-1">
             <span className="whitespace-nowrap">{start.date},</span>{" "}
             <span className="whitespace-nowrap">{start.time}</span>
@@ -96,7 +97,7 @@ export default function SceneMapEventCard({
               </>
             )}
           </p>
-          <p className="mt-1 line-clamp-2 text-base leading-[1.375rem] font-semibold break-words text-foreground">
+          <p className="event-title-display mt-1 line-clamp-2 break-words text-foreground">
             {event.title}
           </p>
           <PlaceLines event={event} className="text-sm leading-5 text-muted" />
@@ -108,7 +109,7 @@ export default function SceneMapEventCard({
       {/* Stacked, full width: neither label is squeezed or wraps beside the other. */}
       <div className={`flex flex-col gap-2 ${sheet ? "px-3 pb-3" : "p-4 pt-3"}`}>
         <QuickBuyLink event={event} fill />
-        <Link href={detailsHref} className={buttonClass("outline", "md", "min-h-11 w-full sm:min-h-10")}>
+        <Link href={detailsHref} className={buttonClass("outline", "md", "min-h-11 w-full lg-fine:min-h-10")}>
           View event<span className="sr-only">: {event.title}</span>
         </Link>
         {sheet && onShowList && (

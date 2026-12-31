@@ -1,6 +1,7 @@
 import { Panel } from "@/components/ui/Section";
-import { formatAudExact, formatCount } from "@/lib/analytics-format";
-import type { MoneyTotals, TicketTypeSales } from "@/lib/api/types";
+import { formatCount } from "@/lib/analytics-format";
+import { formatAudExact } from "@/lib/format";
+import type { TicketTypeSales } from "@/lib/api/types";
 import DataTable from "./DataTable";
 
 function PriceCell({ type }: { type: TicketTypeSales }) {
@@ -44,16 +45,15 @@ function SoldCell({ type, wholeLife }: { type: TicketTypeSales; wholeLife: boole
   );
 }
 
-/** Sales per ticket type (§5.14). The rows always add up to the totals (the API reconciles them). */
+/**
+ * Sales per ticket type (§5.14). The rows always add up to the totals (the API reconciles them), which are at the
+ * top of the page, so there's no Total row here.
+ */
 export default function TicketTypeTable({
   types,
-  totals,
-  ticketsSold,
   wholeLife,
 }: {
   types: TicketTypeSales[];
-  totals: MoneyTotals;
-  ticketsSold: number;
   /** The range is the event's whole life (All time). */
   wholeLife: boolean;
 }) {
@@ -83,13 +83,6 @@ export default function TicketTypeTable({
               formatAudExact(type.netCents),
             ],
           }))}
-          totals={[
-            "",
-            formatCount(ticketsSold),
-            formatAudExact(totals.grossCents),
-            formatAudExact(totals.feesCents),
-            formatAudExact(totals.netCents),
-          ]}
         />
       )}
     </Panel>

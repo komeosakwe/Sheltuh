@@ -1,27 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { formatLongWeekdayDate } from "@/lib/format";
 import {
-  deltaPill,
   eventCount,
   eventMeta,
-  formatDashMoney,
   formatWeekCount,
   highlightLine,
-  performanceAmount,
   salesLine,
 } from "@/lib/organiser-dashboard";
 
 const NOW = new Date("2026-11-17T01:00:00.000Z"); // Tue 17 Nov, midday in Melbourne
 
 describe("organiser dashboard words", () => {
-  it("money: whole dollars as drawn, cents only when there are some", () => {
-    expect(formatDashMoney(223_000)).toBe("A$2,230");
-    expect(formatDashMoney(0)).toBe("A$0");
-    expect(formatDashMoney(123_456)).toBe("A$1,234.56");
-    expect(formatDashMoney(105)).toBe("A$1.05");
-    expect(formatDashMoney(-1_200)).toBe("−A$12");
-  });
-
   it("a week's count: + when there's any, 0 otherwise", () => {
     expect(formatWeekCount(86)).toBe("+86");
     expect(formatWeekCount(1204)).toBe("+1,204");
@@ -35,7 +24,6 @@ describe("organiser dashboard words", () => {
     expect(salesLine({ ...base, ticketsSold: 0, capacity: 80, grossCents: 0 })).toBe("0 / 80 sold · —");
     expect(salesLine({ ...base, ticketingMode: "external" })).toBe("Tickets sold elsewhere");
     expect(salesLine({ ...base, ticketingMode: "external", free: true })).toBe("Free entry");
-    expect(performanceAmount({ free: true, grossCents: 0 })).toBe("A$0 · free");
   });
 
   it("date and place, in the event's zone, with the year when it isn't this year", () => {
@@ -55,14 +43,6 @@ describe("organiser dashboard words", () => {
     expect(highlightLine({ ...event, startsAt: "2026-11-17T09:00:00.000Z" }, NOW)).toMatch(/left before it starts today\.$/);
     expect(highlightLine({ ...event, startsAt: "2026-11-18T09:00:00.000Z" }, NOW)).toMatch(/left before tomorrow\.$/);
     expect(highlightLine({ ...event, startsAt: "2026-12-12T09:00:00.000Z" }, NOW)).toMatch(/left before Sat 12 Dec\.$/);
-  });
-
-  it("the week-on-week pill: up, down, flat; none without a week before", () => {
-    expect(deltaPill(15)).toEqual({ direction: "up", text: "↑ 15%", srText: "Up 15% on the week before" });
-    expect(deltaPill(-10)).toEqual({ direction: "down", text: "↓ 10%", srText: "Down 10% on the week before" });
-    expect(deltaPill(0)).toEqual({ direction: "flat", text: "0%", srText: "No change on the week before" });
-    expect(deltaPill(1250)?.text).toBe("↑ 1,250%");
-    expect(deltaPill(null)).toBeNull();
   });
 
   it("counts of events, and today's date in words", () => {

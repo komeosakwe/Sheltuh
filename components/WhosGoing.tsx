@@ -7,19 +7,22 @@ import DemoNotice from "@/components/DemoNotice";
 import { AttendeeMessageAction } from "@/components/messages/ComposeRequest";
 import { PROFILE_HREF } from "@/components/nav/useNavAccount";
 import { Button, ButtonLink } from "@/components/ui/Button";
+import GoingFillerTiles from "@/components/ui/GoingTiles";
 import { Notice, Panel } from "@/components/ui/Section";
 import { ApiError } from "@/lib/api/client";
-import { listGoingAttendees, setGoing, unsetGoing } from "@/lib/api/going";
+import { listGoingAttendees, setGoing, setInterested, unsetGoing, unsetInterested } from "@/lib/api/going";
 import { track } from "@/lib/analytics";
 import { saveMyProfile } from "@/lib/api/profiles";
-import type { MyGoingStatus } from "@/lib/api/types";
+import type { MyEventInterest, MyGoingStatus } from "@/lib/api/types";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { endSentence } from "@/lib/display-name";
+import { GOING_FILLER, type GoingFillerSource } from "@/lib/going-display";
 import { withNext } from "@/lib/safe-next-path";
 import ActionErrorNotice from "./whos-going/ActionErrorNotice";
 import ConsentCopy from "./whos-going/ConsentCopy";
 import HowItWorks from "./whos-going/HowItWorks";
-import GoingFaces, { facesSummary } from "./whos-going/GoingFaces";
+import { ImGoingButton, ImGoingSignInLink } from "./whos-going/ImGoingButton";
+import GoingFaces, { facesShown, facesSummary } from "./whos-going/GoingFaces";
 import NameList from "./whos-going/NameList";
 import OptInForm, { type OptInResult } from "./whos-going/OptInForm";
 import { COUNT_THRESHOLD, splitSelf, useWhosGoing, type GoingData } from "./whos-going/WhosGoingProvider";
@@ -55,6 +58,19 @@ function withStatus(data: GoingData, next: MyGoingStatus): GoingData {
     ...data,
     count: Math.max(0, data.count + delta),
     viewer: { ...data.viewer, me: next, self: next.going ? data.viewer.self : undefined },
+  };
+}
+
+/** After the viewer's ticketless "I'm going" changed: theirs, and the count when it's shown (a withheld one stays so). */
+function withInterest(data: GoingData, next: MyEventInterest): GoingData {
+  if (data.viewer.kind !== "signed-in") return data;
+  const was = data.viewer.interest?.interested ?? false;
+  const shown = data.interestedCount ?? null;
+  const count = shown === null || next.interested === was ? shown : shown + (next.interested ? 1 : -1);
+  return {
+    ...data,
+    interestedCount: count !== null && count >= COUNT_THRESHOLD ? count : null,
+    viewer: { ...data.viewer, interest: next },
   };
 }
 
@@ -97,17 +113,20 @@ function landOnFragment(section: HTMLDivElement | null) {
  * Collapsed by default: a compact preview (up to five faces, from names this
  * viewer was already sent, and the count when it's three or more), then "See
  * who's going", which opens the full list with its paging. No long lists, and
- * nothing beyond what the data holds: only people who opted in, no
- * "interested" and no mutuals.
+ * nothing beyond what the data holds: only people who opted in, and no
+ * mutuals. A member without a ticket gets the count-only "I'm going"
+ * (docs/architecture.md, "Interested (going without a ticket)"): never a
+ * name on the list, and its total ("N said they're going", from three) is
+ * shown apart from Who's Going's count, never added to it.
  */
-export default function WhosGoing() {
+export default function WhosGoing({ source }: { /** The event's own photo and host, for the filler squares below lg. */ source?: GoingFillerSource } = {}) {
   const { mode, event, state, retry, update, getToken } = useWhosGoing();
   const [visible, setVisible] = useState(FIRST_PAGE_SIZE);
   const [newFrom, setNewFrom] = useState<number | undefined>(undefined);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const [busy, setBusy] = useState<"join" | "leave" | null>(null);
+  const [busy, setBusy] = useState<"join" | "leave" | "interest" | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [youIsNew, setYouIsNew] = useState(false);
@@ -116,18 +135,22 @@ export default function WhosGoing() {
   /** The attendee whose "Message" form is open (one at a time). */
   const [composeFor, setComposeFor] = useState<string | null>(null);
 
-  const pendingFocus = useRef<PendingFocus | null>(null);
+  /**
+   * Where focus goes once a change is on screen. It's state, set with the change, so only the render that
+   * shows it acts on it: a flag in a ref could be used up by an earlier render's effect still waiting to run
+   * (Show more pressed again straight after the last page appeared, on a slow device), and focus would stay put.
+   */
+  const [focusTo, setFocusTo] = useState<PendingFocus | null>(null);
   const youRef = useRef<HTMLLIElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const actionRowRef = useRef<HTMLDivElement>(null);
 
   // Focus only ever moves in response to something the person did (never on
-  // load): set pendingFocus alongside the state change, and it's applied once
+  // load): set focusTo alongside the state change, and it's applied once
   // that render has committed.
   useEffect(() => {
-    const target = pendingFocus.current;
+    const target = focusTo;
     if (!target) return;
-    pendingFocus.current = null;
     if (target.kind === "you") {
       youRef.current?.focus();
     } else if (target.kind === "row") {
@@ -138,7 +161,7 @@ export default function WhosGoing() {
       const row = actionRowRef.current;
       (row?.querySelector<HTMLElement>("button:not(:disabled)") ?? row)?.focus();
     }
-  });
+  }, [focusTo]);
 
   if (state.status === "ready" && state.data.closed) return null;
 
@@ -153,7 +176,7 @@ export default function WhosGoing() {
     // Their own row confirms it (and takes focus), so the list opens.
     setListOpen(true);
     setAnnouncement(displayName ? `You're now shown as going as ${endSentence(displayName)}` : "You're now shown as going.");
-    pendingFocus.current = { kind: "you" };
+    setFocusTo({ kind: "you" });
   }
 
   async function join() {
@@ -177,7 +200,7 @@ export default function WhosGoing() {
       setMutationError(mutationErrorMessage(err));
       // The button may have been replaced (a 409 swaps in "Add yourself"):
       // keep focus on the action row rather than losing it to the page.
-      pendingFocus.current = { kind: "action" };
+      setFocusTo({ kind: "action" });
     } finally {
       setBusy(null);
     }
@@ -192,10 +215,33 @@ export default function WhosGoing() {
       update((d) => withStatus(d, next));
       setYouIsNew(false);
       setAnnouncement("You're no longer shown as going.");
-      pendingFocus.current = { kind: "action" };
+      setFocusTo({ kind: "action" });
     } catch (err) {
       setMutationError(mutationErrorMessage(err));
-      pendingFocus.current = { kind: "action" };
+      setFocusTo({ kind: "action" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** The ticketless "I'm going" (count only, no name): for a signed-in member without a ticket. */
+  async function toggleInterest() {
+    if (!getToken || busy || data?.viewer.kind !== "signed-in" || !data.viewer.interest) return;
+    const was = data.viewer.interest.interested;
+    setBusy("interest");
+    setMutationError(null);
+    try {
+      const next = await (was ? unsetInterested : setInterested)(event.id, getToken);
+      update((d) => withInterest(d, next));
+      setAnnouncement(next.interested ? "You're going." : "Removed.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 503) {
+        // The server isn't ready for it yet (its migration): the button goes, as it would have on load.
+        update((d) => withInterest(d, { interested: false, open: false }));
+        setFocusTo({ kind: "action" });
+      } else {
+        setMutationError(mutationErrorMessage(err));
+      }
     } finally {
       setBusy(null);
     }
@@ -229,21 +275,21 @@ export default function WhosGoing() {
       if (next.going) joined(profile.displayName);
     } catch (err) {
       setMutationError(mutationErrorMessage(err));
-      pendingFocus.current = { kind: "action" };
+      setFocusTo({ kind: "action" });
     } finally {
       setBusy(null);
     }
     return null;
   }
 
-  function toggleForm() {
+  function openForm() {
     setMutationError(null);
-    setFormOpen((open) => !open);
+    setFormOpen(true);
   }
 
   function cancelForm() {
     setFormOpen(false);
-    pendingFocus.current = { kind: "add" };
+    setFocusTo({ kind: "add" });
   }
 
   async function showMore() {
@@ -282,7 +328,7 @@ export default function WhosGoing() {
     setNewFrom(from);
     const addedText = added > 0 ? `${added} more ${added === 1 ? "name" : "names"} shown.` : "";
     setAnnouncement(atEnd ? `${addedText} That's everyone.`.trim() : addedText);
-    if (added > 0) pendingFocus.current = { kind: "row", index: from };
+    if (added > 0) setFocusTo({ kind: "row", index: from });
   }
 
   function toggleList() {
@@ -304,7 +350,7 @@ export default function WhosGoing() {
       ref={landOnFragment}
       id="whos-going"
       tabIndex={-1}
-      // A ring when a link lands here (View attendees, a #whos-going link), whatever the pointer did before.
+      // A ring when a link lands here (I'm going, a #whos-going link), whatever the pointer did before.
       className="rounded-card focus:outline-2 focus:outline-offset-4 focus:outline-foreground"
       data-wg-expanded={expanded ? "" : undefined}
       aria-busy={state.status === "loading" ? true : undefined}
@@ -360,14 +406,31 @@ export default function WhosGoing() {
     // checks it too: 403 otherwise). Suspended members aren't on it.
     const canMessage = mode === "live" && going && getToken !== undefined;
     const returnTo = `/events/${event.slug}#whos-going`;
+    const faces = listShown && others ? facesShown(others, youName) : 0;
 
     return (
       <>
-        {(countShown || (listShown && others)) && (
-          <div className="flex flex-wrap items-center gap-3">
-            {listShown && others && (
-              <GoingFaces attendees={others} youName={youName} getToken={mode === "live" ? getToken : undefined} />
-            )}
+        {(countShown || (listShown && others) || source) && (
+          <div className={`flex flex-wrap items-center gap-3 ${countShown || (listShown && others) ? "" : "mb-4 lg:hidden"}`.trim()}>
+            <span className={`flex shrink-0 empty:hidden ${faces === 0 ? "lg:hidden" : ""}`.trim()}>
+              {listShown && others && (
+                <GoingFaces attendees={others} youName={youName} getToken={mode === "live" ? getToken : undefined} />
+              )}
+              {/* Below lg this is the page's one Who's going row, so it's filled out to three squares as the row by
+                  the ticket panel is from lg (WhosGoingCard): the event's own squares, never invented people. */}
+              {source && (
+                <span data-going-filler="" className="flex lg:hidden">
+                  <GoingFillerTiles
+                    filler={GOING_FILLER}
+                    source={source}
+                    from={faces}
+                    size="row"
+                    ring="ring-2 ring-background"
+                    afterYou={youName !== undefined && faces === 1}
+                  />
+                </span>
+              )}
+            </span>
             {/* The faces are hidden from screen readers; with no count beside them, say who they are. */}
             {listShown && others && !countShown && <p className="sr-only">{facesSummary(others, youName)}</p>}
             {countShown && (
@@ -424,6 +487,14 @@ export default function WhosGoing() {
                 </Button>
               </div>
             )}
+            {/* With the names it's about, only once they're open (minimalism audit, fan #17): it opens an email. */}
+            {signedIn && d.attendees && d.attendees.length > 0 && (
+              <p className="mt-2 text-xs text-muted">
+                <a href={reportHref(event.title, event.slug)} className={tallInlineLinkClass}>
+                  Report a name
+                </a>
+              </p>
+            )}
           </div>
         )}
 
@@ -445,6 +516,9 @@ export default function WhosGoing() {
             somethingAbove ? "mt-5 border-t border-surface-border pt-4" : ""
           }`.trim()}
         >
+          {mode === "live" && d.interestedCount != null && (
+            <p className="text-base leading-6 font-semibold">{d.interestedCount} said they&rsquo;re going</p>
+          )}
           {mode === "demo" ? renderDemoActions() : signedIn ? renderMemberActions(d, signedIn) : renderSignedOutActions()}
         </div>
       </>
@@ -466,6 +540,8 @@ export default function WhosGoing() {
   function renderSignedOutActions() {
     return (
       <>
+        {/* The ticketless "I'm going" as on an external event: signing in comes back here, where it's one tap. */}
+        <ImGoingSignInLink returnTo={`/events/${event.slug}#whos-going`} />
         {/* The API withholds counts under three (including none), so this can't tell 0 from 1–2. */}
         <ButtonLink variant="outline" size="md" href={withNext("/login", `/events/${event.slug}`)} className={pillClass}>
           Sign in to see who&rsquo;s going
@@ -479,12 +555,12 @@ export default function WhosGoing() {
     const errorNotice = mutationError && (
       <ActionErrorNotice message={mutationError} returnTo={`/events/${event.slug}#whos-going`} />
     );
-    const report = d.attendees && d.attendees.length > 0 && (
-      <p className="text-xs text-muted">
-        <a href={reportHref(event.title, event.slug)} className={tallInlineLinkClass}>
-          Report a name (by email)
-        </a>
-      </p>
+    // Without a ticket: "I'm going" as on an external event, a count with no name. Only while the server says it's
+    // open (Sheltüh-ticketed, published, not ended, and its migration applied); never for a ticket holder, who has
+    // Who's Going's own "Add yourself" / "Show me as going". An unverified email is told why when they tap (403).
+    const interest = viewer.interest?.open ? viewer.interest : null;
+    const imGoing = interest && (
+      <ImGoingButton going={interest.interested} busy={busy === "interest"} onClick={toggleInterest} />
     );
 
     // Checked before `me.going`: a suspended member isn't shown, so they
@@ -495,7 +571,6 @@ export default function WhosGoing() {
           <p className="text-sm">
             <SuspendedNotice />
           </p>
-          {report}
         </>
       );
     }
@@ -515,7 +590,6 @@ export default function WhosGoing() {
               Your messages
             </Link>
           </p>
-          {report}
         </>
       );
     }
@@ -523,9 +597,23 @@ export default function WhosGoing() {
     // Names are refused (403) with a profile: the email isn't verified.
     // Without one, it's the missing profile, handled with the states below.
     if (viewer.namesDenied && profile) {
-      return <p className="text-sm">Verify your email to see who&rsquo;s going.</p>;
+      return (
+        <>
+          <p className="text-sm">Verify your email to see who&rsquo;s going.</p>
+          {imGoing && errorNotice}
+          {imGoing}
+        </>
+      );
     }
     const namesNeedProfile = viewer.namesDenied && !profile;
+    const profileNote = (
+      <p className="text-sm">
+        Names are for members with a profile.{" "}
+        <Link href={PROFILE_HREF} className={tallInlineLinkClass}>
+          Set up your profile
+        </Link>
+      </p>
+    );
 
     if (me.eligible && me.hasProfile && profile) {
       return (
@@ -541,7 +629,6 @@ export default function WhosGoing() {
             {busy === "join" ? "Adding you…" : "Show me as going"}
           </Button>
           <ConsentCopy className="text-xs leading-4 text-muted" />
-          {report}
         </>
       );
     }
@@ -551,28 +638,39 @@ export default function WhosGoing() {
         <>
           {namesNeedProfile && <p className="text-sm">Add yourself to see who else is going.</p>}
           {errorNotice}
-          <Button
-            id="wg-add"
-            variant="outline"
-            size="md"
-            aria-expanded={formOpen}
-            aria-controls={formOpen ? "wg-form" : undefined}
-            onClick={toggleForm}
-            className={pillClass}
-            data-opt-in=""
-          >
-            Add yourself
-          </Button>
-          {formOpen && (
+          {formOpen ? (
             <div className="w-full">
               <OptInForm
                 onSubmit={createProfileAndJoin}
                 onCancel={cancelForm}
                 returnTo={`/events/${event.slug}#whos-going`}
+                startName={me.ticketName}
               />
             </div>
+          ) : (
+            <Button id="wg-add" variant="outline" size="md" onClick={openForm} className={pillClass} data-opt-in="">
+              Add yourself
+            </Button>
           )}
-          {report}
+        </>
+      );
+    }
+
+    if (imGoing) {
+      return (
+        <>
+          {errorNotice}
+          {imGoing}
+          <p className="text-sm">
+            <a href="#tickets" className={tallInlineLinkClass}>
+              Get a ticket
+            </a>{" "}
+            to add your name.
+          </p>
+          {viewer.email && (
+            <p className="text-xs text-muted">Tickets count when they&rsquo;re booked with {viewer.email}.</p>
+          )}
+          {namesNeedProfile && profileNote}
         </>
       );
     }
@@ -588,15 +686,7 @@ export default function WhosGoing() {
         {viewer.email && (
           <p className="text-xs text-muted">Tickets count when they&rsquo;re booked with {viewer.email}.</p>
         )}
-        {namesNeedProfile && (
-          <p className="text-sm">
-            Names are for members with a profile.{" "}
-            <Link href={PROFILE_HREF} className={tallInlineLinkClass}>
-              Set up your profile
-            </Link>
-          </p>
-        )}
-        {report}
+        {namesNeedProfile && profileNote}
       </>
     );
   }

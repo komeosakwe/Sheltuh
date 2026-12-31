@@ -25,6 +25,14 @@ export type ProfileState =
   | { status: "error"; message: string }
   | { status: "ready"; profile: ProfileRecord | null };
 
+/**
+ * A change to the profile the page has by the time it's made: for a reply that only speaks for part of the profile
+ * (another save may have landed while it was on its way).
+ */
+export type ProfileChange = (current: ProfileRecord) => ProfileRecord;
+/** What setProfile takes: the profile, null once it's deleted, or a change to the current one. */
+export type ProfileUpdate = ProfileRecord | null | ProfileChange;
+
 type SettledProfile = Exclude<ProfileState, { status: "loading" }>;
 
 /** What's kept: the state readers show, and whether its error is a passing one (isTransientFailure). */
@@ -87,11 +95,23 @@ export function useProfile() {
   const state: ProfileState =
     account === null || retrying === account || !settled || settled.account !== account ? { status: "loading" } : settled.value.shown;
 
-  /** Replaces the loaded profile after a save (or null after a delete), here and in every other useProfile. */
+  /**
+   * Replaces the loaded profile after a save (or null after a delete), here and in every other useProfile. A change
+   * to the current one does nothing when there's none any more (deleted meanwhile).
+   */
   const setProfile = useCallback(
-    (profile: ProfileRecord | null) => {
+    (update: ProfileUpdate) => {
       if (account === null) return;
-      profileStore.update((current) => (current.account === account ? { shown: { status: "ready", profile }, transient: false } : null));
+      profileStore.update((current) => {
+        if (current.account !== account) return null;
+        let profile = update;
+        if (typeof profile === "function") {
+          const { shown } = current.value;
+          if (shown.status !== "ready" || !shown.profile) return null;
+          profile = profile(shown.profile);
+        }
+        return { shown: { status: "ready", profile }, transient: false };
+      });
     },
     [account],
   );

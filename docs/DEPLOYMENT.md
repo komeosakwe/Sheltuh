@@ -5,6 +5,9 @@ One page to work through before and on launch day. The detailed steps live in
 what to check. Nothing here has run against real Supabase, Stripe or Vercel
 yet: treat the first pass as **test mode**, and only then go live.
 
+Cancelling an event and refunding everyone, and backing up and restoring:
+[`runbooks.md`](runbooks.md).
+
 ## Status (as of the last push to the branch)
 
 - Built and reviewed: phone home redesign, photos, Who's Going, messaging
@@ -822,13 +825,78 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       the switch: it turns off every domain check (the typo list, the
       special-use names such as `.test` and `.local`, and DNS), leaving the
       format as the only one.
+- [ ] **Event photo sizes** (`20261221000300_event_image_sizes.sql` and
+      `20261221000400_admin_event_image_version.sql`, which makes an admin's
+      photo replacement always move the version on by a second;
+      docs/architecture.md "Event photo sizes"). Apply both migrations
+      **before** the code deploys: every photo read joins the new table.
+      It's additive (one private table, RLS on, no grants, no function); to
+      roll back, roll the code back and leave the table (the previous
+      release never reads it). After the deploy, run the backfill
+      (`scripts/backfill-event-image-sizes.ts`, dry run first; runbook in
+      `docs/supabase-setup.md`, "Event photo sizes"): until a photo has its
+      copies it's served as stored, so the order doesn't matter. Check, on
+      a published event: `curl -sI "https://<site>/api/events/<id>/image?v=<v>&w=640"`
+      answers `content-type: image/webp` and
+      `cache-control: public, max-age=86400, s-maxage=3600`,
+      and a second request shows `x-vercel-cache: HIT`.
+- [ ] **Host plans** (`20261229000000_host_plans.sql`; docs/architecture.md
+      "Pro plan"). Additive: two private tables and two functions. It can be
+      applied before or after the code: until it is, every host is on Free
+      and an admin can't give free access (503). To roll back, roll the code
+      back and leave the tables.
+- [ ] **Selling Pro** (off until all of this is done, in test mode first,
+      then live):
+      1. Apply the migration above.
+      2. In Stripe, make a product with an A$ monthly price of exactly
+         `PRO_PRICE_CENTS` (`lib/plans.ts`), tax "inclusive" or unspecified.
+      3. On the platform's webhook endpoint, add
+         `customer.subscription.created`, `customer.subscription.updated` and
+         `customer.subscription.deleted`.
+      4. Settings → Billing → Customer portal: save it once (Stripe refuses
+         to open it until then), allow cancelling at the end of the period
+         and updating the card; no switching plans.
+      5. Settings → Billing → Subscriptions and emails: choose what happens
+         when every retry of a failed payment fails (cancel), and which
+         emails Stripe sends.
+      6. If `STRIPE_SECRET_KEY` is a restricted key, add write access to
+         Customers, Checkout Sessions and Customer portal, and read access to
+         Subscriptions, Prices and Payment Intents.
+      7. Update the Terms of Use for subscriptions (price, renewal,
+         cancelling): the plan page links to them beside the price.
+      8. On `/pricing`: change Pro's "Coming soon" wording, and build or
+         remove "Returning buyers".
+      9. Set `STRIPE_PRO_PRICE_ID` and `PRO_BILLING=1`, and redeploy.
+      10. Check: subscribe, see Pro; cancel in the portal, see the end date;
+         resend an old event from the Dashboard, nothing changes; delete a
+         test customer in the Dashboard, and that host is back on Free.
+         Closing an open checkout page: open Get Pro as a test host and leave
+         Stripe's page there; give that host free access as an admin; the
+         page must then say it has expired and take no payment. Do it once
+         more, suspending the host instead.
+      11. Check a renewal with a Stripe test clock (test mode and a test
+         database only). A clock can only be chosen when a customer is made,
+         and the app's aren't on one, so: press Get Pro as a test host, which
+         makes their `private.host_plans` row; in Stripe, make a customer on
+         a new test clock with a test card, and put its id in that row's
+         `stripe_customer_id`; then start a subscription to the Pro price for
+         it in the Dashboard. The host has Pro. Advance the clock a month and
+         a day: they must still have it, with the renewal date a month later.
+         Change the card to one that fails (4000 0000 0000 0341), advance
+         another month: the plan must say the payment failed.
+      To stop selling, remove `PRO_BILLING` and redeploy: hosts who have Pro
+      keep it and can still cancel.
 - [ ] **Before go-live: Stripe test-mode check of the pay deadline**
       (unverified so far: what Stripe does when we expire a session whose
       payment is under way). In test mode, on the embedded checkout:
       1. Pay with the 3DS card **4000 0027 6000 3184** and leave its
          authentication challenge open past the 15-minute deadline (or, to
          save time, expire the session yourself while the challenge is open:
-         `stripe checkout sessions expire cs_test_…`, or the API).
+         `stripe checkout sessions expire cs_test_…`, or the API). An app
+         checkout records a payment intent (`pi_…`) in the same column
+         (`orders.stripe_checkout_session_id`) instead: cancel that one
+         (`stripe payment_intents cancel pi_test_…`) for the same check
+         from the app.
       2. Then complete the challenge.
       3. Confirm one of these, and nothing else: Stripe refused the expire
          (the payment page then says "We couldn't confirm your payment", and
@@ -886,6 +954,35 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 - [ ] **Stripe webhook `charge.refund.updated`** too (with `refund.updated`
       and `refund.failed`): how a dashboard refund that fails after its order
       was voided becomes a payment exception and an ops alert.
+- [ ] **Stripe webhook `payment_intent.succeeded` and
+      `payment_intent.canceled`** on the endpoint, in test **and** live mode,
+      for the native app's checkout (`architecture.md`, "App checkout").
+      Order matters: (1) deploy this server with `APP_PAYMENT_SHEET`
+      unset (below), (2) add the two events, (3) put card-testing
+      protection in place for the app path, (4) set `APP_PAYMENT_SHEET=1`,
+      (5) only then release an app build that pays in the app
+      (`paymentUi`). Without the events, app payments are taken but never
+      fulfilled (the checkout sweeper's `stale_complete` warning). Web
+      checkouts don't depend on them (their own payment intents' events
+      are ignored). Check in test mode, on a Preview deployment with its own
+      database and `APP_PAYMENT_SHEET=1`: pay in a dev build with card
+      `4242 4242 4242 4242`; the order turns paid and the ticket email
+      arrives; `4000 0025 0000 3155` (3D Secure) too.
+- [ ] **`APP_PAYMENT_SHEET`: leave it unset** in Vercel (Production) for
+      this deploy (server-only, never `NEXT_PUBLIC_`;
+      `lib/server/payment-sheet-flag.ts`). Unset (or anything but `1`), a
+      checkout asking to pay in the app (`paymentUi: "payment_sheet"`) is
+      refused with a 503 ("Paying in the app isn't available yet.") before
+      any order or Stripe object is made; the web's checkout and the app's
+      web checkout are unaffected. Set it to `1` (then redeploy, as for any
+      environment variable) only once **both**: the `payment_intent.*`
+      webhook events above are subscribed in test **and** live mode, and
+      card-testing protection is in place for the app path (a signed-in
+      requirement, a decline limit, or Stripe Radar rules): the payment
+      sheet hands its caller a payment intent's client secret that can be
+      confirmed again and again until the pay deadline. Unsetting it later
+      stops new app checkouts only; app orders already paying keep working
+      until their pay deadline.
 - [ ] **`OPS_ALERT_EMAIL`** (optional) in Vercel (Production): where ops
       alerts go (e.g. `support@sheltuh.com.au`). Without it, alerts are only
       logged; check `GET /api/admin/payment-exceptions` instead. Before go-live,
@@ -1026,6 +1123,48 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       - A calendar reminder to rotate the Apple client secret **every
         ~5 months** (it stops working after at most 6; Apple sign-in then
         fails for everyone).
+- [ ] **Continue with Apple and Google in the app** (optional; off until
+      the EAS flag is set; `supabase-setup.md` §1, "Sign in with Google and
+      Apple in the app", and `architecture.md`, "In the app (native ID
+      tokens)"). In order:
+      - The owner decisions listed there (still pending).
+      - The website's Google and Apple setup (the item above), then the
+        app's Apple, Google Cloud and Supabase steps. Google's "Skip nonce
+        check" goes **on**; Apple's stays **off**.
+      - EAS environment variables (expo.dev → the project → Environment
+        variables; plain text; never in git or `eas.json`):
+        - `development`: `EXPO_PUBLIC_AUTH_PROVIDERS=google,apple`;
+          `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and
+          `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` = the **test** Google
+          project's web client and its iOS client for
+          `au.com.sheltuh.app.dev`; `GOOGLE_PRODUCTION_WEB_CLIENT_ID` =
+          the production web client's ID (not `EXPO_PUBLIC_`: only the
+          build reads it, to refuse production's clients in a development
+          build).
+        - `preview` and `production`: `EXPO_PUBLIC_AUTH_PROVIDERS=google,apple`;
+          the two client IDs = the production Google project's web client
+          and its iOS client for `au.com.sheltuh.app`. So Google sign-in
+          in a preview build works only against the production Supabase
+          project.
+        - A production build that lists `google` must list `apple` too,
+          and Google needs both client IDs: the build stops otherwise.
+          Never a client **secret** (`GOCSPX-…`): that's only in Supabase.
+      - New builds: development, then preview, then production. The app
+        has no over-the-air updates, so every change here needs a build.
+        Sign-in doesn't work in Expo Go.
+      - The smoke tests at the end of that `supabase-setup.md` section, on
+        an iPhone and an Android phone.
+      - Store privacy answers: Name when Google is on
+        (`app-store-setup.md` §4).
+      - **Don't submit a build that offers them until account deletion in
+        the app is live.** An account made with Apple or Google has no
+        password, so the app's delete screen needs a Google or Apple
+        re-authentication (not built yet), and Apple needs its token
+        revoked on deletion (the server side is built with account
+        deletion; it needs `APPLE_SIGN_IN_APP_CLIENT_ID` and
+        `APPLE_SIGN_IN_APP_CLIENT_SECRET` in Vercel). iOS waits for both.
+        Android waits for the re-authentication, unless the owner accepts
+        that Google-only accounts set a password before deleting.
 - [ ] **Google Places** (the event editor's venue search; `architecture.md`,
       "Venue location"; `.env.example`). The browser never calls Google:
       our server does, with a server-only key. Without the key the search
@@ -1179,7 +1318,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
        step 4.
 3. [ ] Payment methods (`supabase-setup.md` §2, step 5): Cards, Apple Pay,
        Google Pay and Link **on**; Afterpay, Klarna, Zip, PayPal and other
-       buy-now-pay-later **off**; Adaptive Pricing **off** (the code pins it
+       buy-now-pay-later **off**; BECS Direct Debit, PayTo and anything else
+       that takes hours or days to clear **off**; Adaptive Pricing **off** (the code pins it
        off too, so buyers pay exactly the A$ total shown).
 4. [ ] Payment method domains: `npm run payment-domains -- --register
        sheltuh.com.au preview.sheltuh.com.au` with a **test** restricted
@@ -1201,7 +1341,9 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 6. [ ] Only then repeat with **live** keys (secret, publishable and webhook
        secret all change together), steps 3–4 included: run
        `npm run payment-domains -- --register sheltuh.com.au` again with
-       a **live** restricted key, then delete that key.
+       a **live** restricted key, then delete that key. Delete the test-mode
+       webhook endpoint, or point it only at a site with its own database:
+       previews share the production one unless you've set up another.
 7. [ ] **Delayed payouts** (optional, owner decision: organisers paid 2 days
        after their event; `architecture.md` "Delayed payouts",
        `supabase-setup.md` "Delayed payouts"). In order, test mode first:
@@ -1261,6 +1403,10 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        **Leave it unset** until the migration is applied, it has been tried in
        Stripe test mode on a Preview deployment, and the platform's Stripe
        payouts are set to manual (Stripe step 7). Unset = today's behaviour.
+
+       Optional: `TICKET_HOLDS_OFF=1` (server-only): new checkouts hold no
+       general admission tickets, on any event (docs/architecture.md, "General
+       admission holds"). Leave it unset; for one event, use Admin.
        Optional: `EMAIL_DOMAIN_CHECKS=off` (server-only, never `NEXT_PUBLIC_`)
        turns every buyer email domain check off (the typo list, the
        special-use names such as `.test`, and the DNS lookup), leaving the
@@ -1353,14 +1499,131 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        its own instance with its own connections to the pooler.
 4. [ ] Pro plan once you sell tickets (Hobby is non-commercial), and now
        required anyway: `vercel.json` schedules `/api/cron/checkout-expiry`
-       every 2 minutes, which Hobby refuses to deploy. The plan change alone
-       doesn't touch the other cron schedules: edit `vercel.json` and
-       redeploy as in "Cron schedules" above.
+       every 2 minutes, the email queue every 5 minutes and payouts hourly,
+       which Hobby refuses to deploy (docs/schedules.md). After the deploy,
+       check Settings → Cron Jobs lists all three; if the Supabase
+       `email-outbox-retry` runner was ever scheduled (Hobby), unschedule it
+       (`select cron.unschedule('email-outbox-retry');`).
 5. [ ] Domain: attach `sheltuh.com.au` (see the owner's private notes for the
        Cloudflare setup). Keep its Cloudflare record **DNS only** (grey cloud): a
        Cloudflare proxy in front would be a second, unmanaged cache over
        the CDN windows below, and would break client-IP rate limiting. The landing page currently lives on a Cloudflare Worker; decide
        when the app replaces it.
+
+## Error tracking (Sentry)
+
+Server and browser errors, the cron jobs' runs and an overdue email queue go
+to Sentry, so an outage is noticed before customers report it. All of it is
+off until the DSN is set: without `SENTRY_DSN` the server never starts the
+SDK, and without `NEXT_PUBLIC_SENTRY_DSN` the browser never downloads it
+(`instrumentation.ts`, `instrumentation-client.ts`, `lib/sentry/options.ts`).
+
+**What is reported.** A page that fails to render (Next's `onRequestError`);
+an API route's 500 or 502 (`lib/server/route.ts`: never a 4xx, never a 503,
+the API's designed "switched off / busy" answer), with the method, path and
+status only; uncaught browser errors; each cron run as a Sentry Crons
+check-in (`email-outbox` every 5 minutes, `payouts` hourly,
+`checkout-expiry` every 2 minutes; a missed, failed or overlong run becomes
+an issue after two in a row and resolves after one good run); "Email queue
+overdue" when a run leaves jobs overdue (docs/schedules.md). **Errors only:
+no performance tracing**, on the server or in the browser. Tracing is off in
+the SDK itself (no `tracesSampleRate`, which a rate of 0 wouldn't achieve: an
+incoming `sentry-trace` header marked "sampled" would still be followed), no
+tracing integration runs, `SENTRY_TRACES_SAMPLE_RATE` is ignored if set, and
+no `sentry-trace` or `baggage` header is added to any outgoing request
+(`tracePropagationTargets: []`). Spans would carry what the error scrubber
+never sees (request headers, URLs with their query strings), so none are
+recorded or sent (`tests/sentry-pipeline.test.ts`).
+
+**Privacy** (Privacy Act; the logs' rule applies). The SDK collects nothing
+about the person or the request on its own (`dataCollection`,
+`lib/sentry/options.ts`: no user and so no IP address, the browser SDK
+telling Sentry not to infer one either; no cookies, headers, bodies, query
+strings, database query data or stack frames' variables); no session replay;
+click breadcrumbs mask element labels (`aria-label`, `title`, `alt`, `name`,
+ids), which can name members. Every error and breadcrumb passes
+`lib/sentry/scrub.ts` before it's sent: request bodies, cookies, query
+strings and environment dropped; only harmless headers kept (never
+`Authorization`, `Cookie`, `Referer`, the client's IP or Vercel's location
+headers); URLs cut to their path; email addresses, tokens, JWTs, API keys,
+client secrets, order ids and long opaque strings replaced wherever they
+appear (`tests/sentry-scrub.test.ts`). **Sentry is a
+new service provider holding technical data from visitors' requests (their
+browser, the page, what failed): the Privacy Policy needs to name it** (an
+overseas recipient: Sentry stores data in the US or the EU, the region chosen
+when the organisation is created) before the DSN is set in Production.
+
+1. [ ] Create the Sentry organisation (sentry.io, the free Developer plan is
+       enough to start) and choose its **data region** (US or EU; it can't
+       be changed later). Then one project: platform **Next.js**, name e.g.
+       `sheltuh-web`. Skip the setup wizard: the code is already in the repo.
+2. [ ] Project → Settings → Security & Privacy: turn on **Data Scrubber**,
+       **Use Default Scrubbers** and **Prevent Storing of IP Addresses**
+       (belt and braces over our own scrubbing).
+3. [ ] Vercel environment variables, **Production only** (Preview stays off
+       unless you want its errors too; then give Preview
+       `SENTRY_ENVIRONMENT=preview`):
+       `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` (the same value: Project →
+       Settings → Client Keys (DSN)); for source maps, `SENTRY_AUTH_TOKEN`
+       (Settings → Developer Settings → Organization Tokens → create one: it
+       only has the source-map upload scope; a secret, never committed),
+       `SENTRY_ORG` and `SENTRY_PROJECT` (the slugs in the project's URL).
+       Don't set `SENTRY_TRACES_SAMPLE_RATE`: tracing is off and the variable
+       is ignored (with a warning in the logs). Redeploy (the `NEXT_PUBLIC_`
+       value is baked in at build time). Without `SENTRY_AUTH_TOKEN` errors are still reported,
+       but browser stack traces point at minified code.
+4. [ ] Check it: after the deploy, Issues should stay empty under normal
+       use; Crons should show `email-outbox`, `payouts` and
+       `checkout-expiry` with green check-ins within 5 minutes (the free plan
+       may include fewer cron monitors than three: if Sentry refuses one,
+       keep `email-outbox` and `checkout-expiry`). To see a test error, open
+       the browser console on the site and run
+       `setTimeout(() => { throw new Error("Sentry test") })`; then resolve
+       the issue.
+5. [ ] Alerts (Alerts → Create Alert), each emailing the owner:
+       - **New issue**: "A new issue is created" (Issues alert, all
+         environments = production). This covers the "Email queue overdue"
+         issue and every cron monitor's failure too.
+       - **Spike**: "Number of events in an issue is more than 50 in 1 hour",
+         and a Metric alert on errors: "Number of errors > 100 in 5
+         minutes" (an outage, a bad deploy).
+       - **Email queue overdue**: an Issues alert with the filter "The
+         event's tags match `alert` equals `email-queue-overdue`" and
+         "The issue is seen more than 2 times in 30 minutes" (the queue has
+         stayed behind across several runs), so it also re-notifies after the
+         issue was resolved and comes back.
+       - **Crons**: each monitor's own settings → notify on failure (on by
+         default when the monitor is created by the first check-in; check the
+         recipient).
+6. [ ] Settings → Subscription → **Spike Protection** on, so a flood of one
+       error can't use up the month's quota.
+
+## Uptime monitoring
+
+`GET /api/health` is the uptime check: `{"ok":true}` (200) when the database
+answered `select 1` within 3 seconds, `{"ok":false}` (503) otherwise (the
+query is cancelled at the limit). Public, never cached (`no-store`), nothing
+else in it (`lib/server/handlers/health.ts`). Each check takes one hit on a
+per-client limit, 30 a minute per IP address: past it the answer is
+`{"ok":false}` (429, `Retry-After`), so the route can't be used to load the
+database. A monitor checks once a minute at most and never comes near it.
+Optional, on Vercel: a Firewall rate-limit rule on the path `/api/health`
+(e.g. 60 requests a minute per IP, then deny) stops a flood before it reaches
+the function at all.
+
+1. [ ] Point one monitor at `https://sheltuh.com.au/api/health`, every 1 to 5
+       minutes, alerting the owner by email (and SMS if offered) on a non-200
+       or a timeout after 2 failures in a row. Any of: **Sentry Uptime**
+       (Alerts → Uptime Monitors; the free plan includes one), **Better
+       Stack** (free: 10 monitors, 3-minute checks) or **UptimeRobot** (free:
+       50 monitors, 5-minute checks, commercial use needs a paid plan: check
+       their terms).
+2. [ ] Optional second and third monitors, if the free plan allows: the home
+       feed `https://sheltuh.com.au/api/events?limit=1` (200) and the
+       webhook endpoint's reachability (`POST` isn't possible from most
+       monitors; a `GET https://sheltuh.com.au/api/stripe/webhook` answering
+       405 means the route is up). Stripe also emails the account when
+       webhook deliveries keep failing (Stripe → Developers → Webhooks).
 
 ## Usage and marketing analytics (PostHog, Vercel)
 
@@ -1376,6 +1639,7 @@ Environment variables (Vercel; `.env.example` has placeholders):
 | `NEXT_PUBLIC_POSTHOG_KEY` | PostHog project API key, `phc_…` | Unset = PostHog off. A different shape (a `phx_…` personal key) fails the build. **Production only** (previews share the production Supabase project). Redeploy: baked in at build time. |
 | `NEXT_PUBLIC_POSTHOG_HOST` | `https://eu.i.posthog.com` (default: the EU cloud, which the Privacy Policy names) or `https://us.i.posthog.com` | The region you created the project in; a project in the US needs the policy changed too (`app/privacy/page.tsx`). The site sends to its own `/ingest`, which is proxied here. |
 | `NEXT_PUBLIC_VERCEL_ANALYTICS` | `0` to turn Vercel Web Analytics and Speed Insights off | Otherwise they run on Vercel builds only. |
+| `NEXT_PUBLIC_GTM_ID` | Google Tag Manager container id, `GTM-…` | Unset (or another shape) = Google Tag Manager off. **Production only**; never loads on previews. Public pages only, plus the order page right after paying. Redeploy: baked in at build time. Container setup: `architecture.md`, "Google Tag Manager". |
 
 Owner steps:
 
@@ -1561,8 +1825,10 @@ from an email.
 - [ ] **Optional, later (owner): a Vercel Firewall rule for the story card.**
       Only if draws from odd spellings or many clients show up in usage.
       In the project's Firewall, a custom rule: path matches
-      `/events/*/story-card` **and** the raw query string is neither
-      `format=story` nor `format=square` → Deny. Canonical URLs pass;
+      `/events/*/story-card` **and** the raw query string is none of
+      `format=story`, `format=square` and
+      `format=story&template=photo|statement-photo|statement` (the three
+      template links the share screens use) → Deny. Canonical URLs pass;
       `?format=story&`, `?format=st%6Fry` and every other spelling are
       refused at the edge before a function runs. **Needs confirming before
       relying on it:** that the WAF's query condition matches the raw string
@@ -1644,3 +1910,187 @@ from an email.
 - **Real photos:** no real event photos yet; posters stand in (`public/home/`,
   `public/events/README.md` say how to add them).
 - Trademark, ASIC confirmation, and the Formspree form ID on the landing page.
+
+## Sales pipeline
+
+Run `20261229000500_sales_pipeline.sql` **before** deploying the code that uses
+it, after `20261229000400_sales_mail_privacy.sql`: without it the sales page and
+its API answer 503. If the other hasn't been run, or two people in the tracker
+share one inbox written two ways, it changes nothing and says what to do first,
+with a query that finds them. The code live before it carries on once it's run
+(adding a second person at one inbox just fails until the deploy), and everyone
+in the tracker keeps their details and history (docs/architecture.md, "Sales
+tracker"). Once anyone is under venues, don't roll
+back to a build from before venues: its sales page can't show them.
+
+## Sales event timing
+
+Run `20261230000200_sales_event_cycle.sql` after `20261229000500_sales_pipeline.sql`,
+before or after the deploy: it adds three columns to `private.sales_people`.
+Until it's run the sales pages work with nobody's event shown, and saving one
+answers 503.
+
+## Event categories: Third Spaces
+
+Run `20261231000050_event_category_third_space.sql` **before** deploying the
+code that offers Fashion, Art, Music, Pop Ups and Third Spaces: it adds
+`third-space` to `public.event_category` (additive; no data changes). If the
+code goes first, choosing Third Spaces answers a 400 ("That category isn't
+available yet") and filtering by it finds nothing; everything else works.
+Workshop and theatre are no longer offered but stay in the enum: their
+events keep them (docs/architecture.md, "Event categories").
+
+## Sales tracker: more than one email
+
+Run `20261231000060_sales_named_emails.sql` after
+`20261230000200_sales_event_cycle.sql` (it stops, changing nothing, without
+`20261229000500_sales_pipeline.sql`), before or after the deploy: it adds
+`private.sales_people.email_label` and `private.sales_person_emails`, and
+replaces `stop_sales_address` and `delete_sales_person` with versions that know
+about the other addresses. Until it's run everyone has one unnamed address, and
+saving another or a name answers 503 (docs/architecture.md, "Sales tracker",
+"More than one address").
+
+## Sales tracker: who added and deleted whom
+
+Run `20270106000000_sales_people_history.sql` after
+`20261231000060_sales_named_emails.sql` (it stops, changing nothing, without
+it), before or after the deploy. It adds `private.sales_people_history` (RLS
+on, no grants), a trigger on `private.sales_people` that records each person
+added, `private.delete_sales_person(uuid, uuid)`, which records each deletion
+and who made it, and turns the one-argument `delete_sales_person` into a call
+of it with nobody known (docs/architecture.md, "Sales tracker", "Who added and
+deleted whom"). Until it's run people are added and deleted as before and
+nothing is recorded. Reading it, in the SQL editor:
+
+```sql
+select h.done_at, h.action, h.track, u.email as by
+  from private.sales_people_history h left join auth.users u on u.id = h.done_by
+ order by h.done_at desc limit 100;
+```
+
+Undo: run `delete_sales_person(uuid)` from `20261231000060_sales_named_emails.sql`
+again, then
+
+```sql
+drop function private.delete_sales_person(uuid, uuid);
+drop trigger sales_people_added on private.sales_people;
+drop function private.sales_people_added();
+drop table private.sales_people_history;  -- what it recorded is lost
+drop function private.sales_people_history_kept();
+```
+
+## Banner library
+
+Run `20270103000000_cover_library.sql` before or after the deploy: it adds
+`private.cover_library`, a nullable `private.organiser_covers.library_cover_id`
+and the banner functions, and replaces `put_organiser_cover` (same signature;
+a host's own upload now clears `library_cover_id`). Until it's run,
+`/admin/banners` says banners aren't set up, hosts see no banner choice, and
+host uploads work as before. Then upload the supplied banner artwork at
+`/admin/banners` (each needs a name and alt text); nothing ships with the
+code (docs/architecture.md, "Banner library").
+
+## Organiser addresses
+
+Run `20270104000000_organiser_slugs.sql` (after
+`20270103000000_cover_library.sql`), **before** merging the code that
+links organiser pages by their address. It adds `public.organisers.slug`, gives
+every approved organiser an address from their name (oldest application
+first: a second organiser of the same name gets `-2`), and from
+then on every approval gets one (docs/architecture.md, "Organiser addresses").
+Additive; `updated_at` isn't touched. If the code goes first, nothing breaks:
+pages, links and the sitemap stay on `/organisers/<id>` and a slug address is a
+404 until it's run (the logs say once that it's missing). Once it's run, old
+`/organisers/<id>` links redirect (308) to the new address.
+
+Check it before deploying (expect no rows from the first, and the second to
+list the live organisers' new addresses):
+
+```sql
+select id, display_name from public.organisers where status = 'approved' and slug is null;
+select display_name, slug from public.organisers where status = 'approved' order by slug;
+```
+
+Undo (before the code that uses it is deployed, or after it's rolled back):
+drop the triggers `organisers_assign_slug` and `organisers_slug_stable`, the
+constraints `organisers_slug_key`, `organisers_slug_format` and
+`organisers_approved_slug`, the functions `private.organisers_assign_slug`,
+`private.organisers_slug_stable`, `private.next_organiser_slug`,
+`private.organiser_slug_base` and `private.organiser_slug_ok`, then the
+column.
+Shared slug addresses stop working; id addresses keep working.
+
+## Event listing fields
+
+Run `20270105000000_event_listing_fields.sql` **before** the change that makes
+the API read and send the new fields (the city filter, summary, access
+details, postcode). The app before that change never touches them, so it can
+go any time before. If the API change deploys first, it still works: the
+fields are absent, `?city=` lists nothing, and a save that sends one is a 503
+(`listing_fields_unavailable`) until the migration is in (docs/architecture.md,
+"Event listing fields"). It adds the generated `public.events.city` (the city a
+venue pin is within 25 km of), `summary`, `access_details`, `postcode` with
+their checks, `private.event_city` and `events_city_starts_idx`, and replaces
+`create_event_draft`, `edit_event_draft`, `admin_edit_event` and
+`organiser_edit_live_event` (same signatures). Adding the generated column
+rewrites `public.events` under a lock that holds event reads and writes for
+its duration: a moment at today's size, but run it at a quiet time.
+
+Check it, in the SQL editor:
+
+```sql
+-- Its row in scripts/check-applied-migrations.sql reads true.
+select city, count(*) from public.events group by city order by city;
+select count(*) as pinned_without_city from public.events
+ where venue_lat is not null and city is null;  -- pins more than 25 km from all four cities
+```
+
+Undo (nothing reads the columns until the API change; deploy a build without
+it first if it's out): run the four functions' earlier definitions again
+(`create_event_draft`, `edit_event_draft` and `admin_edit_event` from
+`20261219000100_event_age_sections.sql`, `organiser_edit_live_event` from
+`20261219000400_live_edit_log_digest.sql`), then
+
+```sql
+drop index public.events_city_starts_idx;
+alter table public.events drop column city, drop column summary,
+  drop column access_details, drop column postcode;
+drop function private.event_city(double precision, double precision);
+```
+
+Dropping the columns loses any summaries, access details and postcodes
+organisers have written (docs/architecture.md, "Event listing fields").
+
+## Sales tracker's Gmail link
+
+Optional (docs/architecture.md, "Sales tracker: Gmail"). Run
+`20261229000300_sales_mail.sql` and `20261229000400_sales_mail_privacy.sql`
+before the code that needs them is deployed. Without the second the
+link stays off, and the sales pipeline's migration above can't be run.
+
+1. Google Cloud, signed in to the team's Google Workspace: a project of its
+   own, with the **Gmail API** enabled.
+2. Google Auth Platform → Audience: **Internal**. Only the Workspace's own
+   mailboxes can then be linked, and Google needs no review of the app.
+3. Clients → Create client → **Web application**, with the redirect URI
+   `https://<the site's domain>/admin/sales/connected`, exactly as
+   `NEXT_PUBLIC_SITE_URL` spells the domain.
+4. Vercel, Production only: `SALES_GOOGLE_CLIENT_ID`,
+   `SALES_GOOGLE_CLIENT_SECRET`, `SALES_MAIL_KEY` (`openssl rand -base64 32`)
+   and `SALES_CLAUDE_API_KEY` (Claude Console, with a monthly spend limit).
+   Redeploy.
+5. `/admin/sales` → Connect Gmail. Use the mailbox sales emails are
+   written from and answered to. The site's own addresses (`EMAIL_FROM` and
+   support) are refused. A person's mailbox that has them as aliases is fine,
+   also when it's the one in `SMTP_USER`: tickets and support mail in it are
+   left alone. In that one, new people are looked for only in what's sent after
+   it was linked, and only emails written in Gmail's own website or app count
+   as ours: from another mail app they look like the site's. `SMTP_USER` must be
+   the mailbox's main address, not an alias, for it to be recognised.
+   Supabase's sign-in emails should come from one of those
+   addresses too, so that they are as well.
+
+To switch it off, press Disconnect for every mailbox first, then remove the
+settings: without them the site can't take back Google's permission, and
+someone has to remove it at myaccount.google.com/connections.

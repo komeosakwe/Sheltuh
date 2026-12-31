@@ -171,6 +171,23 @@ describe("adaptPublicEvent: organiser logo", () => {
   });
 });
 
+describe("adaptPublicEvent: organiser address", () => {
+  it("carries the organiser's slug when the API sends one, and nothing without", () => {
+    expect(adaptPublicEvent({ ...base, organiserSlug: "mkay-presents" }).organiserSlug).toBe("mkay-presents");
+    expect(adaptPublicEvent(base)).not.toHaveProperty("organiserSlug");
+  });
+});
+
+describe("adaptPublicEvent: going count (feed only)", () => {
+  it("carries it when the API sends one", () => {
+    expect(adaptPublicEvent({ ...base, goingCount: 12 }).goingCount).toBe(12);
+  });
+
+  it("has no going field without one", () => {
+    expect(adaptPublicEvent(base)).not.toHaveProperty("goingCount");
+  });
+});
+
 describe("adaptPublicEvent: the Host card's extras", () => {
   it("carries the organiser's website, social links and bio excerpt when the API sends them", () => {
     const adapted = adaptPublicEvent({
@@ -293,3 +310,11 @@ describe("adaptPublicEvent: group tickets", () => {
   });
 });
 
+
+describe("adaptPublicEvent: Who's Going's switch", () => {
+  it("carries it only when it's off (absent or true: shown, the card's going row as before)", () => {
+    expect(adaptPublicEvent({ ...base, whosGoingShown: false }).whosGoingShown).toBe(false);
+    expect(adaptPublicEvent({ ...base, whosGoingShown: true })).not.toHaveProperty("whosGoingShown");
+    expect(adaptPublicEvent(base)).not.toHaveProperty("whosGoingShown");
+  });
+});

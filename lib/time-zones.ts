@@ -262,6 +262,22 @@ export function wallClockParts(isoLike: string | Date, timeZone: string): WallCl
   };
 }
 
+/**
+ * An instant as ISO 8601 local time with its UTC offset in `timeZone` ("2027-01-23T17:30:00+11:00"), daylight
+ * saving included: the wall-clock time a line shows, unambiguous anywhere (an event card's `<time dateTime>`).
+ * Null when the instant isn't a date. The same value as lib/event-json-ld.ts isoInZone, without its imports, so
+ * a card in a client bundle can use it.
+ */
+export function isoInZone(isoLike: string, timeZone: string): string | null {
+  const epochMs = Date.parse(isoLike);
+  if (Number.isNaN(epochMs)) return null;
+  const { date, time } = wallClockParts(isoLike, timeZone);
+  const offset = offsetMinutesAt(epochMs, timeZone);
+  const abs = Math.abs(offset);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${date}T${time}:00${offset < 0 ? "-" : "+"}${two(Math.floor(abs / 60))}:${two(abs % 60)}`;
+}
+
 /** What a zone's label calls it: "{City} time". */
 const ZONE_CITIES: ReadonlyMap<string, string> = new Map([
   ["Australia/Melbourne", "Melbourne"],

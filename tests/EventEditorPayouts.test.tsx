@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EventEditor from "@/components/dashboard/EventEditor";
-import { PAYOUTS_NEEDED_TO_PUBLISH, PAYOUTS_PUBLISH_HINT } from "@/components/dashboard/PayoutsRequired";
+import { PAYOUTS_NEEDED_TO_PUBLISH } from "@/components/dashboard/PayoutsRequired";
 import { ApiError } from "@/lib/api/client";
 import { PAYOUTS_REQUIRED_CODE } from "@/lib/api/events";
 import type { AdminEventRecord, AdminOrganiserRecord, EventRecord } from "@/lib/api/types";
@@ -10,6 +10,7 @@ import { sellsPaidTicketsOnSheltuh } from "@/lib/ticketing";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 const push = vi.fn();
 // The suburb table, stubbed: these tests aren't about the suburb (tests/VenueSuburbField.test.tsx is).
@@ -80,7 +81,8 @@ const PAID_DRAFT: EventRecord = {
   eventId: "evt-1",
   slug: "neon-static",
   title: "Neon Static",
-  description: "Four bands.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Tote",
   venueAddress: "71 Johnston St",
@@ -135,29 +137,22 @@ describe("sellsPaidTicketsOnSheltuh", () => {
 });
 
 describe("EventEditor (organiser) — payouts before publishing paid tickets", () => {
-  it("paid tickets, payouts off: says so by the tickets and by Publish…, linking to payouts; both buttons stay enabled", () => {
+  it("paid tickets, payouts off: says so by the tickets and where it's published, one link each; Publish… isn't offered, saving is", () => {
     renderOrganiser(PAID_DRAFT, false);
     expect(notice()).toBeInTheDocument();
-    // By the tickets (Tickets step); on the Publish step, by the checklist's payouts row and by Publish… itself.
+    // By the tickets (Tickets step); on the Publish step, by the checklist's payouts row alone.
     showStep(2);
     const ticketLinks = screen.getAllByRole("link", { name: "Set up payouts" });
     expect(ticketLinks).toHaveLength(1);
     showStep(3);
     const publishLinks = screen.getAllByRole("link", { name: "Set up payouts" });
-    expect(publishLinks).toHaveLength(2);
+    expect(publishLinks).toHaveLength(1);
     for (const link of [...ticketLinks, ...publishLinks]) expect(link).toHaveAttribute("href", "/dashboard/payouts");
-    expect(document.querySelector("[data-check='payouts']")).toHaveTextContent("Set up payouts before publishing");
+    expect(document.querySelector("[data-check='payouts']")).toHaveTextContent("Set up payouts before you submit");
     expect(screen.getByRole("button", { name: "Save draft" })).not.toHaveAttribute("aria-disabled", "true");
-    expect(submitButton()).not.toHaveAttribute("aria-disabled", "true");
-    expect(submitButton()).toHaveAccessibleDescription(new RegExp(PAYOUTS_PUBLISH_HINT.slice(0, 40)));
-    // Leaving for payouts leaves the editor: both say to save first.
-    expect(screen.getAllByText("(save your changes first)")).toHaveLength(2);
-    expect(document.getElementById("publish-payouts-hint")).toHaveTextContent("(save your changes first)");
-    // The question's Publish now says so too.
-    fireEvent.click(submitButton());
-    expect(screen.getByRole("button", { name: "Publish now" })).toHaveAccessibleDescription(
-      new RegExp(PAYOUTS_PUBLISH_HINT.slice(0, 40)),
-    );
+    // It can't go through (the API refuses it), so it isn't offered.
+    expect(screen.queryByRole("button", { name: "Publish…" })).toBeNull();
+    expect(publishEvent).not.toHaveBeenCalled();
   });
 
   it("free tickets: nothing to say", () => {
@@ -199,10 +194,12 @@ describe("EventEditor (organiser) — payouts before publishing paid tickets", (
     expect(notice()).toBeInTheDocument();
     showStep(2);
     expect(screen.getAllByRole("link", { name: "Set up payouts" })).toHaveLength(1);
-    // Publishing opens once it's saved: the Publish step says so, with no Publish… button.
+    // A new event sends itself from the bar (Submit for review saves it first), no Publish… of its own;
+    // Check it says payouts are to set up, and Submit for review waits for it.
     showStep(3);
     expect(screen.queryByRole("button", { name: "Publish…" })).toBeNull();
-    expect(screen.getByText("Save the draft first.")).toBeInTheDocument();
+    expect(document.querySelector("[data-check='payouts']")).toHaveAttribute("data-state", "todo");
+    expect(screen.getByRole("button", { name: "Submit for review" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("a draft with paid tickets still saves", async () => {
@@ -216,7 +213,8 @@ describe("EventEditor (organiser) — payouts before publishing paid tickets", (
   it("a refused publish shows the server's reason with the link, and focus moves to it (which announces it)", async () => {
     updateEventDraft.mockResolvedValue(PAID_DRAFT);
     publishEvent.mockRejectedValue(submitRefused());
-    const { onSaved } = renderOrganiser(PAID_DRAFT, false);
+    // The page thought payouts were on: the refusal is the first it hears of it.
+    const { onSaved } = renderOrganiser(PAID_DRAFT, true);
     publish();
 
     // A group named by the message, focused: arriving there reads it. No role="alert" as well (read twice).
@@ -227,10 +225,9 @@ describe("EventEditor (organiser) — payouts before publishing paid tickets", (
     // Publishing saved the changes first: no "save first" here.
     expect(box).not.toHaveTextContent("save your changes first");
     expect(within(box).getByRole("link", { name: "Set up payouts" })).toHaveAttribute("href", "/dashboard/payouts");
-    // The question is over; Publish… now names the refusal (the hint it replaces isn't shown twice).
+    // The question is over; Publish… now names the refusal, and stays, to try again.
     expect(screen.queryByRole("button", { name: "Publish now" })).toBeNull();
     expect(submitButton()).toHaveAccessibleDescription(new RegExp(SUBMIT_REFUSED_MESSAGE.slice(0, 40)));
-    expect(screen.queryByText(PAYOUTS_PUBLISH_HINT)).toBeNull();
     // The edits were saved first; nothing says it was published.
     expect(updateEventDraft).toHaveBeenCalledTimes(1);
     expect(onSaved).not.toHaveBeenCalledWith(expect.objectContaining({ status: "published" }));
@@ -250,7 +247,7 @@ describe("EventEditor (organiser) — payouts before publishing paid tickets", (
   it("trying again clears the refusal; a publish that goes through is passed on", async () => {
     updateEventDraft.mockResolvedValue(PAID_DRAFT);
     publishEvent.mockRejectedValueOnce(submitRefused()).mockResolvedValueOnce({ ...PAID_DRAFT, status: "published" });
-    const { onSaved } = renderOrganiser(PAID_DRAFT, false);
+    const { onSaved } = renderOrganiser(PAID_DRAFT, true);
     publish();
     await screen.findByRole("group", { name: SUBMIT_REFUSED_MESSAGE });
     publish();
@@ -309,7 +306,7 @@ describe("EventEditor (admin) — publishing paid tickets for an organiser witho
   it("a refused publish shows the reason on the tickets and by the button, and keeps the form", async () => {
     adminUpdateEvent.mockRejectedValue(adminRefused());
     renderAdmin(ADMIN_EVENT);
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Neon Static II" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static II" } });
     fireEvent.click(screen.getByLabelText("Publish when saved"));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -320,7 +317,7 @@ describe("EventEditor (admin) — publishing paid tickets for an organiser witho
     expect(screen.getByRole("heading", { name: "Ticket types" }).closest("section")).toContainElement(ticketsError);
     // Not the organiser's link: an admin can't set up someone else's payouts.
     expect(screen.queryByRole("link", { name: "Set up payouts" })).toBeNull();
-    expect(screen.getByLabelText("Title")).toHaveValue("Neon Static II");
+    expect(screen.getByLabelText("Event name")).toHaveValue("Neon Static II");
     expect(screen.getByLabelText("Publish when saved")).toBeChecked();
   });
 
@@ -331,14 +328,14 @@ describe("EventEditor (admin) — publishing paid tickets for an organiser witho
     const select = screen.getByLabelText("Organiser");
     await waitFor(() => expect(select).not.toBeDisabled());
     fireEvent.change(select, { target: { value: OWNED_ORGANISER.organiserId } });
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Neon Static" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Neon Static" } });
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Four bands." } });
     fireEvent.change(screen.getByLabelText("Venue name"), { target: { value: "The Tote" } });
-    fireEvent.change(screen.getByLabelText("Venue address"), { target: { value: "71 Johnston St" } });
-    fireEvent.change(screen.getByLabelText("Suburb or town"), { target: { value: "Collingwood" } });
-    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "71 Johnston St" } });
+    fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Collingwood" } });
+    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
     fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General admission" } });
     fireEvent.change(screen.getByLabelText("Price (A$)"), { target: { value: "30" } });

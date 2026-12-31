@@ -1,17 +1,9 @@
 import { EDITOR_STEPS, type EditorStep } from "./draft";
 
-function CheckGlyph() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M3 8.5l3.5 3.5L13 4.5" />
-    </svg>
-  );
-}
-
 /**
  * The editor's steps (docs/design/event-editor.md §5.3): one nav, a row of three on phones and a column
  * (the rail, under the summary) from lg. Buttons, not tabs: they only decide which cards show. The
- * current one is `aria-current="step"`; a complete step has a check, a step with errors a count. Each
+ * current one is `aria-current="step"`; a step before it is orange, a step with errors a count. Each
  * state is also a word for screen readers (and bold / a numeral / a glyph for sighted people), never
  * colour alone. Steps are never disabled.
  */
@@ -32,38 +24,44 @@ export default function StepNav({
 }) {
   return (
     <nav aria-label="Event steps">
-      <ol className="grid grid-cols-3 gap-2 col-lg:flex col-lg:flex-col col-lg:gap-1">
+      {/* A row on phones (frame 807:12351: "1 Event page · 2 Tickets · 3 Publish"), the left column's list from lg
+          (frame "Steps": the number in an 8px box, mono 14; the current one black in both themes, one before it orange). */}
+      <ol className="flex items-start justify-between gap-2 xl:flex-col xl:gap-4">
         {EDITOR_STEPS.map(({ step, label, description }) => {
           const isCurrent = step === current;
           const errors = errorCounts[step];
           const done = step !== 3 && complete[step] && errors === 0;
+          // Drawn orange once passed (the frames mark the steps before the current one so, finished or not);
+          // whether it's complete is said to screen readers.
+          const passed = step < current;
           const text = step === 3 && admin ? "Check it and publish" : description;
           const state = isCurrent ? ", current step" : done ? ", complete" : "";
           return (
-            <li key={step} className="min-w-0">
+            <li key={step} className="min-w-0 xl:w-full">
               <button
                 type="button"
                 aria-current={isCurrent ? "step" : undefined}
                 aria-describedby={`step-${step}-description`}
                 data-step={step}
                 onClick={() => onSelect(step)}
-                className={`flex min-h-14 w-full flex-col items-start gap-1 border-t-2 pt-2 text-left col-lg:flex-row col-lg:items-start col-lg:gap-3 col-lg:rounded-control col-lg:border-t-0 col-lg:px-2 col-lg:py-2 col-lg:hover:bg-surface ${
-                  isCurrent ? "border-foreground" : "border-surface-border"
-                }`}
+                className="group flex w-full items-center gap-2 text-left pointer-coarse:min-h-11 xl:items-start xl:gap-4"
               >
-                <span className="flex items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className={`meta flex size-7 shrink-0 items-center justify-center rounded-control border border-foreground ${
-                      isCurrent ? "bg-foreground text-background" : "bg-card text-foreground"
-                    }`}
-                  >
-                    {done && !isCurrent ? <CheckGlyph /> : step}
-                  </span>
+                <span
+                  aria-hidden="true"
+                  // 8 inside the numeral (25 × 34); the outlined one's 1px border is outside that (27 × 36), as drawn.
+                  className={`flex shrink-0 items-center justify-center rounded-control p-2 font-mono text-sm leading-[1.3] ${
+                    isCurrent
+                      ? "h-[34px] min-w-[25px] bg-ink text-paper"
+                      : passed
+                        ? "h-[34px] min-w-[25px] bg-signal text-ink"
+                        : "h-9 min-w-[27px] border border-foreground bg-background text-foreground group-hover:bg-hover"
+                  }`}
+                >
+                  {step}
                 </span>
-                <span className="flex min-w-0 flex-col">
+                <span className="flex min-w-0 flex-col gap-2 text-sm leading-[1.3] tracking-[-0.0075em]">
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className={`text-sm leading-5 ${isCurrent ? "font-bold" : "font-semibold"}`}>
+                    <span className={isCurrent ? "font-medium text-foreground" : "text-muted xl:font-medium"}>
                       {label}
                       <span className="sr-only">
                         {state}
@@ -74,13 +72,13 @@ export default function StepNav({
                       <span
                         aria-hidden="true"
                         data-step-errors={errors}
-                        className="eyebrow inline-flex rounded-badge border border-danger px-1.5 text-danger"
+                        className="inline-flex rounded-full bg-signal px-1.5 text-xs leading-[1.3] font-medium text-ink"
                       >
                         {errors}
                       </span>
                     )}
                   </span>
-                  <span id={`step-${step}-description`} aria-hidden="true" className="hidden text-xs leading-4 text-muted sm:block">
+                  <span id={`step-${step}-description`} aria-hidden="true" className="hidden text-muted xl:block">
                     {text}
                   </span>
                 </span>

@@ -6,7 +6,7 @@ import { adminListPaymentExceptions, adminResolvePaymentException } from "@/lib/
 import { orderReference } from "@/lib/server/order-reference";
 import type { EventRecord } from "@/lib/server/types";
 import { embeddedSession, OPS_ALERT_EMAIL, sessionAmount, stripeWebhookRequest, TestApi } from "./helpers/api";
-import { approvedOrganiser, enablePayouts, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, enablePayouts, insertOrder, lapseTicketHolds, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { seatedEvent, seatStates, tierCounts } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
@@ -657,8 +657,10 @@ describe("early refunds meeting other outcomes at fulfilment", () => {
     expect((await earlyRows())[0].applied_order_id).toBe(second);
     expect(await exceptions()).toEqual([]);
     expect(await alertJobs()).toEqual([]);
-    // L2: no alert was queued, so no ops-alert run was deferred either.
-    expect(api.deferred).toHaveLength(0);
+    // L2: no alert was queued, so no ops-alert run was deferred either: only the buyer's own email.
+    expect(api.deferred).toHaveLength(1);
+    await api.runDeferred();
+    expect(api.sendEmail.mock.calls.filter(([message]) => message.to === OPS_ALERT_EMAIL)).toEqual([]);
     expect(await lookup(second)).toMatchObject({ status: "refunded" });
     expectLogHygiene(second, "pi_second");
   });
@@ -709,10 +711,15 @@ describe("early refunds meeting other outcomes at fulfilment", () => {
   });
 });
 
-/** Two buyers for the one VIP: the second payment can't be fulfilled and is refunded automatically. */
+/**
+ * Two buyers for the one VIP: the second payment can't be fulfilled and is refunded automatically. Each checkout's
+ * hold lapses first (holds refuse the second checkout otherwise): the refund is the backstop for late payments.
+ */
 async function oversold(paymentIntent: string | null = "pi_second") {
   const first = await checkout([{ ticketTypeId: "vip", quantity: 1 }]);
+  await lapseTicketHolds(api, { orderId: first });
   const second = await checkout([{ ticketTypeId: "vip", quantity: 1 }]);
+  await lapseTicketHolds(api, { orderId: second });
   await pay(first, "pi_first");
   return { first, second, pay: () => pay(second, paymentIntent) };
 }

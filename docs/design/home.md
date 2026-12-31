@@ -169,7 +169,7 @@ Caps are 6 per section, so grids fill 3×2 or 2×3. A short last row is allowed:
 - **`IntentHero`:** the intent pills, the collage and the unpausable marquee.
 - **`EventPreview`:** a second listing of the same events, plus the drifting `Carousel`.
 - **`WhatElse`:** it already wasn't on phones, and its promises live in the Creators copy and on the event page.
-- **`PartnerBand`:** it duplicates Creators. `/partners` stays in the Footer.
+- **`PartnerBand`:** it duplicates Creators. (`/partners` now redirects to `/organisers/apply`, and the footer no longer links to it.)
 - **"What's on this month":** a third chronological list once This weekend and Coming up exist.
 
 These are owner questions; see the end of this spec.
@@ -569,7 +569,7 @@ All in Australia/Melbourne wall-clock time, DST-safe. Build it with the `Intl` a
 ## Owner decisions (21 Oct 2026)
 
 1. ~~Soft cards at every width: confirmed. Cards keep the phone home's rounded corners, light shadow and pink accents from 640px up.~~ **Superseded by Brand Direction One** (`brand-direction-one.md`). Cards are image-first, with 12px rounded-square media, no shadow, and Signal Orange instead of pink.
-2. Removed from `/`: the intent pills, poster collage and marquee, "What else?", the partner band (`/partners` stays in the footer) and "What's on this month". Confirmed.
+2. Removed from `/`: the intent pills, poster collage and marquee, "What else?", the partner band (`/partners` now redirects to `/organisers/apply`, with no footer link) and "What's on this month". Confirmed.
 3. External events show "Tickets on <provider>" and no price on cards ("Free · Tickets on <provider>" when free). Confirmed.
 4. Unknown ticket sites show "Tickets on the organiser's site", not the bare hostname.
 5. This weekend includes any event open during the window (exhibitions every weekend they're open), events starting in the window sorted first. Confirmed.

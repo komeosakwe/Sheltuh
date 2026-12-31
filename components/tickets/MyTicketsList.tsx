@@ -467,7 +467,10 @@ function TicketLists({
   );
 }
 
-/** A list and its heading, "Upcoming · 3": focusable by script (tabIndex -1) when what had focus goes. */
+/**
+ * A list and its heading, "Upcoming · 3" ("Upcoming" alone with none: no count of zero; minimalism audit,
+ * /tickets #1): focusable by script (tabIndex -1) when what had focus goes.
+ */
 function TicketSection({
   id,
   title,
@@ -486,8 +489,12 @@ function TicketSection({
     <section aria-labelledby={id} className="flex flex-col gap-4">
       <h2 id={id} tabIndex={-1} data-my-tickets-focus={first ? "" : undefined} className="text-xl leading-7 font-semibold text-foreground outline-offset-2">
         {title}
-        <span aria-hidden="true">&nbsp;·</span>
-        <span className="sr-only">,</span> {count}
+        {count > 0 && (
+          <>
+            <span aria-hidden="true">&nbsp;·</span>
+            <span className="sr-only">,</span> {count}
+          </>
+        )}
       </h2>
       {children}
     </section>

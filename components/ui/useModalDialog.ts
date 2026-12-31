@@ -30,6 +30,8 @@ export interface ModalDialog {
   };
   /** Closes it as Escape would (the dialog's own close event then calls the owner's onClose); nothing while it can't be dismissed. */
   close: () => void;
+  /** The <dialog>'s `onClose` when `mayClose` is given: calls the owner's, or shows it again if it closed without asking. */
+  closed: (onClose: () => void) => () => void;
 }
 
 /** What Tab can reach: each kind of control, never one taken out of the order (tabindex="-1"). */
@@ -77,8 +79,12 @@ export function tabStops(root: HTMLElement): HTMLElement[] {
  *
  * `dismissible: false` (an action is running): Escape, the scrim and `close` do nothing until it's
  * dismissible again; the owner can still close it by setting `open` to false.
+ *
+ * `mayClose`: asked each time Escape, the scrim or `close` would close it. False keeps it open (the
+ * owner asks about unsaved work first). Give the <dialog> `onClose={closed(onClose)}` as well: a
+ * phone's back button can close one without asking, and this shows it again.
  */
-export function useModalDialog(open: boolean, { dismissible = true }: { dismissible?: boolean } = {}): ModalDialog {
+export function useModalDialog(open: boolean, { dismissible = true, mayClose = () => true }: { dismissible?: boolean; mayClose?: () => boolean } = {}): ModalDialog {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -112,12 +118,12 @@ export function useModalDialog(open: boolean, { dismissible = true }: { dismissi
       onClick(event) {
         const { down, up } = press.current;
         press.current = { down: false, up: false };
-        if (dismissible && down && up && event.target === event.currentTarget) event.currentTarget.close();
+        if (dismissible && down && up && event.target === event.currentTarget && mayClose()) event.currentTarget.close();
       },
     },
     keyProps: {
       onKeyDown(event) {
-        if (event.key === "Escape" && !dismissible) {
+        if (event.key === "Escape" && !(dismissible && mayClose())) {
           event.preventDefault();
           return;
         }
@@ -137,11 +143,15 @@ export function useModalDialog(open: boolean, { dismissible = true }: { dismissi
         }
       },
       onCancel(event) {
-        if (!dismissible) event.preventDefault();
+        if (!(dismissible && mayClose())) event.preventDefault();
       },
     },
     close: () => {
-      if (dismissible) ref.current?.close();
+      if (dismissible && mayClose()) ref.current?.close();
+    },
+    closed: (onClose) => () => {
+      if (open && !mayClose()) ref.current?.showModal();
+      else onClose();
     },
   };
 }

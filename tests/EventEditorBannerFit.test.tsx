@@ -7,6 +7,7 @@ import type { AdminEventRecord, EventRecord } from "@/lib/api/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 /**
  * Round 2 Part 2: "Show the whole photo in the home banner" (event_images.banner_fit). Offered only
@@ -75,7 +76,8 @@ const EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "test-event",
   title: "Test Event",
-  description: "A test event.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Venue",
   venueAddress: "1 Test St",
@@ -123,7 +125,7 @@ describe("EventEditor banner fit", () => {
     const box = await checkbox();
     expect(box).not.toBeChecked();
     expect(box).toHaveAccessibleDescription(
-      "If your event is featured at the top of the home page, show the whole photo instead of cropping it. Unticked, it’s cropped around your focus point.",
+      "Unticked, it’s cropped around your focus point.",
     );
     await waitFor(() => expect(preview()).not.toBeNull());
     expect(document.querySelector("[data-banner-preview] > div")).toHaveClass("aspect-[5/2]");

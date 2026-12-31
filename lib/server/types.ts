@@ -31,6 +31,8 @@ export type {
   PaymentExceptionStatus,
   PaymentExceptionDetails,
   AdminEventRecord,
+  TicketHoldsState,
+  TicketTypeBelowHeld,
   EventEditChanges,
   AdminSetEventTicketingInput,
   AdminOrganiserRecord,
@@ -46,6 +48,7 @@ export type {
   AccountSummary,
   AccountDeletionRequest,
   FollowedOrganiser,
+  FollowingIds,
   FollowStatus,
   MemberPhoto,
   MemberPhotoResult,
@@ -66,6 +69,7 @@ export type {
   OrderPaymentLine,
   CheckoutClosedReason,
   OrderPaymentLookup,
+  OrderPaymentSheet,
   OrderPaymentSummary,
   CancelOrderResult,
   SeatAvailability,
@@ -83,6 +87,7 @@ export type {
   MessagePage,
   MessageRecord,
   ModerationLogEntry,
+  MyEventInterest,
   MyExternalGoing,
   MyGoingStatus,
   MyTicketItem,
@@ -111,4 +116,10 @@ export type {
 } from "@/lib/api/types";
 export type { PublicEvent } from "@/lib/api/public-events";
 
-export const EVENT_CATEGORIES: EventCategory[] = ["live-music", "art", "workshop", "pop-up", "theatre"];
+/**
+ * Every value of public.event_category, in the enum's order: what the API
+ * accepts. Wider than the list the app offers (lib/types.ts EVENT_CATEGORIES):
+ * retired values (workshop, theatre) stay valid, so an old event or organiser
+ * that has one can still be saved unchanged.
+ */
+export const EVENT_CATEGORIES: EventCategory[] = ["live-music", "art", "workshop", "pop-up", "theatre", "fashion", "third-space"];

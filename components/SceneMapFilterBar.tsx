@@ -15,7 +15,7 @@ import CountBadge from "@/components/ui/CountBadge";
 import FilterChip, { filterChipClass, SelectedDots } from "@/components/ui/FilterChip";
 import { DEFAULT_NEARBY_RADIUS, NEARBY_RADII_KM, parseNearbyRadius, type NearbyRadius } from "@/lib/map-near";
 import type { ScenePricingFilter, TimeFilter } from "@/lib/scene-map-filters";
-import type { EventCategory } from "@/lib/types";
+import { eventCategoryLabel, type EventCategory } from "@/lib/types";
 
 /** The Distance filter's id, for focus to go to once "Show all of Australia" has changed it. */
 export const NEARBY_DISTANCE_ID = "nearby-distance";
@@ -93,7 +93,7 @@ export default function SceneMapFilterBar({
   const [open, setOpen] = useState(false);
   const radiusActive = radius !== null && !radiusPaused && radius !== DEFAULT_NEARBY_RADIUS;
   const setCount = [time !== "all", category !== "all", pricing !== "all", radiusActive].filter(Boolean).length;
-  const categoryLabel = category === "all" ? "All scenes" : (categories.find((c) => c.value === category)?.label ?? category);
+  const categoryLabel = category === "all" ? "All scenes" : (categories.find((c) => c.value === category)?.label ?? eventCategoryLabel(category));
 
   // Escape closes the panel (below lg, where it's a disclosure) and focus goes back to Filters.
   function handlePanelKeyDown(event: KeyboardEvent<HTMLFormElement>) {

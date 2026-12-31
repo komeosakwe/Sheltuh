@@ -50,6 +50,17 @@ export function announceOrganiserChange(organiser: OrganiserRecord) {
   );
 }
 
+/**
+ * Reads the signed-in organiser's own record again and passes it on to every reader, for a page that holds unsaved
+ * work: unlike `refetch`, a read that fails changes nothing (the page keeps the record it has, and its form) and
+ * rejects, so the caller can say or do something about it. Resolves with the record.
+ */
+export async function recheckOrganiser(getToken: GetToken): Promise<OrganiserRecord> {
+  const organiser = await getMyOrganiser(getToken);
+  announceOrganiserChange(organiser);
+  return organiser;
+}
+
 const API_NOT_CONFIGURED = "The live API is not configured in this environment.";
 
 const noSnapshot = () => null;

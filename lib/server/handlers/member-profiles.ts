@@ -6,13 +6,14 @@ import {
   ADMIN_PROFILE_SELECT,
   avatarVersionOf,
   conversationVisibleTo,
-  EVENT_SELECT,
+  PUBLIC_EVENT_SELECT,
   photosOf,
   toAdminMemberProfile,
   toMemberProfile,
   toPublicEventFromRow,
 } from "../records";
 import type { Handler } from "../route";
+import { queryWithTicketsLeft } from "../ticket-holds";
 import type { ProfileContentField } from "../types";
 import { fail } from "../validation";
 
@@ -123,8 +124,9 @@ export const getMemberProfile: Handler<{ profileId: string }> = async (req, { pr
   );
   if (!row) throw new HttpError(404, NOT_FOUND);
 
-  const events = await db.query(
-    `${EVENT_SELECT}
+  const events = await queryWithTicketsLeft(
+    db,
+    `${PUBLIC_EVENT_SELECT}
       where e.id in (select a.event_id from public.event_attendees a
                       join public.profiles p on p.user_id = a.user_id
                      where p.public_id = $1)

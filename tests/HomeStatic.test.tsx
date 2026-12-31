@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { useState } from "react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import BannerSlogan, { BANNER_BADGE_SIZE } from "@/components/home/BannerSlogan";
 import CategoryRow, { HOME_CATEGORIES } from "@/components/home/CategoryRow";
 import CreatorsCard, { CREATORS_LINE } from "@/components/home/CreatorsCard";
 import GuideCard from "@/components/home/GuideCard";
 import HomeSectionHead from "@/components/home/HomeSectionHead";
-import { HOME_LEDE, HOME_TITLE, HOME_TITLE_LINES } from "@/components/home/home-content";
+import { CREATORS_PHOTO, HOME_LEDE, HOME_TITLE, HOME_TITLE_LINES } from "@/components/home/home-content";
 import SectionHead from "@/components/ui/SectionHead";
-import { NO_HOME_FILTERS, type HomeFilters } from "@/lib/home-filters";
+import { categoryPagePath } from "@/lib/listing-pages";
+import { EVENT_CATEGORIES } from "@/lib/types";
 
 afterEach(() => {
   cleanup();
@@ -111,82 +111,43 @@ describe("BannerSlogan (Latte's 1203 frames, the slogan on the banner)", () => {
   });
 });
 
-/** CategoryRow with its own filters, as the home holds them. */
-function Chips({ onChange }: { onChange?: (next: HomeFilters) => void }) {
-  const [filters, setFilters] = useState<HomeFilters>(NO_HOME_FILTERS);
-  return (
-    <>
-      <CategoryRow
-        filters={filters}
-        controls="home-all-events"
-        onChange={(next) => {
-          setFilters(next);
-          onChange?.(next);
-        }}
-      />
-      <output data-testid="filters">{JSON.stringify(filters)}</output>
-    </>
-  );
-}
-
 describe("CategoryRow: the category chips (the proposal, redesign PR 3; the 1203 frames' L chips)", () => {
-  it("is a labelled group of toggle chips: All events (pressed by default), each category, then Free", () => {
-    render(<Chips />);
-    const group = screen.getByRole("group", { name: "Browse by category" });
-    const chips = within(group).getAllByRole("button");
-    expect(chips.map((chip) => chip.textContent)).toEqual(["All events", ...HOME_CATEGORIES.map((c) => c.label), "Free"]);
-    expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false", "false", "false"]);
+  it("is a labelled navigation of plain links: All events, each category's Australia page, then Free", () => {
+    render(<CategoryRow />);
+    const nav = screen.getByRole("navigation", { name: "Browse by category" });
+    const chips = within(nav).getAllByRole("link");
+    expect(chips.map((chip) => [chip.textContent, chip.getAttribute("href")])).toEqual([
+      ["All events", "/events"],
+      ...HOME_CATEGORIES.map((c) => [c.label, categoryPagePath(c.category)]),
+      ["Free", "/free"],
+    ]);
     for (const chip of chips) {
-      expect(chip).toHaveAttribute("aria-controls", "home-all-events");
       // The frames' Category chip L: 64px, radius 8, the 1.5px foreground stroke, 24px sides, Medium 18, cream (Dark #1A1A1A) on hover.
       expect(chip).toHaveClass("h-16", "rounded-control", "border-control", "border-foreground", "px-6", "gap-2", "text-lg", "font-medium", "hover:bg-hover");
       // Each with its decorative 24px icon.
       expect(chip.querySelector("svg[aria-hidden='true']")).toHaveClass("size-6");
-    }
-    // The pressed state is quiet: the two orange dots only (the frames draw none), so pressed and unpressed chips share
-    // every class and colour, and the state is announced through aria-pressed, never colour alone.
-    expect(chips[0].querySelector("[data-selected-dots]")).not.toBeNull();
-    for (const chip of chips.slice(1)) {
-      expect(chip.querySelector("[data-selected-dots]")).toBeNull();
+      // No selected state on the home (the frames): every chip looks the same, and none is a toggle.
       expect(chip.className).toBe(chips[0].className);
+      expect(chip).not.toHaveAttribute("aria-pressed");
+      expect(chip.querySelector("[data-selected-dots]")).toBeNull();
     }
-    // Nothing here navigates: they're the page's own filters.
-    expect(within(group).queryAllByRole("link")).toEqual([]);
+    expect(within(nav).queryAllByRole("button")).toEqual([]);
   });
 
-  it("a category chip sets the category (and unsets All); pressed again it goes back to all", () => {
-    render(<Chips />);
-    const art = screen.getByRole("button", { name: "Art" });
-    fireEvent.click(art);
-    expect(art).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "false");
-    expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual({ ...NO_HOME_FILTERS, category: "art" });
-    fireEvent.click(screen.getByRole("button", { name: "Live music" }));
-    expect(art).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("button", { name: "Live music" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Live music" }));
-    expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
+  it("every category an event can have has a chip, in the owner's order and words", () => {
+    expect(HOME_CATEGORIES.map((item) => item.category).sort()).toEqual(EVENT_CATEGORIES.map((item) => item.value).sort());
+    // Workshop and theatre are retired (no chip).
+    expect(HOME_CATEGORIES.map((item) => item.label)).toEqual(["Fashion", "Art", "Music", "Pop Ups", "Third Spaces"]);
   });
 
-  it("Free sets the price filter alongside a category; All clears both", () => {
-    render(<Chips />);
-    fireEvent.click(screen.getByRole("button", { name: "Workshops" }));
-    fireEvent.click(screen.getByRole("button", { name: "Free" }));
-    expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual({ category: "workshop", price: "free", date: "all" });
-    expect(screen.getByRole("button", { name: "Free" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: "All events" }));
-    expect(JSON.parse(screen.getByTestId("filters").textContent ?? "")).toEqual(NO_HOME_FILTERS);
-    expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("is one row that scrolls sideways inside its own container below 1280px (bleeding to the page edges, Round 2 §1.2), and is seven equal columns from 1280px", () => {
-    render(<Chips />);
+  it("is one row that scrolls sideways inside its own container below 1280px (bleeding to the page edges, Round 2 §1.2), fits on one line from 1280px, and is seven equal columns from 1440px", () => {
+    render(<CategoryRow />);
     const list = screen.getByRole("list");
-    expect(list).toHaveClass("flex", "gap-4", "overflow-x-auto", "px-4", "md:px-8", "xl:overflow-visible", "xl:px-0", "xl:grid", "xl:grid-cols-7");
+    expect(list).toHaveClass("flex", "gap-4", "overflow-x-auto", "px-4", "md:px-8", "xl:overflow-visible", "xl:px-0", "min-[90rem]:grid", "min-[90rem]:grid-cols-7");
     expect(list.className).not.toMatch(/(?:^|\s)lg:/);
     expect(list.parentElement).toHaveClass("-mx-4", "md:-mx-8", "xl:mx-0");
     expect(list.parentElement?.className).not.toContain("lg:mx-0");
-    for (const chip of screen.getAllByRole("button")) expect(chip).toHaveClass("xl:w-full", "justify-center");
+    for (const chip of screen.getAllByRole("link")) expect(chip).toHaveClass("xl:w-full", "justify-center");
   });
 });
 
@@ -210,7 +171,14 @@ describe("HomeSectionHead", () => {
     expect(link.querySelector(".hidden.sm\\:inline")).toHaveTextContent(/^See all this weekend$/);
     // The head is one row: the title (and note) on the left, the link on the right, never wrapping under.
     expect(h2.closest(".flex.items-start.justify-between")?.lastElementChild).toBe(link);
-    expect(h2.closest(".flex.items-start.justify-between")).toHaveClass("lg:mb-12");
+    // 16px above the content at every width (the owner's spacing fix, 21 Dec 2026).
+    const head = h2.closest(".flex.items-start.justify-between");
+    expect(head).toHaveClass("mb-4");
+    expect(head?.className).not.toMatch(/(?:^|\s)(?:md|lg):mb-/);
+    // The note sits on the title's baseline: the title's own box is baseline-aligned, so the h2's
+    // baseline is the text's, not the decorative dots' bottom edge.
+    expect(screen.getByText("This weekend", { selector: "span" })).toHaveClass("self-baseline");
+    expect(note.parentElement).toHaveClass("items-baseline");
   });
 
   it("has no note or link without them", () => {
@@ -290,12 +258,13 @@ describe("GuideCard and CreatorsCard", () => {
     const photo = container.querySelector("[aria-hidden='true'] .aspect-\\[2\\/1\\]");
     expect(photo).toHaveClass("lg:aspect-[3/1]");
     expect(photo?.parentElement).toHaveClass("lg:w-100");
-    // The stock photo, at the size its box needs (lib/responsive-image.ts): full width, then 400px from 1024px.
+    // The owner's photo (CREATORS_PHOTO), at the size its box needs (lib/responsive-image.ts): full width, then 400px from 1024px.
     const img = photo?.querySelector("img");
-    expect(img).toHaveAttribute("src", expect.stringContaining(`/_next/image?url=${encodeURIComponent("/events/street-market.jpg")}&w=`));
+    expect(img).toHaveAttribute("src", expect.stringContaining(`/_next/image?url=${encodeURIComponent(CREATORS_PHOTO.imageUrl)}&w=`));
     expect(img).toHaveAttribute("sizes", "(min-width: 1024px) 400px, 100vw");
+    expect(img).toHaveStyle({ objectPosition: "50% 20%" });
     const cta = screen.getByRole("link", { name: "List your event" });
-    expect(cta).toHaveAttribute("href", "/organisers/apply");
+    expect(cta).toHaveAttribute("href", "/organisers");
     expect(cta).toHaveClass("btn-outline");
     expect(container.querySelector("[data-surface='ink']")).not.toBeNull();
     expect(container.querySelector(".btn-signal")).toBeNull();

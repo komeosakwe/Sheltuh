@@ -6,7 +6,7 @@
  * device whose clock is wrong still counts down to the right moment.
  */
 
-import { CHECKOUT_PAY_MINUTES } from "@/lib/api/types";
+import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 
 /** The last two minutes: the countdown turns orange, with a clock icon. */
 export const COUNTDOWN_URGENT_MS = 2 * 60_000;

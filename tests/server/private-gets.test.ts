@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { adminListEvents, adminListOrganisers, adminSummary } from "@/lib/server/handlers/admin";
+import { adminGetTicketHolds, adminListEvents, adminListOrganisers, adminSummary } from "@/lib/server/handlers/admin";
 import { adminListEmailTemplates } from "@/lib/server/handlers/admin-email-templates";
 import { adminGetEvent } from "@/lib/server/handlers/admin-authoring";
 import {
@@ -19,9 +19,11 @@ import { getEventOrders, getEventOrdersCsv } from "@/lib/server/handlers/event-o
 import { getMyEvent, listMyEvents } from "@/lib/server/handlers/events";
 import { adminListHolderMessages, getHolderMessages } from "@/lib/server/handlers/holder-messages";
 import { listFavouriteIds, listFavourites } from "@/lib/server/handlers/favourites";
-import { getFollow, listFollowingEvents, listMyFollowing } from "@/lib/server/handlers/follows";
+import { getFollow, listFollowingEvents, listMyFollowing, listMyFollowingIds } from "@/lib/server/handlers/follows";
 import { getMyExternalGoing } from "@/lib/server/handlers/external-going";
+import { getMyInterest } from "@/lib/server/handlers/interest";
 import { getGoingSummary, getMyGoing, listGoingAttendees } from "@/lib/server/handlers/going";
+import { getHealth } from "@/lib/server/handlers/health";
 import { adminListInvites } from "@/lib/server/handlers/invites";
 import { getMe } from "@/lib/server/handlers/me";
 import { getMyAccountDeletion } from "@/lib/server/handlers/account-deletion";
@@ -33,9 +35,16 @@ import { getMyOrganiser } from "@/lib/server/handlers/organisers";
 import { getMyEventsSummary, getMyOverview } from "@/lib/server/handlers/organiser-summary";
 import { adminListPaymentExceptions } from "@/lib/server/handlers/payment-exceptions";
 import { runCheckoutExpiryCron } from "@/lib/server/handlers/checkout-expiry";
+import { getPayoutAccount } from "@/lib/server/handlers/payout-account";
 import { adminListTransfers, getMyPayouts, runPayoutsCron } from "@/lib/server/handlers/payouts";
+import { adminGetHostPlan, getMyPlan } from "@/lib/server/handlers/host-plan";
 import { getMyProfile, putMyProfile } from "@/lib/server/handlers/profiles";
+import { listPromoCodes } from "@/lib/server/handlers/promo-codes";
 import { adminListReports } from "@/lib/server/handlers/reports";
+import { getSaleEmails } from "@/lib/server/handlers/sale-emails";
+import { adminAddSalesPeople, adminGetSales } from "@/lib/server/handlers/sales";
+import { adminGetSalesCrm, adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
+import { runSalesMailCron } from "@/lib/server/handlers/sales-mail";
 import { listTrackingLinks } from "@/lib/server/handlers/tracking-links";
 import { adminGetEventCuration, runTrendingCron } from "@/lib/server/handlers/trending";
 import { adminListTicketTransfers } from "@/lib/server/handlers/ticket-transfers";
@@ -60,6 +69,7 @@ let organiser: { token: string; userId: string; organiserId: string };
 let member: { token: string; userId: string };
 let eventId: string;
 let profileId: string;
+let salesPersonId: string;
 
 beforeAll(async () => {
   const testDb = await createTestDb();
@@ -76,6 +86,8 @@ beforeAll(async () => {
   });
   if (profile.status !== 200 && profile.status !== 201) throw new Error(`putMyProfile failed: ${JSON.stringify(profile.body)}`);
   profileId = profile.body.profileId;
+  const sales = await api.call(adminAddSalesPeople, { token: admin.token, method: "POST", body: { people: [{ track: "host", org: "Night Market" }] } });
+  salesPersonId = sales.body.people[0].id;
 }, 120_000);
 
 type Case = { name: string; handler: Handler<Record<string, string>>; as: () => string; params?: () => Record<string, string> };
@@ -94,21 +106,28 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminListEmailJobs", handler: h(adminListEmailJobs), as: asAdmin },
   { name: "adminListEmailTemplates", handler: h(adminListEmailTemplates), as: asAdmin },
   { name: "adminEmailOutboxHealth", handler: h(adminEmailOutboxHealth), as: asAdmin },
+  { name: "adminGetHostPlan", handler: h(adminGetHostPlan), as: asAdmin, params: () => ({ organiserId: organiser.organiserId }) },
+  { name: "getMyPlan", handler: h(getMyPlan), as: asOrganiser },
   { name: "adminListEvents", handler: h(adminListEvents), as: asAdmin },
   { name: "adminGetEvent", handler: h(adminGetEvent), as: asAdmin, params: event },
   { name: "adminGetEventCuration", handler: h(adminGetEventCuration), as: asAdmin, params: event },
+  { name: "adminGetTicketHolds", handler: h(adminGetTicketHolds), as: asAdmin, params: event },
   { name: "adminListInvites", handler: h(adminListInvites), as: asAdmin },
   { name: "adminListOrganiserLinks", handler: h(adminListOrganiserLinks), as: asAdmin },
   { name: "adminListOrganisers", handler: h(adminListOrganisers), as: asAdmin },
   { name: "adminListPaymentExceptions", handler: h(adminListPaymentExceptions), as: asAdmin },
   { name: "adminGetMemberProfile", handler: h(adminGetMemberProfile), as: asAdmin, params: () => ({ profileId }) },
   { name: "adminListReports", handler: h(adminListReports), as: asAdmin },
+  { name: "adminGetSales", handler: h(adminGetSales), as: asAdmin },
+  { name: "adminGetSalesCrm", handler: h(adminGetSalesCrm), as: asAdmin },
+  { name: "adminGetSalesPerson", handler: h(adminGetSalesPerson), as: asAdmin, params: () => ({ personId: salesPersonId }) },
   { name: "adminSummary", handler: h(adminSummary), as: asAdmin },
   { name: "adminListTransfers", handler: h(adminListTransfers), as: asAdmin },
   // Cron
   { name: "runEmailOutboxCron", handler: h(runEmailOutboxCron), as: asCron },
   { name: "runTrendingCron", handler: h(runTrendingCron), as: asCron },
   { name: "runPayoutsCron", handler: h(runPayoutsCron), as: asCron },
+  { name: "runSalesMailCron", handler: h(runSalesMailCron), as: asCron },
   { name: "runCheckoutExpiryCron", handler: h(runCheckoutExpiryCron), as: asCron },
   // A member's own things
   { name: "listBlocks", handler: h(listBlocks), as: asMember },
@@ -118,6 +137,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "listFavouriteIds", handler: h(listFavouriteIds), as: asMember },
   { name: "listMyFollowing", handler: h(listMyFollowing), as: asMember },
   { name: "listFollowingEvents", handler: h(listFollowingEvents), as: asMember },
+  { name: "listMyFollowingIds", handler: h(listMyFollowingIds), as: asMember },
   { name: "getFollow", handler: h(getFollow), as: asMember, params: () => ({ organiserId: organiser.organiserId }) },
   { name: "getMe", handler: h(getMe), as: asMember },
   { name: "getMyAccountDeletion", handler: h(getMyAccountDeletion), as: asMember },
@@ -125,11 +145,14 @@ const PRIVATE_GETS: Case[] = [
   { name: "getMyProfile", handler: h(getMyProfile), as: asMember },
   { name: "getMyGoing", handler: h(getMyGoing), as: asMember, params: event },
   { name: "getMyExternalGoing", handler: h(getMyExternalGoing), as: asMember, params: event },
+  { name: "getMyInterest", handler: h(getMyInterest), as: asMember, params: event },
   { name: "listGoingAttendees", handler: h(listGoingAttendees), as: asMember, params: event },
   { name: "getWaitlistStatus", handler: h(getWaitlistStatus), as: asMember, params: event },
   // An organiser's own records
   { name: "getMyOrganiser", handler: h(getMyOrganiser), as: asOrganiser },
   { name: "getMyPayouts", handler: h(getMyPayouts), as: asOrganiser },
+  { name: "getPayoutAccount", handler: h(getPayoutAccount), as: asOrganiser },
+  { name: "getSaleEmails", handler: h(getSaleEmails), as: asOrganiser },
   { name: "listMyEvents", handler: h(listMyEvents), as: asOrganiser },
   { name: "getMyEvent", handler: h(getMyEvent), as: asOrganiser, params: event },
   { name: "getAnalyticsOverview", handler: h(getAnalyticsOverview), as: asOrganiser },
@@ -140,6 +163,7 @@ const PRIVATE_GETS: Case[] = [
   { name: "adminGetEventAnalyticsCsv", handler: h(adminGetEventAnalyticsCsv), as: asAdmin, params: event },
   { name: "getEventAnalytics", handler: h(getEventAnalytics), as: asOrganiser, params: event },
   { name: "getEventAnalyticsCsv", handler: h(getEventAnalyticsCsv), as: asOrganiser, params: event },
+  { name: "listPromoCodes", handler: h(listPromoCodes), as: asOrganiser, params: event },
   { name: "listTrackingLinks", handler: h(listTrackingLinks), as: asOrganiser, params: event },
   { name: "getCheckInSummary", handler: h(getCheckInSummary), as: asOrganiser, params: event },
   { name: "getEventOrders", handler: h(getEventOrders), as: asOrganiser, params: event },
@@ -161,8 +185,10 @@ const PUBLIC_GETS = new Set([
   "getPublicOrganiserProfile",
   "getTrendingEvents",
   "getEventImage",
+  "getEventExtraPhoto", // event-extra-photos.test.ts pins its headers, live and not
   "getOrganiserLogo",
   "getOrganiserCover",
+  "getLibraryCoverImage", // cover-library.test.ts pins its headers, visible and hidden
   "getSeatMap",
   "getSeatAvailability",
   "getEventClip",
@@ -179,6 +205,13 @@ const PUBLIC_GETS = new Set([
 const PUBLIC_UNCACHED_GETS: Case[] = [
   { name: "getGoingSummary", handler: h(getGoingSummary), as: asMember, params: event },
 ];
+
+/**
+ * Public GETs that answer `no-store`: the same for every caller (they never
+ * read a token) and never kept by any cache, because each answer must be
+ * fresh (an uptime monitor's probe). health.test.ts covers the failure paths.
+ */
+const PUBLIC_NO_STORE_GETS: Case[] = [{ name: "getHealth", handler: h(getHealth), as: asMember }];
 
 /** Private GETs that need more state than a table row; each file named asserts the header. */
 const COVERED_ELSEWHERE: Record<string, string> = {
@@ -197,6 +230,12 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   getAppleWalletPass: "wallet-passes.test.ts (a paid order and wallet keys)",
   getGoogleWalletPass: "wallet-passes.test.ts (a paid order and wallet keys)",
   getReceivedTicket: "ticket-transfers.test.ts (a ticket the caller accepted)",
+  getEventInsights: "insights.test.ts (a host with Pro)",
+  compareEvents: "insights.test.ts (a host with Pro; needs ?events)",
+  adminListCoverLibrary: "cover-library.test.ts (`private, no-store`)",
+  adminGetOrganiserCoverChoices: "cover-library.test.ts (`private, no-store`)",
+  getMyCoverChoices: "cover-library.test.ts (`private, no-store`; a host with an organiser)",
+  getMyPayoutStatement: "order-transfers.test.ts (needs ?year; a `private, no-store` CSV attachment)",
 };
 
 describe("authenticated GETs are private", () => {
@@ -207,6 +246,29 @@ describe("authenticated GETs are private", () => {
       const res = await runHandler(c.handler, req, c.params?.() ?? {}, api.deps);
       expect([c.name, res.status]).toEqual([c.name, 200]);
       expect(res.headers.get("cache-control") ?? "").toMatch(/(^|,\s*)private(\s*,|$)/);
+    });
+  }
+});
+
+describe("public GETs that are never stored", () => {
+  for (const c of PUBLIC_NO_STORE_GETS) {
+    it(c.name, async () => {
+      const responses = await Promise.all(
+        [undefined, c.as()].map((token) =>
+          runHandler(
+            c.handler,
+            new Request(`${SITE_URL}/api/test`, { headers: token ? { authorization: `Bearer ${token}` } : {} }),
+            c.params?.() ?? {},
+            api.deps,
+          ),
+        ),
+      );
+      for (const res of responses) {
+        expect([c.name, res.status, res.headers.get("cache-control")]).toEqual([c.name, 200, "no-store"]);
+      }
+      // Nothing in it depends on who asks.
+      const [anonymous, signedIn] = await Promise.all(responses.map((res) => res.json()));
+      expect(signedIn).toEqual(anonymous);
     });
   }
 });
@@ -304,6 +366,7 @@ describe("every GET route is classified", () => {
       ...PRIVATE_GETS.map((c) => c.name),
       ...PUBLIC_GETS,
       ...PUBLIC_UNCACHED_GETS.map((c) => c.name),
+      ...PUBLIC_NO_STORE_GETS.map((c) => c.name),
       ...Object.keys(COVERED_ELSEWHERE),
     ]);
     const routes = getRouteHandlers();

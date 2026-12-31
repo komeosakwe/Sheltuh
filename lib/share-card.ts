@@ -71,3 +71,16 @@ const DOTTED: Record<string, string> = { a: "ä", e: "ë", i: "ï", o: "ö", u: 
 export function dottedText(text: string): string {
   return text.replace(/[aeiouAEIOU]/g, (vowel) => DOTTED[vowel]);
 }
+
+/** The card id that goes with an event: new whenever its title, date, place or photo changes. */
+export function eventCardId(event: EventShareFields): string {
+  return cardVersion(event.title, eventCardDetail(event), event.imageUrl);
+}
+
+/**
+ * The path of an event's link-preview card (app/events/[slug]/opengraph-image.tsx): its id is the card's version,
+ * so the address is the one Next gives the page's og:image, less Next's own cache-busting query.
+ */
+export function eventCardPath(slug: string, event: EventShareFields): string {
+  return `/events/${encodeURIComponent(slug)}/opengraph-image/${eventCardId(event)}`;
+}

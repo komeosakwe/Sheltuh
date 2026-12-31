@@ -9,9 +9,9 @@ const SIZES = {
   /** The event page's Organiser card (the owner's event mock). */
   card: { box: "size-12", px: 48 },
   lg: { box: "size-24 sm:size-32", px: 128 },
-  /** The organiser's profile header: `lg` with a step up at 1280px (96 / 128 / 160). */
-  profile: { box: "size-24 sm:size-32 xl:size-40", px: 160 },
-  /** The box it's in decides (the dashboard sidebar's 112px mark, its rail's 40px: OrganiserAvatar). */
+  /** The organiser's profile header (80 / 128 / 160: the owner's drawing, Dec 2026). */
+  profile: { box: "size-20 md:size-32 xl:size-40", px: 160 },
+  /** The box it's in decides (the dashboard sidebar's 48px tile, its rail's 40px circle: OrganiserAvatar). */
   fill: { box: "size-full", px: 112 },
 } as const;
 
@@ -42,9 +42,12 @@ export default function OrganiserLogo({
   fallback: "initials" | "none";
   /** Shown instead of `fallback` with no logo (the dashboard's orange initials disc). */
   fallbackElement?: ReactNode;
-  /** `round`: a circle filled edge to edge, no rule (the dashboard sidebar's mark); `dot`: the rounded square. */
-  shape?: "dot" | "round";
-  /** Added to the box (the profile's cut-out ring over a cover). */
+  /**
+   * `round`: a circle filled edge to edge, no rule (the dashboard rail's mark); `square`: filled edge to edge, no rule,
+   * its box's own corners (the dashboard sidebar's tile clips it); `dot`: the rounded square.
+   */
+  shape?: "dot" | "round" | "square";
+  /** Added to the box (the profile's faint inside edge). */
   className?: string;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -53,7 +56,7 @@ export default function OrganiserLogo({
   if (!url || failedUrl === url) {
     if (fallbackElement !== undefined) return <>{fallbackElement}</>;
     if (fallback === "none") return null;
-    return <InitialsAvatar name={name} size={size === "profile" ? "lg" : size === "fill" ? "sidebar" : size} shape="logo" />;
+    return <InitialsAvatar name={name} size={size === "fill" ? "sidebar" : size} shape="logo" />;
   }
 
   return (
@@ -61,8 +64,8 @@ export default function OrganiserLogo({
       aria-hidden="true"
       data-organiser-logo=""
       className={`flex shrink-0 overflow-hidden bg-paper ${
-        shape === "round" ? "rounded-full" : "rounded-dot border border-foreground"
-      } ${box} ${className}`.trim()}
+        shape === "round" ? "rounded-full" : shape === "square" ? "" : "rounded-dot border border-foreground"
+      } ${box} ${className}`.replace(/\s+/g, " ").trim()}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- a same-origin API image, already sized (96/512 px) and versioned by the server */}
       <img
@@ -77,7 +80,7 @@ export default function OrganiserLogo({
           if (img && img.complete && img.currentSrc && img.naturalWidth === 0) setFailedUrl(url);
         }}
         onError={() => setFailedUrl(url)}
-        className={`size-full ${shape === "round" ? "object-cover" : "object-contain"}`}
+        className={`size-full ${shape === "dot" ? "object-contain" : "object-cover"}`}
       />
     </span>
   );

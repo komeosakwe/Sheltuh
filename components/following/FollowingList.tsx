@@ -12,7 +12,7 @@ import { ApiError, type GetToken } from "@/lib/api/client";
 import { followOrganiser, listFollowing, unfollowOrganiser } from "@/lib/api/follows";
 import type { FollowedOrganiser } from "@/lib/api/types";
 import { SessionExpiredError, useAuth } from "@/lib/auth/AuthContext";
-import { formatDayWithYear } from "@/lib/format";
+import { organiserProfilePath } from "@/lib/organiser-profile";
 import { withNext } from "@/lib/safe-next-path";
 
 const RETURN_TO = "/following";
@@ -33,7 +33,7 @@ const rowHeadingId = (organiserId: string) => `following-${organiserId}`;
 /**
  * /following: the organisers you follow, most recent first, each with its
  * new-event email choice and Unfollow. Unfollowing takes the row away and
- * moves focus to the next one (or the list's heading), saying what happened.
+ * moves focus to the next one (or the empty state's title), saying what happened.
  */
 export default function FollowingList() {
   const auth = useAuth();
@@ -46,8 +46,8 @@ export default function FollowingList() {
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const pendingFocus = useRef<string | "heading" | null>(null);
+  const emptyRef = useRef<HTMLHeadingElement>(null);
+  const pendingFocus = useRef<string | "empty" | null>(null);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -69,7 +69,7 @@ export default function FollowingList() {
   useEffect(() => {
     const target = pendingFocus.current;
     if (!target) return;
-    const element = target === "heading" ? headingRef.current : document.getElementById(target);
+    const element = target === "empty" ? emptyRef.current : document.getElementById(target);
     if (!element) return;
     pendingFocus.current = null;
     element.focus();
@@ -113,7 +113,7 @@ export default function FollowingList() {
     const next = load.items[index + 1] ?? load.items[index - 1];
     update((items) => items.filter((i) => i.organiserId !== item.organiserId));
     setAnnouncement(`You’ve unfollowed ${item.displayName}.`);
-    pendingFocus.current = next ? rowHeadingId(next.organiserId) : "heading";
+    pendingFocus.current = next ? rowHeadingId(next.organiserId) : "empty";
   }
 
   async function loadMore() {
@@ -134,10 +134,7 @@ export default function FollowingList() {
   }
 
   return (
-    <section aria-labelledby="following-heading" aria-busy={load.status === "loading" ? true : undefined}>
-      <h2 id="following-heading" ref={headingRef} tabIndex={-1} className="font-heading mb-4 text-xl leading-6 outline-offset-2">
-        Organisers
-      </h2>
+    <div aria-busy={load.status === "loading" ? true : undefined}>
       {load.status === "loading" && <LoadingState text="Loading the organisers you follow…" />}
       {load.status === "error" && (
         <div className="flex flex-col items-start gap-3">
@@ -150,6 +147,8 @@ export default function FollowingList() {
       {load.status === "ready" && load.items.length === 0 && (
         <EmptyState
           title="You’re not following anyone yet"
+          headingLevel={2}
+          titleRef={emptyRef}
           action={
             <ButtonLink href="/events" size="lg" variant="outline">
               Browse events
@@ -182,7 +181,7 @@ export default function FollowingList() {
       <p role="status" className="sr-only">
         {announcement}
       </p>
-    </section>
+    </div>
   );
 }
 
@@ -238,15 +237,14 @@ function FollowedRow({
   return (
     <li className="flex flex-col gap-3 border-t border-foreground py-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 flex-col gap-1">
-        <h3 id={rowHeadingId(item.organiserId)} tabIndex={-1} className="text-base font-semibold break-words outline-offset-2">
+        <h2 id={rowHeadingId(item.organiserId)} tabIndex={-1} className="text-base font-semibold break-words outline-offset-2">
           <Link
-            href={`/organisers/${encodeURIComponent(item.organiserId)}`}
+            href={organiserProfilePath(item.organiserId, item.slug)}
             className="underline-offset-4 hover:underline"
           >
             {item.displayName}
           </Link>
-        </h3>
-        <p className="meta text-muted">Following since {formatDayWithYear(item.followedAt)}</p>
+        </h2>
         <label htmlFor={checkboxId} className="flex min-h-11 items-center gap-3 text-sm">
           <input
             id={checkboxId}

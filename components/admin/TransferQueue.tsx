@@ -2,15 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { SelectedDots } from "@/components/ui/FilterChip";
 import { LoadingState } from "@/components/ui/ProgressLoader";
-import { EmptyState, Notice } from "@/components/ui/Section";
+import { Notice } from "@/components/ui/Section";
 import { adminListTransfers } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
 import type { AdminTransfer, AdminTransfersPage, TransferAction, TransferStatus } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { formatAud, formatMessageTime } from "@/lib/format";
 import { useStatusParam } from "./admin-list-url";
+import { AdminChip, AdminChips, AdminEmpty, AdminSectionHead, AdminStat, AdminStats } from "./admin-ui";
 import TransferItem from "./TransferItem";
 import {
   inTransferView,
@@ -194,42 +194,53 @@ export default function TransferQueue() {
   const page = state.status === "ready" ? state.page : null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8 md:gap-10">
       {page && (
-        <div className="flex flex-col gap-1 text-sm">
-          <p className="text-base font-semibold">Owed to organisers: {formatAud(page.owedToOrganisersCents)}</p>
-          <p className="text-muted">
-            {page.lastRun
-              ? `Last run ${formatMessageTime(page.lastRun.finishedAt)}: ${page.lastRun.sent} sent, ${page.lastRun.retrying} retrying, ${page.lastRun.failed} failed (${page.lastRun.claimed} picked up).`
-              : "No payouts run yet."}
-          </p>
-        </div>
+        <AdminStats label="Payouts at a glance">
+          <AdminStat
+            value={formatAud(page.owedToOrganisersCents)}
+            label="Owed to organisers"
+            helper={
+              page.lastRun
+                ? `Last run ${formatMessageTime(page.lastRun.finishedAt)}: ${page.lastRun.sent} sent, ${page.lastRun.retrying} retrying, ${page.lastRun.failed} failed (${page.lastRun.claimed} picked up)`
+                : "No payouts run yet"
+            }
+          />
+          <AdminStat
+            value={page.counts.failed.toLocaleString("en-AU")}
+            label="Failed"
+            helper={page.counts.failed > 0 ? "Retry or cancel them below" : "Nothing to retry"}
+          />
+          <AdminStat
+            value={page.counts.held.toLocaleString("en-AU")}
+            label="Held"
+            helper={page.counts.held > 0 ? "Release or cancel them below" : "Nothing on hold"}
+          />
+        </AdminStats>
       )}
 
-      <div role="group" aria-label="Show transfers" className="flex flex-wrap gap-2">
+      <AdminChips label="Show transfers">
         {VIEWS.map((v) => (
-          <Button
+          <AdminChip
             key={v.value}
-            variant={view === v.value ? "solid" : "outline"}
-            size="sm"
-            className="min-h-11"
-            aria-pressed={view === v.value}
+            pressed={view === v.value}
+            count={page ? countFor(v.value, page.counts) : null}
             onClick={() => {
               setView(v.value);
               setAnnouncement("");
             }}
           >
-            {view === v.value && <SelectedDots />}
             {v.label}
-            {page ? ` (${countFor(v.value, page.counts)})` : ""}
-          </Button>
+          </AdminChip>
         ))}
-      </div>
+      </AdminChips>
 
-      <section aria-labelledby="transfers-heading" aria-busy={state.status === "loading" ? true : undefined}>
-        <h2 id="transfers-heading" tabIndex={-1} className="display-md mb-4 !text-2xl outline-offset-2">
-          {heading}
-        </h2>
+      <section
+        aria-labelledby="transfers-heading"
+        aria-busy={state.status === "loading" ? true : undefined}
+        className="flex flex-col gap-4"
+      >
+        <AdminSectionHead id="transfers-heading" title={heading} count={page ? countFor(view, page.counts) : null} />
 
         {state.status === "loading" && <LoadingState text="Loading…" />}
 
@@ -245,7 +256,11 @@ export default function TransferQueue() {
         )}
 
         {page && page.items.length === 0 && (
-          <EmptyState title={view === "open" ? "Nothing needs you" : "None right now"} />
+          <AdminEmpty title={view === "open" ? "Nothing needs you" : "None right now"}>
+            {view === "open"
+              ? "Open, failed and held transfers show up here."
+              : null}
+          </AdminEmpty>
         )}
 
         {page && page.items.length > 0 && (
@@ -257,7 +272,7 @@ export default function TransferQueue() {
         )}
 
         {refreshError?.key === key && (
-          <div className="mt-6 flex flex-col items-start gap-3">
+          <div className="mt-2 flex flex-col items-start gap-3">
             <Notice tone="danger" role="alert">
               {refreshError.message}
             </Notice>
@@ -268,7 +283,7 @@ export default function TransferQueue() {
         )}
 
         {page?.nextCursor && (
-          <div className="mt-6 flex flex-col items-start gap-3">
+          <div className="mt-2 flex flex-col items-start gap-3">
             {moreError && (
               <Notice tone="danger" role="alert">
                 {moreError}

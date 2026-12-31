@@ -95,8 +95,10 @@ describe("EventQrCode", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("QR code");
     expect(screen.getByText("Night Market")).toBeInTheDocument();
     expect(screen.getByText("sheltuh.com.au/events/night-market")).toBeInTheDocument();
-    expect(screen.getByText(/They’re page views, not scans\./)).toBeInTheDocument();
-    expect(screen.getByText(/If you delete it, this code stops counting/)).toBeInTheDocument();
+    expect(screen.getByText(/See visits in/)).toHaveTextContent("See visits in Analytics.");
+    // No small "QR code" over the "QR code" heading.
+    expect(screen.getAllByText("QR code")).toHaveLength(1);
+    expect(screen.getByText("PNG for screens, SVG for print.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Printable sign" })).toHaveAttribute("href", "/dashboard/events/evt-1/qr/sign");
     expect(screen.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/dashboard/events/evt-1/analytics");
     expect(screen.getByRole("link", { name: "Manage event" })).toHaveAttribute("href", "/dashboard/evt-1");
@@ -163,7 +165,7 @@ describe("EventQrCode", () => {
     expect(await screen.findByRole("img", { name: "QR code for sheltuh.com.au/events/night-market" })).toBeInTheDocument();
     expect(screen.getByText(/This code opens your event page directly, so its visits aren’t counted separately\./)).toBeInTheDocument();
     expect(screen.getByText(/You have 20 tracking links, the most for one event/)).toBeInTheDocument();
-    expect(screen.queryByText(/page views, not scans/)).toBeNull();
+    expect(screen.queryByText(/See visits in/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Download SVG" }));
     expect(await (saveBlob.mock.calls[0][0] as Blob).text()).toBe(linkQrSvg(linkQrMatrix("https://sheltuh.com.au/events/night-market")!));
   });
@@ -186,6 +188,26 @@ describe("EventQrCode", () => {
     renderWith(<EventQrCode eventId="evt-1" />);
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Event not found" })).toHaveFocus());
+  });
+
+  it("Try again pressed the moment it appears, before React has run the error's own effects, still moves focus to the new h1", async () => {
+    api.getMyEvent.mockRejectedValueOnce(new ApiError(500, "Server error.")).mockRejectedValueOnce(new ApiError(404, "Event not found."));
+    // Pressed as the button enters the page: the DOM is in place, and the error's effects are still to run.
+    let pressed = false;
+    const observer = new MutationObserver(() => {
+      const button = [...document.querySelectorAll("button")].find((el) => el.textContent === "Try again");
+      if (!button || pressed) return;
+      pressed = true;
+      button.click();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      renderWith(<EventQrCode eventId="evt-1" />);
+      await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Event not found" })).toHaveFocus());
+      expect(pressed).toBe(true);
+    } finally {
+      observer.disconnect();
+    }
   });
 
   it("focus isn't moved on the first load: only after Try again", async () => {
@@ -346,7 +368,7 @@ describe("EventQrSignPage", () => {
     renderWith(<EventQrSignPage eventId="evt-1" />);
     const sheet = await screen.findByRole("region", { name: "Sign preview, A4" });
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Printable sign");
-    expect(within(sheet).getByRole("img", { name: "Sheltüh" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("img", { name: "Sheltuh" })).toBeInTheDocument();
     expect(within(sheet).getByRole("heading", { level: 2 })).toHaveTextContent("Night Market");
     // 9:00 am UTC is 5:00 pm in Perth: the event's own zone, not Melbourne's 8:00 pm.
     expect(within(sheet).getByText("Sat 5 Dec, 5:00 pm – 8:00 pm")).toBeInTheDocument();
@@ -362,7 +384,7 @@ describe("EventQrSignPage", () => {
       within(sheet).getByRole("img", { name: "QR code" }),
       within(sheet).getByText("Scan for tickets"),
       within(sheet).getByText("sheltuh.com.au/events/night-market"),
-      within(sheet).getByRole("img", { name: "Sheltüh" }),
+      within(sheet).getByRole("img", { name: "Sheltuh" }),
     ];
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

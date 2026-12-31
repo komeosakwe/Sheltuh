@@ -3,6 +3,7 @@
  * ticket selector and the seat page's general admission steppers (a mixed
  * event). The checkout API enforces the same numbers.
  */
+import { MAX_FREE_TICKETS_PER_ORDER } from "./checkout-window";
 import { admitsOf, groupsIn } from "./ticket-groups";
 import type { TicketType } from "./types";
 
@@ -45,8 +46,16 @@ export function ownLimit(ticket: TicketType): number {
   return Math.min(groupsIn(ticket, ticket.quantityAvailable), remainingUnits(ticket) ?? Infinity, cap);
 }
 
+/**
+ * The words for a ticket type nothing of which can be booked right now although it isn't sold out: the server
+ * says none are left (`remaining: 0`) without `soldOut`, because the rest are in other people's checkouts
+ * (general admission holds, at most 20 minutes each). Any they don't buy come back.
+ */
+export const TICKETS_IN_BASKETS_TEXT = "The rest are in other people's baskets. Try again in a few minutes.";
+
 export function ownLimitHint(ticket: TicketType): string {
   const group = admitsOf(ticket) > 1;
+  if (ticket.remaining === 0 && ticket.soldOut !== true) return TICKETS_IN_BASKETS_TEXT;
   const perBooking = `Up to ${ownLimit(ticket)} per booking.`;
   const left = remainingUnits(ticket);
   if (left === undefined || left <= 0) return perBooking;
@@ -62,4 +71,43 @@ export const isLow = (ticket: TicketType) => (remainingUnits(ticket) ?? 0) > 0;
 /** A tier that can't be bought yet (sequential release: it opens when the tier above sells out): the words that stand in for its stepper. */
 export function opensWhenText(ticket: TicketType): string | null {
   return ticket.opensAfter ? `Opens after ${ticket.opensAfter.name}` : null;
+}
+
+/**
+ * `selection` without the ticket types that can't be booked any more (sold out, or waiting for the one above): their
+ * rows have words in place of a stepper, so a buyer couldn't take them out. The same object when there are none; `gone`
+ * is what left, by name. For when what's on sale is read again under a buyer's choice.
+ */
+export function stillBookable(ticketTypes: TicketType[], selection: Quantities): { selection: Quantities; gone: string[] } {
+  const lost = ticketTypes.filter((t) => (selection[t.id] ?? 0) > 0 && (t.soldOut === true || opensWhenText(t) !== null));
+  if (lost.length === 0) return { selection, gone: [] };
+  const kept = { ...selection };
+  for (const t of lost) delete kept[t.id];
+  return { selection: kept, gone: lost.map((t) => t.name) };
+}
+
+/** What a buyer is told (in the page's status) about tickets stillBookable took out. */
+export const takenOutText = (gone: string[]): string =>
+  `${gone.join(", ")}: no longer on sale, so ${gone.length === 1 ? "it was" : "they were"} taken out of your order.`;
+
+/** Why a free ticket's stepper stops: the per-booking cap on free tickets, across every free type. */
+export const FREE_TICKETS_LIMIT_TEXT = `Up to ${MAX_FREE_TICKETS_PER_ORDER} free tickets per booking.`;
+
+/** How many of a ticket type a selection can hold (`cap`), and the words for why no more (`reason`). */
+export interface StepperLimit {
+  cap: number;
+  reason: string;
+}
+
+/**
+ * A general admission stepper's limit for `ticket` in `selection` (the web's ticket selector and the app's): a paid
+ * type's own limit (ownLimit, worded by ownLimitHint); a free type's is the lower of that and the room left under
+ * MAX_FREE_TICKETS_PER_ORDER across every free type in `ticketTypes` (this one's own count aside), worded
+ * FREE_TICKETS_LIMIT_TEXT when that's what bites. The checkout API enforces the same numbers.
+ */
+export function stepperLimit(ticket: TicketType, ticketTypes: TicketType[], selection: Quantities): StepperLimit {
+  const own = ownLimit(ticket);
+  if (ticket.priceCents > 0) return { cap: own, reason: ownLimitHint(ticket) };
+  const freeRoom = MAX_FREE_TICKETS_PER_ORDER - (freeTicketsIn(ticketTypes, selection) - (selection[ticket.id] ?? 0));
+  return freeRoom < own ? { cap: freeRoom, reason: FREE_TICKETS_LIMIT_TEXT } : { cap: own, reason: ownLimitHint(ticket) };
 }

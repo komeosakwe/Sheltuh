@@ -14,8 +14,8 @@ export const HOME_EVENT_LIMIT = 40;
 export const HOME_WEEKEND_TOP_UP_LIMIT = 50;
 /** Live: at most this many top-up requests after the first page, so a very busy week can't fan out unbounded. */
 export const HOME_WEEKEND_TOP_UP_MAX_PAGES = 4;
-/** Live: how many followed organisers' events to ask for (the rail shows at most 6 once de-duplicated). */
-export const HOME_FOLLOWING_LIMIT = 12;
+/** Live: how many followed organisers' events to ask for (the rail shows at most 6 once de-duplicated, an event's dates sharing one card). */
+export const HOME_FOLLOWING_LIMIT = 24;
 /** Demo: how many sample events "trend". */
 const DEMO_TRENDING_MAX = 12;
 
@@ -41,22 +41,24 @@ export interface HomeFeed {
  * (demo data includes past events, and a tab can stay open for a long time).
  * `complete` says whether that was every upcoming event, so a count is only
  * ever shown when it's the whole number (the API returns no total).
+ * `list` is how a page of the public feed is read: the API from the browser,
+ * the same handler in process for the page's server render (lib/server/home-page.ts).
  */
-export async function loadHomeFeed(now: Date): Promise<HomeFeed> {
+export async function loadHomeFeed(now: Date, list: typeof listPublicEvents = listPublicEvents): Promise<HomeFeed> {
   if (!isApiConfigured) {
     return { events: (await getUpcomingEvents(now)).filter(notEnded(now)).sort(bySoonest), complete: true };
   }
 
   const weekendEnd = latestWeekendEnd(now);
   const byId = new Map<string, SheltuhEvent>();
-  let page = await listPublicEvents({ upcoming: true, limit: HOME_EVENT_LIMIT });
+  let page = await list({ upcoming: true, limit: HOME_EVENT_LIMIT });
   for (let topUps = 0; ; topUps += 1) {
     for (const item of page.items) if (!byId.has(item.eventId)) byId.set(item.eventId, adaptPublicEvent(item));
     const last = page.items.at(-1);
     const lastStart = last ? Date.parse(last.startsAt) : Infinity;
     // Past the weekend's end, or everything is loaded, or the cap is reached: stop.
     if (!page.nextCursor || lastStart > weekendEnd || topUps >= HOME_WEEKEND_TOP_UP_MAX_PAGES) break;
-    page = await listPublicEvents({ upcoming: true, limit: HOME_WEEKEND_TOP_UP_LIMIT, cursor: page.nextCursor });
+    page = await list({ upcoming: true, limit: HOME_WEEKEND_TOP_UP_LIMIT, cursor: page.nextCursor });
   }
   return { events: [...byId.values()].filter(notEnded(now)).sort(bySoonest), complete: !page.nextCursor };
 }
@@ -68,9 +70,9 @@ export async function loadHomeFeed(now: Date): Promise<HomeFeed> {
  * server's thresholded count, never a raw one. Demo: the sample events with
  * the most people going (ties: soonest first), labelled with their sample count.
  */
-export async function loadHomeTrending(now: Date): Promise<TrendingItem[]> {
+export async function loadHomeTrending(now: Date, get: typeof getTrendingEvents = getTrendingEvents): Promise<TrendingItem[]> {
   if (isApiConfigured) {
-    const { items } = await getTrendingEvents();
+    const { items } = await get();
     return items
       .map((item): TrendingItem => ({
         event: adaptPublicEvent(item.event),
@@ -89,6 +91,20 @@ export async function loadHomeTrending(now: Date): Promise<TrendingItem[]> {
     .sort((a, b) => b.count - a.count || bySoonest(a.event, b.event))
     .slice(0, DEMO_TRENDING_MAX)
     .map(({ event, count }) => ({ event, signal: { kind: "going", count } }));
+}
+
+/**
+ * What the home page's server render read for its first HTML (live mode,
+ * lib/server/home-page.ts): the public feed and trending exactly as the two
+ * public API routes answer anyone, already split off from the visitor (no
+ * followed organisers: those load in the browser), and the clock they were
+ * read against. Plain data, so it crosses to the browser as a prop.
+ */
+export interface HomeInitial {
+  feed: HomeFeed;
+  trending: TrendingItem[];
+  /** When it was read, in ms since the epoch. */
+  renderedAt: number;
 }
 
 /**

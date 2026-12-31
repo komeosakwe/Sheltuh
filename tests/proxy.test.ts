@@ -127,6 +127,18 @@ describe("proxy.ts: the payment page's policy", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://wxyz.supabase.co");
     expect(directives(run().policy).get("connect-src")).toContain("https://wxyz.supabase.co");
   });
+
+  it("lets browser error reports reach Sentry: the DSN's origin, without its key", () => {
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://abc123@o4500.ingest.us.sentry.io/4501");
+    const connect = directives(run().policy).get("connect-src");
+    expect(connect).toContain("https://o4500.ingest.us.sentry.io");
+    expect(connect?.join(" ")).not.toContain("abc123");
+  });
+
+  it("without a Sentry DSN, no Sentry origin", () => {
+    const map = directives(checkoutPayCsp({ nonce: "bm9uY2U=", themeScriptHash: THEME_HASH, sentryDsn: "", isDev: false }));
+    expect(map.get("connect-src")).toEqual(["'self'", "https://api.stripe.com", "https://checkout.stripe.com"]);
+  });
 });
 
 describe("proxy.ts: the usage analytics proxy (/ingest)", () => {

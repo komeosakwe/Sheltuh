@@ -4,6 +4,7 @@ import { ImageResponse } from "next/og";
 import type { CSSProperties } from "react";
 import sharp from "sharp";
 import { WORDMARK } from "@/components/brand/marks";
+import StoryArt from "@/components/share/StoryArt";
 import {
   fitToStoryCardFont,
   rgbCss,
@@ -13,12 +14,13 @@ import {
   storyCardTitleSize,
   type StoryCardFormat,
   type StoryCardTag,
+  type StoryCardTemplate,
   type StoryCardText,
 } from "@/lib/story-card";
 import type { PhotoFocus } from "./share-card-data";
 import { Mark } from "./share-card-render";
 import { slotLimiter } from "./slots";
-import { storyCardPhoto, type StoryCardPhoto } from "./story-card-photo";
+import { storyCardPhoto, storyTemplatePhotos, type StoryCardPhoto, type StoryTemplatePhotos } from "./story-card-photo";
 
 /**
  * The "I’m going." story card (docs/design/story-card.md): 1080 × 1920 for a story, 1080 × 1080
@@ -141,6 +143,9 @@ const TITLE_ACCENT_ROOM = 0.12;
 /** Tag: 600 28/32, padding 12/20, 1.5 px border: 59 px tall. */
 const TAG = { size: 28, line: 32, padY: 12, padX: 20, radius: 12, border: 1.5, dot: 12 } as const;
 
+/** The templates' Mono face (IBM Plex Mono Regular, app/fonts/og under its OFL): every character the Sans draws, it draws. */
+const MONO = "IBM Plex Mono";
+
 type CardFont = { name: string; data: Buffer; weight: 400 | 500 | 600 | 700; style: "normal" };
 let fonts: CardFont[] | null = null;
 
@@ -178,6 +183,7 @@ function cardFonts(): CardFont[] {
       face("InstrumentSans-Medium.ttf", 500),
       face("InstrumentSans-SemiBold.ttf", 600),
       face("InstrumentSans-Bold.ttf", 700),
+      { name: MONO, data: withoutKerning(readFileSync(path.join(dir, "IBMPlexMono-Regular.ttf"))), weight: 400, style: "normal" },
     ];
   }
   return fonts;
@@ -449,12 +455,42 @@ export function StoryCardView({ format, text: given, tag: givenTag, photo }: Sto
   );
 }
 
+export interface StoryTemplateContent {
+  template: StoryCardTemplate;
+  text: StoryCardText;
+  /** The photo's crops (lib/server/story-card-photo.ts storyTemplatePhotos), or null: drawn as Statement. */
+  photos: StoryTemplatePhotos | null;
+}
+
+/** A story template's drawing at 3× (1080 × 1920), for Satori: the previews' own drawing, without the sticker guide. */
+export function StoryTemplateView({ template, text, photos }: StoryTemplateContent) {
+  // Nothing outside the fonts reaches Satori. storyCardText has already done this.
+  const fit = (value: string | undefined) => fitToStoryCardFont(value ?? "");
+  return (
+    <StoryArt
+      template={template}
+      text={{ title: fit(text.title) || STORY_CARD_FALLBACK_TITLE, kicker: fit(text.kicker), date: fit(text.date), venue: fit(text.venue ?? text.place) }}
+      photo={photos?.cover ?? null}
+      photoStrip={photos?.strip ?? null}
+      scale={3}
+      fonts={{ sans: SANS, mono: MONO }}
+    />
+  );
+}
+
 /** The card's JPEG: 4:4:4 keeps the orange dots and the small type clean. (mozjpeg saved ~5% for 5× the time: not used.) */
 const CARD_JPEG = { quality: 86, chromaSubsampling: "4:4:4" } as const;
 
 /** Draws a card and returns its JPEG bytes. Throws if the drawing fails. */
 export async function renderStoryCard(content: StoryCardContent): Promise<Buffer> {
   const response = new ImageResponse(<StoryCardView {...content} />, { ...STORY_CARD_SIZES[content.format], fonts: cardFonts() });
+  const png = Buffer.from(await response.arrayBuffer());
+  return sharp(png).jpeg(CARD_JPEG).toBuffer();
+}
+
+/** Draws a story template and returns its JPEG bytes. Throws if the drawing fails. */
+export async function renderStoryTemplate(content: StoryTemplateContent): Promise<Buffer> {
+  const response = new ImageResponse(<StoryTemplateView {...content} />, { ...STORY_CARD_SIZES.story, fonts: cardFonts() });
   const png = Buffer.from(await response.arrayBuffer());
   return sharp(png).jpeg(CARD_JPEG).toBuffer();
 }
@@ -471,6 +507,8 @@ export const inStoryCardSlot = slotLimiter(STORY_CARD_RENDER_SLOTS, "Lots of car
 
 export interface StoryCardRequest {
   format: StoryCardFormat;
+  /** A story's template (the Figma's): drawn by StoryTemplateView. Unset: the earlier "I’m going." card (the square post). */
+  template?: StoryCardTemplate;
   text: StoryCardText;
   tag: StoryCardTag;
   /** The cover photo's bytes and focus, or null for none. */
@@ -483,7 +521,11 @@ export interface StoryCardRequest {
  * its database work: lib/server/handlers/story-card.ts); anyone else uses makeStoryCard. Throws
  * the drawing's error.
  */
-export async function drawStoryCard({ format, text, tag, photo }: StoryCardRequest): Promise<Buffer> {
+export async function drawStoryCard({ format, template, text, tag, photo }: StoryCardRequest): Promise<Buffer> {
+  if (format === "story" && template) {
+    const photos = photo && template !== "statement" ? await storyTemplatePhotos(photo.bytes, photo.focus) : null;
+    return renderStoryTemplate({ template, text, photos });
+  }
   const prepared = photo ? await storyCardPhoto(photo.bytes, photo.focus, format) : null;
   return renderStoryCard({ format, text, tag, photo: prepared });
 }

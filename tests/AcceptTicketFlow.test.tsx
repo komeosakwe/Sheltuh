@@ -114,11 +114,12 @@ describe("AcceptTicketFlow", () => {
     expect(declineTicketOffer).not.toHaveBeenCalled();
   });
 
-  it("Latte's frame: From Alex Chen, the h1, the line under it, the ticket with its QR locked, Accept and Decline, who's signed in, what each does", async () => {
+  it("Latte's frame: From Alex Chen, the h1, the ticket with its QR locked, Accept and Decline, who's signed in, what accepting does", async () => {
     renderFlow();
     await screen.findByRole("heading", { level: 1, name: "Alex sent you a ticket" });
     expect(screen.getByText("From Alex Chen")).toBeInTheDocument();
-    expect(screen.getByText("Accept it to get your own QR code for the door.")).toBeInTheDocument();
+    // Minimalism audit, accept #2: no line under the h1 repeating the ticket's "Accept to get your QR".
+    expect(screen.queryByText("Accept it to get your own QR code for the door.")).toBeNull();
     const ticket = screen.getByRole("article");
     expect(ticket).toHaveAttribute("data-ticket", "locked");
     expect(within(ticket).getByRole("heading", { level: 2, name: "Here & Now" })).toBeInTheDocument();
@@ -132,7 +133,11 @@ describe("AcceptTicketFlow", () => {
     expect(screen.getByRole("button", { name: "Accept ticket" })).toHaveClass("btn-signal");
     expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
     expect(screen.getByText(/Signed in as sam@email.com · Not you\?/)).toBeInTheDocument();
-    expect(screen.getByText("Once you accept, Alex’s copy stops working. If you decline, it goes back to Alex.")).toBeInTheDocument();
+    // Accept #3: what declining does is the decline box's to say ("It goes back to Alex."), once.
+    expect(screen.getByText("Once you accept, Alex’s copy stops working.")).toBeInTheDocument();
+    expect(screen.queryByText(/If you decline/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(screen.getByText("It goes back to Alex.")).toBeInTheDocument();
   });
 
   it("the ticket carries the event's line and its last entry while the event is listed", async () => {
@@ -154,34 +159,29 @@ describe("AcceptTicketFlow", () => {
     expect(ticket).not.toHaveTextContent("Last entry");
   });
 
-  it("Your name: the name Alex typed, to confirm, with who it's shared with", async () => {
+  it("no name to type (the frame has none): who it's shared with, under what each does", async () => {
     renderFlow();
-    const name = await screen.findByLabelText("Your name");
-    expect(name).toHaveValue("Sam Lee");
-    expect(name).toHaveAccessibleDescription(
-      "Your name and email are shared with the organiser of this event. Alex will see your name, and your email (partly hidden) if it isn’t the one they sent this to.",
-    );
+    await screen.findByRole("button", { name: "Accept ticket" });
+    expect(screen.queryByLabelText("Your name")).toBeNull();
+    expect(
+      screen.getByText("Your name and email are shared with the organiser of this event. Alex will see your name, and your email (partly hidden) if it isn’t the one they sent this to."),
+    ).toBeInTheDocument();
   });
 
-  it("accepts with the confirmed name, forgets the token and goes to the received ticket", async () => {
+  it("accepts with the name Alex sent it to, forgets the token and goes to the received ticket", async () => {
     acceptTicketOffer.mockResolvedValue({ transferId: TRANSFER_ID });
     renderFlow();
-    const name = await screen.findByLabelText("Your name");
-    fireEvent.change(name, { target: { value: "  Samantha Lee " } });
-    fireEvent.click(screen.getByRole("button", { name: "Accept ticket" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept ticket" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/tickets/received/${TRANSFER_ID}`));
-    expect(acceptTicketOffer).toHaveBeenCalledWith(TOKEN, "Samantha Lee", expect.any(Function));
+    expect(acceptTicketOffer).toHaveBeenCalledWith(TOKEN, "Sam Lee", expect.any(Function));
     expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  it("an empty name is asked for before accepting", async () => {
+  it("a name the API refuses is said in the error line, and the page stays", async () => {
+    acceptTicketOffer.mockRejectedValue(new ApiError(400, "Check the form.", { holderName: "Enter your name." }));
     renderFlow();
-    const name = await screen.findByLabelText("Your name");
-    fireEvent.change(name, { target: { value: " " } });
-    fireEvent.click(screen.getByRole("button", { name: "Accept ticket" }));
-    expect(name).toHaveFocus();
-    expect(name).toHaveAccessibleDescription(/^Enter your name/);
-    expect(acceptTicketOffer).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Accept ticket" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter your name.");
   });
 
   it.each(["own_ticket", "transfers_closed", "ticket_unavailable", "received_cap", "rate_limited"] as const)(

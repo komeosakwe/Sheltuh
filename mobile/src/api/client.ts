@@ -64,8 +64,14 @@ export function parseRetryAfter(value: string | null | undefined, now: number): 
   return Number.isFinite(at) ? Math.max(0, at - now) : null;
 }
 
+/** The headers the client sets itself (and only itself): RequestOptions.headers can't send these. */
+export const OWN_HEADERS: readonly string[] = ["accept", "authorization", "content-type", "user-agent"];
+
+/** The methods the app sends: reads, and a member's changes (PUT and DELETE for saving, unfollowing). */
+export type RequestMethod = "GET" | "POST" | "PUT" | "DELETE";
+
 export interface RequestOptions {
-  method?: "GET" | "POST";
+  method?: RequestMethod;
   /** Sent as JSON. */
   body?: unknown;
   /** Cancels the request: RequestAbortedError, even if the answer had already arrived. */
@@ -74,6 +80,16 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** Send the Bearer token (default). False for public routes. */
   auth?: boolean;
+  /**
+   * The route answers a success with no body (a 204: a beacon, an unfollow): a 2xx without JSON resolves to undefined
+   * instead of the INCOMPLETE_MESSAGE error. Errors are still errors.
+   */
+  noContent?: true;
+  /**
+   * Extra request headers (an Idempotency-Key), sent with lower-case names. The client's own (OWN_HEADERS: accept,
+   * content-type, authorization, user-agent) are the client's alone: one of those here is never sent.
+   */
+  headers?: Readonly<Record<string, string>>;
 }
 
 export interface ApiClient {
@@ -91,6 +107,11 @@ export interface ApiClientConfig {
   getToken: GetToken;
   fetch?: typeof fetch;
   now?: () => number;
+  /**
+   * Sent as the user-agent of every request (src/api/user-agent.ts). Android's default (okhttp) reads as a bot to
+   * the API's view counter, so the app names itself. Absent: the platform's own.
+   */
+  userAgent?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -113,7 +134,7 @@ function untilAborted(signal: AbortSignal): Promise<never> {
   });
 }
 
-export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThis.fetch, now = Date.now }: ApiClientConfig): ApiClient {
+export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThis.fetch, now = Date.now, userAgent }: ApiClientConfig): ApiClient {
   async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     // One signal for the request: the caller's, plus the timeout.
     const controller = new AbortController();
@@ -138,7 +159,13 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
     };
 
     try {
-      const headers: Record<string, string> = { accept: "application/json" };
+      const headers: Record<string, string> = {};
+      for (const [name, value] of Object.entries(options.headers ?? {})) {
+        const lower = name.toLowerCase();
+        if (!OWN_HEADERS.includes(lower)) headers[lower] = value;
+      }
+      headers.accept = "application/json";
+      if (userAgent) headers["user-agent"] = userAgent;
       if (options.body !== undefined) headers["content-type"] = "application/json";
       if (options.auth !== false) {
         let token: string;
@@ -186,8 +213,13 @@ export function createApiClient({ origin, getToken, fetch: fetchImpl = globalThi
         const retryAfterMs = res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("retry-after"), now()) : null;
         throw new ApiError(res.status, message, fieldErrorsOf(body), body, retryAfterMs);
       }
-      // Every route answers JSON: a success without it didn't really reach Sheltüh (or didn't arrive whole).
-      if (data === undefined || data === null) throw new ApiError(0, INCOMPLETE_MESSAGE);
+      // Every route answers JSON (but a 204: a beacon's, an unfollow's): a success without it didn't really reach
+      // Sheltüh (or didn't arrive whole). A route that answers 204 says so (noContent); for any other, a 204 is as
+      // incomplete as an empty 200.
+      if (data === undefined || data === null) {
+        if (options.noContent) return undefined as T;
+        throw new ApiError(0, INCOMPLETE_MESSAGE);
+      }
       return data as T;
     } finally {
       clearTimeout(timer);

@@ -8,6 +8,7 @@ import HumanCheckField from "@/components/auth/HumanCheckField";
 import PasswordField from "@/components/auth/PasswordField";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { SessionAlreadyEndedError, SignOutEverywhereError, useAuth } from "@/lib/auth/AuthContext";
+import { usePreloadAuth } from "@/lib/auth/usePreloadAuth";
 import { emailError, passwordError } from "@/lib/auth/password-rules";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { withNext } from "@/lib/safe-next-path";
@@ -38,6 +39,7 @@ type Field = "email" | "code" | "newPassword";
  */
 export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
   const auth = useAuth();
+  usePreloadAuth();
   const router = useRouter();
   const [step, setStep] = useState<"request" | "confirm">("request");
   const [email, setEmail] = useState("");
@@ -225,7 +227,7 @@ export default function ForgotPasswordForm({ next }: { next?: string } = {}) {
 
   const invalidBy = (field: Field) => (errorFields.includes(field) ? FORM_ERROR_ID : undefined);
   const formError = error && (
-    <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger">
+    <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger error-icon">
       {error}
     </p>
   );

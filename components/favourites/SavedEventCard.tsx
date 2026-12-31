@@ -3,8 +3,9 @@ import EventArt from "@/components/EventArt";
 import SaveButton from "@/components/favourites/SaveButton";
 import CardPrice from "@/components/ui/CardPrice";
 import GoingRow from "@/components/ui/GoingRow";
+import { goingFillerSource } from "@/lib/going-display";
 import { isApiConfigured } from "@/lib/api/client";
-import { cardGoing, cardGoingFaces, cardState, categoryLabel, placeParts } from "@/lib/event-card";
+import { cardGoingFaces, cardHasGoingRow, cardRowGoing, cardState, categoryLabel, placeParts } from "@/lib/event-card";
 import type { SheltuhEvent } from "@/lib/types";
 
 /** "Brunswick · Royal Exhibition Annex": the suburb, then the venue, whichever exist. */
@@ -35,7 +36,7 @@ export default function SavedEventCard({
   priority?: boolean;
 }) {
   const state = cardState(event, now);
-  const going = cardGoing(event, isApiConfigured ? "live" : "demo");
+  const going = cardRowGoing(event, isApiConfigured ? "live" : "demo");
   const faces = cardGoingFaces(event, going).map((name) => ({ name }));
   const place = savedPlaceLine(event);
 
@@ -68,7 +69,7 @@ export default function SavedEventCard({
           </span>
         )}
       </p>
-      <h3 className="heading-h3 line-clamp-2 break-words max-md:text-2xl max-md:leading-8">
+      <h3 className="font-display line-clamp-2 text-2xl leading-8 break-words">
         <Link
           href={`/events/${event.slug}`}
           data-card-link=""
@@ -79,7 +80,9 @@ export default function SavedEventCard({
       </h3>
       {place && <p className="truncate font-mono text-xs leading-4 text-muted">{place}</p>}
       <div className="mt-auto flex min-h-10 items-center gap-2">
-        {going && <GoingRow going={going} faces={faces} />}
+        {/* Who's going, always (never empty: the filler squares and "Who’s going?"), but no question once it's
+            over, or when the host switched Who's Going off (cardHasGoingRow). */}
+        {cardHasGoingRow(event, state, going) && <GoingRow going={going} faces={faces} source={goingFillerSource(event)} />}
         <CardPrice event={event} now={now} variant="tag" className="ml-auto shrink-0" />
       </div>
       <SaveButton

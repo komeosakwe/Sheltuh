@@ -1,0 +1,16 @@
+# Sheltüh
+
+> Sheltüh (also written Sheltuh) is a curated guide to creative events across Australia: find what's on, see who's going and get tickets. Every organiser is checked by a person before they can publish, and the price you see is what you pay.
+
+## Main pages
+
+- [What's on](https://sheltuh.com.au/events): upcoming events, each with its own page at /events/{name}
+- [Nearby](https://sheltuh.com.au/map): events on a map, near you
+- [Community](https://sheltuh.com.au/community): the people and creative scenes behind the events
+- [About](https://sheltuh.com.au/about): what Sheltüh is
+- [For organisers](https://sheltuh.com.au/organisers/apply): list your events on Sheltüh
+- [Help & FAQs](https://sheltuh.com.au/help): buying tickets, finding your tickets, the booking fee, refunds
+
+## More
+
+- [Sitemap](https://sheltuh.com.au/sitemap.xml): every public page and upcoming event

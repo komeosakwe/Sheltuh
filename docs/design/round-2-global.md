@@ -125,7 +125,7 @@ autoplay and no Pause button. The title isn't upper-cased.
 | Badge (:21) | `xl:size-20` (80) | `size-18` (72) | hidden (B3) | hidden (B3) |
 | Search wrapper (:33) | `xl:max-w-xl` | `lg:mt-0 lg:w-full lg:max-w-md` (drop `lg:max-w-2xl`) | full width | full width |
 | Search (`SearchBar.tsx`) | inline bar | inline bar | **one field → existing sheet** | existing sheet |
-| Category chips (`CategoryRow.tsx:45–46`) | one row (`xl:grid-cols-7`, as now) | **scroll**: every `lg:` wrap/overflow/margin class → `xl:`, `fadeClassName="xl:hidden"` | scroll | scroll |
+| Category chips (`CategoryRow.tsx:45–46`) | one row of eight: as wide as their labels at 1280–1439, equal columns from 1440 (`min-[90rem]:grid-cols-8`) | **scroll** | scroll | scroll |
 | All events grid (`HomeAllEvents.tsx:30`) | 4 | 3 | 2 | **1**: `sm:grid-cols-2` → `md:grid-cols-2` |
 | Rails: This weekend, Following (`HomeEventSections.tsx:30–32`) | 4-col grid | 3-col grid | **swipe**, two cards per view | swipe, `w-72` cards (next one peeks in) |
 

@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * The organiser dashboard's Overview (/dashboard; Latte's frames 430:7340, 492:14153, 492:14487;
- * organiser-dashboard plan OD-4) in a real browser at 1440, 1024, 768, 390 and 320: the drawn
- * parts in place (the Performance column down the panel's right from 1280, below the page under
- * it), the API's numbers, no sideways scroll, targets and keyboard. Live mode, signed in with a
+ * The organiser dashboard's Overview (/dashboard; Latte's FINAL frame 807:11407, with 492:14153 and
+ * 492:14487 for the smaller widths; organiser-dashboard plan OD-4) in a real browser at 1440, 1024,
+ * 768, 390 and 320: the drawn parts in place (one column the panel's full width, no Performance
+ * column), the API's numbers, no sideways scroll, targets and keyboard. Live mode, signed in with a
  * stored test session, every /api/* request answered here.
  */
 
@@ -90,6 +90,7 @@ async function signedInOrganiser(page: Page, overview: unknown = OVERVIEW) {
           description: "Warehouse nights.",
           categories: ["live-music"],
           status: "approved",
+          logoUrl: "/api/organisers/org-1/logo?v=1",
           createdAt: new Date(now - 200 * DAY).toISOString(),
           updatedAt: new Date(now - 2 * DAY).toISOString(),
           payoutsEnabled: true,
@@ -100,6 +101,22 @@ async function signedInOrganiser(page: Page, overview: unknown = OVERVIEW) {
       return overview === "error"
         ? route.fulfill({ status: 500, json: { error: "Something went wrong on our side." } })
         : route.fulfill({ json: overview });
+    }
+    // Asked only when the overview shows no event, to tell a new organiser (none in any stage) from one with only
+    // drafts or past events. This organiser has none.
+    if (path === "/api/organisers/me/events/summary") {
+      return route.fulfill({
+        json: {
+          items: [],
+          counts: {
+            all: 0,
+            live: 0,
+            drafts: 0,
+            past: 0,
+            byStage: { live: 0, sold_out: 0, ended: 0, in_review: 0, changes_needed: 0, unpublished: 0, draft: 0 },
+          },
+        },
+      });
     }
     if (path === "/api/profiles/me") return route.fulfill({ json: { displayName: "Mia T.", suspended: false } });
     if (path === "/api/conversations/unread") return route.fulfill({ json: { count: 0 } });
@@ -122,17 +139,20 @@ for (const vp of [
   test.describe(`Overview at ${vp.width}`, () => {
     test.use({ viewport: vp });
 
-    test("the drawn parts with the API's numbers, Performance placed for the width, no sideways scroll, 44px targets", async ({ page }) => {
+    test("the drawn parts with the API's numbers, one full-width column, no sideways scroll, 44px targets", async ({ page }) => {
       await signedInOrganiser(page);
       await page.goto("/dashboard");
       const main = page.locator("[data-organiser-main]");
       await expect(main.getByRole("heading", { level: 1, name: "Welcome back, Here & Now!" })).toBeVisible({ timeout: 30_000 });
       await expect(main.getByRole("heading", { name: "Upcoming events" })).toBeVisible({ timeout: 30_000 });
 
-      // Overview is the current place.
-      await expect(
-        page.getByRole("navigation", { name: "Organiser" }).getByRole("link", { name: "Overview", exact: true }),
-      ).toHaveAttribute("aria-current", "page");
+      // Overview is the current place. From 768 to 1023px the places sit in the side panel's » (shown by its
+      // drawer), so there the mark is checked on the panel's nav while it is folded away.
+      const folded = vp.width >= 768 && vp.width < 1024;
+      const places = folded
+        ? page.locator("[data-organiser-sidebar]").getByRole("link", { name: "Overview", exact: true, includeHidden: true })
+        : page.getByRole("navigation", { name: "Organiser" }).getByRole("link", { name: "Overview", exact: true });
+      await expect(places).toHaveAttribute("aria-current", "page");
 
       const banner = main.getByRole("region", { name: "Nice work! Here & Now is selling" });
       await expect(banner).toContainText("Here & Now is 72% sold — 34 tickets left before");
@@ -143,31 +163,40 @@ for (const vp of [
       await expect(main.locator('[data-org-event-card="evt-here"]')).toContainText("86 / 120 sold · A$2,230");
       await expect(main.locator('[data-org-event-card="evt-open"]')).toContainText("12 / 40 sold · Free");
       await expect(main.locator("[data-drafts-bar]")).toContainText("Drafts · 2 events");
-      const performance = main.getByRole("region", { name: "Performance" });
-      await expect(performance).toContainText("New followers (21)");
-      await expect(performance.getByRole("listitem")).toHaveCount(3);
+      // No Performance column (the API still sends `performance`; the FINAL frame doesn't draw it).
+      await expect(main.getByRole("region", { name: "Performance" })).toHaveCount(0);
+      await expect(main.getByText("New followers (21)")).toHaveCount(0);
 
-      // Where Performance sits: beside the page, flush with the panel's right, top and bottom, from
-      // 1280 (col-lg inside the frame); under the page, full width of the panel's column, below it.
-      const shell = await page.locator("[data-organiser-shell]").boundingBox();
+      // One column: the page fills the panel's column (inside its padding), and the two Upcoming cards sit
+      // side by side where that width is 672px or more, splitting it.
       const column = await main.boundingBox();
-      const panel = await performance.boundingBox();
-      if (!shell || !column || !panel) throw new Error("no boxes");
-      expect(Math.round(panel.x + panel.width)).toBe(Math.round(shell.x + shell.width));
+      const overviewBox = await main.locator("[data-overview]").boundingBox();
+      if (!column || !overviewBox) throw new Error("no boxes");
+      const inline = await main.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      });
+      expect(Math.round(overviewBox.width)).toBe(Math.round(column.width - inline));
+      const cards = await Promise.all((await main.locator("[data-org-event-card]").all()).map((card) => card.boundingBox()));
+      const [first, second] = cards;
+      if (!first || !second) throw new Error("no card boxes");
       if (vp.width >= 1280) {
-        expect(Math.round(panel.width)).toBe(400);
-        expect(Math.round(panel.y)).toBe(Math.round(shell.y));
-        expect(Math.round(panel.y + panel.height)).toBe(Math.round(shell.y + shell.height));
+        expect(Math.round(first.y)).toBe(Math.round(second.y));
+        expect(first.width + second.width).toBeGreaterThan(overviewBox.width * 0.9);
       } else {
-        expect(Math.round(panel.x)).toBe(Math.round(column.x));
-        expect(Math.round(panel.y + panel.height)).toBe(Math.round(column.y + column.height));
-        const drafts = await main.locator("[data-drafts-bar]").boundingBox();
-        expect(panel.y).toBeGreaterThan((drafts?.y ?? 0) + (drafts?.height ?? 0));
+        expect(second.y).toBeGreaterThan(first.y);
       }
-      // Stats: three across from 640px, two and one on phones, one a row where two won't fit (320).
+      // Stats: three across at every width, as the 390 frame (807:11772) draws them.
       const stats = await main.getByRole("region", { name: "This week" }).locator("[data-stat-card]").all();
+      expect(stats).toHaveLength(3);
       const tops = await Promise.all(stats.map(async (stat) => Math.round((await stat.boundingBox())?.y ?? 0)));
-      expect(new Set(tops).size).toBe(vp.width >= 640 ? 1 : vp.width >= 390 ? 2 : 3);
+      expect(new Set(tops).size).toBe(1);
+      // Equal in width and height, though only "Tickets this week" takes two lines on a phone.
+      const sizes = await Promise.all(stats.map((stat) => stat.boundingBox()));
+      for (const size of sizes) {
+        expect(size?.width ?? 0).toBeCloseTo(sizes[0]?.width ?? -1, 0);
+        expect(size?.height ?? 0).toBeCloseTo(sizes[0]?.height ?? -1, 0);
+      }
 
       await noSidewaysScroll(page);
 
@@ -188,6 +217,62 @@ for (const vp of [
     });
   });
 }
+
+for (const width of [320, 390, 768]) {
+  test(`large numbers at ${width}: the three stats stay equal and nothing spills out of them`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signedInOrganiser(page, { ...OVERVIEW, thisWeek: { ...OVERVIEW.thisWeek, ticketsSold: 3, views: 1_204_512, newFollowers: 12_486 } });
+    await page.goto("/dashboard");
+    const stats = page.locator("[data-stat-card]");
+    await expect(stats).toHaveCount(3, { timeout: 30_000 });
+    await expect(stats.nth(1)).toContainText("+1,204,512");
+    const found = await stats.evaluateAll((cards) =>
+      cards.map((card) => {
+        const box = card.getBoundingClientRect();
+        const figure = card.querySelector("p");
+        const range = document.createRange();
+        if (figure) range.selectNodeContents(figure);
+        const words = range.getBoundingClientRect();
+        return { width: Math.round(box.width), height: Math.round(box.height), inside: words.left >= box.left && words.right <= box.right, size: figure ? getComputedStyle(figure).fontSize : "" };
+      }),
+    );
+    for (const card of found) {
+      expect(Math.abs(card.width - found[0].width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(card.height - found[0].height)).toBeLessThanOrEqual(1);
+      expect(parseFloat(card.size)).toBeCloseTo(parseFloat(found[0].size), 0);
+    }
+    expect(found.every((card) => card.inside)).toBe(true);
+    expect(parseFloat(found[0].size)).toBeGreaterThanOrEqual(11);
+    await noSidewaysScroll(page);
+  });
+}
+
+test("events but none coming up: the compact empty block, its words, and Create event 44px tall", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signedInOrganiser(page, { ...OVERVIEW, highlight: null, upcoming: [], draftsCount: 4, performance: [] });
+  await page.goto("/dashboard");
+  const empty = page.locator('[data-dash-empty="upcoming"]');
+  await expect(empty).toContainText("No upcoming events", { timeout: 30_000 });
+  await expect(empty).toContainText("Live events and their sales will appear here.");
+  expect((await empty.boundingBox())?.height ?? 999).toBeLessThanOrEqual(210);
+  const create = empty.getByRole("link", { name: "Create event" });
+  await expect(create).toHaveAttribute("href", "/dashboard/new");
+  expect((await create.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const drafts = await page.locator("[data-drafts-bar]").boundingBox();
+  expect(drafts?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(drafts?.height ?? 999).toBeLessThanOrEqual(48);
+  // Its focus ring is white (an ink section), so it has to fall inside the black bar.
+  const link = page.getByRole("link", { name: "Continue your drafts (4 events)" });
+  await create.focus();
+  await page.keyboard.press("Tab");
+  await expect(link).toBeFocused();
+  const ring = await link.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { style: style.outlineStyle, outer: parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) };
+  });
+  expect(ring.style).not.toBe("none");
+  expect(ring.outer).toBeLessThanOrEqual(0);
+});
 
 test("a touch screen: Share event is 44px tall", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -245,10 +330,12 @@ for (const width of [320, 390, 768, 1440]) {
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("32px");
     await page.evaluate(() => document.fonts.ready);
     // Nothing outside the site footer reaches past the screen's edge. (The footer's theme switch does at 320px with
-    // 200% text: site-wide, outside this page.)
+    // 200% text: site-wide, outside this page.) The phone's row of tabs scrolls sideways inside itself by design (the
+    // 390 frames cut it at the screen's edge), so its tabs may sit past the edge; the row itself may not.
     const wide = await page.evaluate(() =>
       [...document.querySelectorAll("body *")]
-        .filter((el) => !el.closest("footer") && !el.closest(".sr-only") && el.getBoundingClientRect().right > window.innerWidth + 1)
+        .filter((el) => !el.closest("footer") && !el.closest(".sr-only") && !el.closest("[data-organiser-tabs] ul"))
+        .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
         .map((el) => `${el.tagName} ${(el.textContent ?? "").slice(0, 30)}`),
     );
     expect(wide).toEqual([]);
@@ -294,7 +381,10 @@ test("a new organiser: no banner or drafts bar, an invitation to create an event
     performance: [],
   });
   await page.goto("/dashboard");
-  await expect(page.getByText("No upcoming events")).toBeVisible({ timeout: 30_000 });
+  // FINAL Overview Empty (807:11605): "No events yet" and the get-set-up steps, whose Create event starts one.
+  await expect(page.getByText("No events yet")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Create your first event")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Performance" })).toHaveCount(0);
   await expect(page.getByText("Nice work!")).toHaveCount(0);
   await expect(page.locator("[data-drafts-bar]")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Create event" })).toHaveAttribute("href", "/dashboard/new");
@@ -305,7 +395,7 @@ test("an error is shown with Try again", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await signedInOrganiser(page, "error");
   await page.goto("/dashboard");
-  await expect(page.locator("[data-overview-error] [role=alert]")).toContainText("Your overview couldn’t load.", { timeout: 30_000 });
+  await expect(page.locator("[data-overview-error] [role=alert]")).toContainText("We couldn’t load your dashboard.", { timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 

@@ -139,7 +139,7 @@ function ImportForm({
                 className="px-3 py-2 text-base sm:text-sm"
               />
               {reasonError && (
-                <p id={`${id}-reason-error`} role="alert" className="text-sm text-danger">
+                <p id={`${id}-reason-error`} role="alert" className="text-sm text-danger error-icon">
                   {reasonError}
                 </p>
               )}

@@ -46,6 +46,7 @@ export function proxy(request: NextRequest) {
     nonce,
     themeScriptHash: THEME_SCRIPT_HASH,
     supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
     isDev: process.env.NODE_ENV === "development",
   });
 

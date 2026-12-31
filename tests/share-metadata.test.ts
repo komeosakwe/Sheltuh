@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateMetadata as eventPageMetadata } from "@/app/events/[slug]/page";
 import { generateMetadata as organiserPageMetadata } from "@/app/organisers/[organiserId]/page";
 import { generateMetadata as homeMetadata } from "@/app/page";
-import { generateMetadata as partnersMetadata } from "@/app/partners/page";
 import {
   absoluteUrl,
   EVENT_NOT_FOUND_METADATA,
@@ -21,7 +20,11 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
   isApiConfigured: false,
 }));
 const getDeps = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/server/deps", () => ({ getDeps }));
+vi.mock("@/lib/server/deps", async (importOriginal) => ({
+  // The rest as it is (the event page's reads name the feed's cache tag: lib/server/events-page.ts).
+  ...(await importOriginal<typeof import("@/lib/server/deps")>()),
+  getDeps,
+}));
 
 const SITE_IMAGE = { url: "https://sheltuh.test/opengraph-image?x", width: 1200, height: 630, alt: "Sheltüh" };
 const parent = Promise.resolve({
@@ -44,7 +47,7 @@ describe("demo event metadata", () => {
     expect(metadata.title).toBe("Neon Static — Sheltüh");
     // Fri 25 Sep 2026, 8 pm in Melbourne (AEST); ICU versions spell September "Sep" or "Sept", as everywhere lib/format.ts is used.
     expect(metadata.description).toMatch(/^Fri 25 Sept? 2026, 8:00 pm · Warehouse 9, Collingwood, VIC\. A night of fuzzed-out guitars/);
-    expect(metadata.description!.length).toBeLessThanOrEqual(200);
+    expect(metadata.description!.length).toBeLessThanOrEqual(155);
     expect(metadata.alternates).toEqual({ canonical: "https://demo.sheltuh.test/events/neon-static" });
     expect(metadata.openGraph).toMatchObject({
       type: "website",
@@ -85,7 +88,7 @@ describe("demo event metadata", () => {
   });
 });
 
-describe("home and partners metadata", () => {
+describe("home metadata", () => {
   it("home: the site's own title and description, canonical '/', the site image", async () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://sheltuh.test");
     const metadata = await homeMetadata({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }, parent);
@@ -95,16 +98,6 @@ describe("home and partners metadata", () => {
       alternates: { canonical: "https://sheltuh.test/" },
       openGraph: { url: "https://sheltuh.test/", images: [SITE_IMAGE], locale: "en_AU" },
       twitter: { card: "summary_large_image", images: [SITE_IMAGE] },
-    });
-  });
-
-  it("partners: its own title, canonical and preview", async () => {
-    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://sheltuh.test");
-    const metadata = await partnersMetadata({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }, parent);
-    expect(metadata).toMatchObject({
-      title: "Become a partner — Sheltüh",
-      alternates: { canonical: "https://sheltuh.test/partners" },
-      openGraph: { title: "Become a partner — Sheltüh", images: [SITE_IMAGE] },
     });
   });
 });
@@ -145,6 +138,22 @@ describe("share metadata helpers", () => {
     );
     expect(metadata.description).toBe("Loud nights in small rooms.");
     expect(metadata.openGraph?.description).toBe("Loud nights in small rooms.");
+  });
+
+  it("event and organiser descriptions: at most 155 characters (what Google shows), cut at a word with an ellipsis", () => {
+    const long = `${"Loud guitars and analog synths in a small warm room. ".repeat(8)}The end.`;
+    const base = { slug: "x", title: "X", venueName: "The Tote", suburb: "Collingwood", startsAt: "2027-03-06T09:00:00.000Z" };
+    const event = eventShareDescription({ ...base, description: long });
+    expect(event.length).toBeLessThanOrEqual(155);
+    expect(event.length).toBeGreaterThan(140);
+    expect(event).toMatch(/^Sat 6 Mar 2027, 8:00 pm · The Tote, Collingwood, VIC\. Loud guitars .*[a-z]…$/);
+    const organiser = organiserMetadata({ organiserId: "org-1", displayName: "Northside Noise", description: long }, "https://sheltuh.example");
+    const bio = String(organiser.description);
+    expect(bio.length).toBeLessThanOrEqual(155);
+    expect(bio).toMatch(/[a-z]…$/);
+    // Whole words only: what's before the ellipsis is the start of the bio, ending at a space in it.
+    expect(long.startsWith(`${bio.slice(0, -1)} `)).toBe(true);
+    expect(organiser.openGraph?.description).toBe(bio);
   });
 
   it("eventShareDescription: date and place even with an empty description", () => {

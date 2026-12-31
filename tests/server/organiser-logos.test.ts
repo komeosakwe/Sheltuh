@@ -9,6 +9,8 @@ import {
   adminRemoveOrganiserLogo,
   adminSuspendOrganiser,
 } from "@/lib/server/handlers/admin";
+import { adminAddOrganiserLogo, adminEmailForPicture } from "@/lib/server/handlers/admin-organiser-logo";
+import { adminCreateOrganiser } from "@/lib/server/handlers/admin-authoring";
 import { getMyEvent } from "@/lib/server/handlers/events";
 import {
   deleteMyOrganiserLogo,
@@ -23,7 +25,7 @@ import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organise
 import { LOGO_UPLOAD_RATE_LIMIT, MAX_LOGO_UPLOAD_BYTES } from "@/lib/server/organiser-logo";
 import { runHandler, type Handler } from "@/lib/server/route";
 import { SITE_URL, TestApi } from "./helpers/api";
-import { application, approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { application, approvedOrganiser, draftEvent, giveOrganiserLogo, publishedEvent, removeOrganiserLogo, signUpAdmin } from "./helpers/fixtures";
 import { CAMERA_MAKE, GPS_SECONDS, jpegWithGps, webpChunks } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
@@ -45,7 +47,8 @@ beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
   admin = await signUpAdmin(api);
-  organiser = await approvedOrganiser(api, admin);
+  // Without a logo to start with (the fixture gives one by default: publishing needs it).
+  organiser = await approvedOrganiser(api, admin, {}, { logo: false });
 });
 
 // ---------------------------------------------------------------------------
@@ -383,6 +386,93 @@ describe("DELETE /organisers/me/logo", () => {
   });
 });
 
+describe("POST /admin/organisers/{id}/logo", () => {
+  const addLogo = async (token: string | undefined, organiserId: string, body?: Uint8Array) => {
+    const res = await runHandler(
+      adminAddOrganiserLogo,
+      rawRequest("POST", token, new Uint8Array(body ?? (await smallPng()))),
+      { organiserId },
+      api.deps,
+    );
+    return { status: res.status, body: await res.json() };
+  };
+
+  it("adds a platform-managed organiser's logo: re-encoded, public, logged as the team's edit", async () => {
+    const managed = await api.call(adminCreateOrganiser, { token: admin.token, body: { ...application, displayName: "Run By Us" } });
+    expect(managed.status).toBe(201);
+    const { organiserId } = managed.body;
+
+    const res = await addLogo(admin.token, organiserId);
+    expect(res.status).toBe(200);
+    const { version, image } = (await storedLogo(organiserId))!;
+    expect((await sharp(image).metadata()).format).toBe("webp");
+    expect(res.body.logoUrl).toBe(`/api/organisers/${organiserId}/logo?v=${version}`);
+    expect(res.body.recentEdits[0]).toMatchObject({ kind: "profile_edit", byStaff: true, changes: { logo: { old: null, new: version } } });
+    expect((await getLogo(organiserId)).status).toBe(200);
+  });
+
+  it("never replaces a logo (409): the host's own is kept and nothing is logged", async () => {
+    await upload(organiser.token, await smallPng());
+    const before = (await storedLogo(organiser.organiserId))!.version;
+    const res = await addLogo(admin.token, organiser.organiserId);
+    expect(res).toMatchObject({ status: 409, body: { code: "has_logo" } });
+    expect((await storedLogo(organiser.organiserId))!.version).toBe(before);
+  });
+
+  it("is admin only (401, 403), for a known (404), approved (409) organiser and a real image (400)", async () => {
+    const { organiserId } = organiser;
+    expect((await addLogo(undefined, organiserId)).status).toBe(401);
+    expect((await addLogo(organiser.token, organiserId)).status).toBe(403);
+    expect((await addLogo(admin.token, crypto.randomUUID())).status).toBe(404);
+    expect((await addLogo(admin.token, "not-a-uuid")).status).toBe(404);
+    const bad = await addLogo(admin.token, organiserId, new TextEncoder().encode("not an image"));
+    expect(bad.status).toBe(400);
+    expect(Object.keys(bad.body.fieldErrors)).toEqual(["logo"]);
+    await suspend(organiserId);
+    expect((await addLogo(admin.token, organiserId)).status).toBe(409);
+    expect(await storedLogo(organiserId)).toBeUndefined();
+  });
+});
+
+describe("POST /admin/organisers/{id}/picture-email", () => {
+  const ask = (token: string | undefined, organiserId: string) =>
+    api.call(adminEmailForPicture, { token, params: { organiserId }, method: "POST" });
+
+  it("emails the organiser's contact address the link to the picture field", async () => {
+    api.sendEmail.mockClear();
+    const res = await ask(admin.token, organiser.organiserId);
+    expect(res).toMatchObject({ status: 200, body: { sent: true } });
+    const [row] = await api.db.query<{ contact_email: string }>("select contact_email from public.organisers where id = $1", [organiser.organiserId]);
+    expect(api.sendEmail).toHaveBeenCalledTimes(1);
+    const message = api.sendEmail.mock.calls[0][0];
+    expect(message).toMatchObject({ to: row.contact_email, subject: "Add your profile picture on Sheltüh" });
+    expect(message.text).toContain(`${SITE_URL}/dashboard/profile#logo`);
+  });
+
+  it("is admin only, and refuses a host with a picture, one we run, one not approved and an unknown one: nothing sent", async () => {
+    const managed = await api.call(adminCreateOrganiser, { token: admin.token, body: { ...application, displayName: "Run By Us" } });
+    api.sendEmail.mockClear();
+    const { organiserId } = organiser;
+    expect((await ask(undefined, organiserId)).status).toBe(401);
+    expect((await ask(organiser.token, organiserId)).status).toBe(403);
+    expect((await ask(admin.token, "not-a-uuid")).status).toBe(404);
+    expect((await ask(admin.token, crypto.randomUUID())).status).toBe(404);
+    expect((await ask(admin.token, managed.body.organiserId)).status).toBe(409);
+    await upload(organiser.token, await smallPng());
+    expect((await ask(admin.token, organiserId)).status).toBe(409);
+    await removeOwn(organiser.token);
+    await suspend(organiserId);
+    api.sendEmail.mockClear();
+    expect((await ask(admin.token, organiserId)).status).toBe(409);
+    expect(api.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("says so when it couldn't be sent (503)", async () => {
+    api.sendEmail.mockRejectedValueOnce(new Error("no SMTP"));
+    expect((await ask(admin.token, organiser.organiserId)).status).toBe(503);
+  });
+});
+
 describe("POST /admin/organisers/{id}/remove-logo", () => {
   const removeLogo = (token: string | undefined, organiserId: string, body: unknown) =>
     api.call(adminRemoveOrganiserLogo, { token, params: { organiserId }, body });
@@ -589,7 +679,10 @@ describe("GET /organisers/{id}/logo", () => {
 
 describe("logo URLs in the API's payloads", () => {
   it("logoUrl on /organisers/me and the public profile; organiserLogoThumbUrl on every public event", async () => {
+    // Published while it had one (publishing needs a logo), then removed: an organiser from before logos were required.
+    await giveOrganiserLogo(api, organiser.organiserId);
     const event = await publishedEvent(api, organiser, admin);
+    await removeOrganiserLogo(api, organiser.organiserId);
     const draft = await draftEvent(api, organiser, { title: "Draft" });
 
     // None yet: the fields are absent.

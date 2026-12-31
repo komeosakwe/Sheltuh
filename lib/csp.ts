@@ -34,6 +34,8 @@ export interface CspOptions {
   supabaseUrl?: string;
   /** `next dev`: React's dev tools need eval, and HMR a websocket. */
   isDev: boolean;
+  /** NEXT_PUBLIC_SENTRY_DSN: browser error reports go to its origin. Unset or invalid: left out. */
+  sentryDsn?: string;
 }
 
 function originOf(url: string | undefined): string | undefined {
@@ -46,7 +48,7 @@ function originOf(url: string | undefined): string | undefined {
   }
 }
 
-export function checkoutPayCsp({ nonce, themeScriptHash, supabaseUrl, isDev }: CspOptions): string {
+export function checkoutPayCsp({ nonce, themeScriptHash, supabaseUrl, isDev, sentryDsn }: CspOptions): string {
   const stripeScripts = "https://js.stripe.com https://*.js.stripe.com";
   const directives: string[][] = [
     ["default-src", "'self'"],
@@ -66,7 +68,7 @@ export function checkoutPayCsp({ nonce, themeScriptHash, supabaseUrl, isDev }: C
     [
       "connect-src",
       "'self'",
-      ...[originOf(supabaseUrl)].filter((origin): origin is string => !!origin),
+      ...[originOf(supabaseUrl), originOf(sentryDsn)].filter((origin): origin is string => !!origin),
       "https://api.stripe.com",
       "https://checkout.stripe.com",
       ...(isDev ? ["ws:"] : []),

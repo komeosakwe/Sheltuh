@@ -55,8 +55,15 @@ function pageOf(items: EventOrderRow[], extra: Partial<EventOrdersData> = {}): E
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
   saveBlob.mockReset();
+  // The fixtures' dates are in November 2026, and a date in the current year is shown without its year: pin the
+  // clock so the expected text doesn't change when the year does.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-01T00:00:00.000Z"));
 });
-afterEach(cleanup);
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
 
 function renderOrders() {
   return render(
@@ -108,7 +115,10 @@ describe("EventOrders", () => {
     expect(table.parentElement).toHaveClass("hidden", "lg:block");
     expect(screen.getByRole("status")).toHaveTextContent("4 orders.");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Orders");
+    // No small "Orders" over the heading; the event's name is under it.
+    expect(screen.getAllByText("Orders", { exact: true })).toHaveLength(1);
     expect(screen.getByText("Night Market")).toBeInTheDocument();
+    expect(screen.getByLabelText("Search by name, email or reference")).not.toHaveAttribute("aria-describedby");
     expect(screen.getByRole("link", { name: /Edit event/ })).toHaveAttribute("href", "/dashboard/evt-1");
     // Within the 12 months: no removal footer.
     expect(screen.queryByText(/Buyer details are removed/)).toBeNull();
@@ -135,7 +145,7 @@ describe("EventOrders", () => {
     );
     renderOrders();
     await screen.findByRole("table");
-    const search = screen.getByLabelText("Search orders");
+    const search = screen.getByLabelText("Search by name, email or reference");
     expect(search).toHaveAttribute("type", "search");
     expect(search).toHaveClass("min-h-12", "text-base");
     expect(api.getEventOrders).toHaveBeenCalledTimes(1);
@@ -154,7 +164,7 @@ describe("EventOrders", () => {
     );
     renderOrders();
     await screen.findByRole("table");
-    fireEvent.change(screen.getByLabelText("Search orders"), { target: { value: "zzz" } });
+    fireEvent.change(screen.getByLabelText("Search by name, email or reference"), { target: { value: "zzz" } });
     expect(await screen.findByText("No orders match “zzz”.")).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
     // Still exportable: the file is every order, not the search.
@@ -284,7 +294,7 @@ describe("EventOrders", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("You’ve viewed a lot of buyer details for this event today. Try again tomorrow.");
 
     api.getEventOrders.mockRejectedValue(daily());
-    fireEvent.change(screen.getByLabelText("Search orders"), { target: { value: "anna" } });
+    fireEvent.change(screen.getByLabelText("Search by name, email or reference"), { target: { value: "anna" } });
     await waitFor(() =>
       expect(screen.getAllByRole("alert").map((a) => a.textContent).join(" ")).toContain("Try again tomorrow."),
     );
@@ -309,5 +319,18 @@ describe("EventOrders", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Orders");
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
+describe("EventOrders: promo codes", () => {
+  it("names the code an order used, in the table and on the phone's cards; nothing for the others", async () => {
+    api.getEventOrders.mockResolvedValue(pageOf([order(1, { promoCode: "EARLY20" }), order(2)]));
+    renderOrders();
+    const table = await screen.findByRole("table", { name: "Orders for Night Market" });
+    const [first, second] = within(table).getAllByRole("row").slice(1);
+    expect(first).toHaveTextContent("Promo code EARLY20");
+    expect(second).not.toHaveTextContent("Promo code");
+    // The table's and the card's.
+    expect(screen.getAllByText("EARLY20")).toHaveLength(2);
   });
 });

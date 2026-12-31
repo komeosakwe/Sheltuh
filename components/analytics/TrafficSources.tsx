@@ -43,7 +43,7 @@ function ViewsCell({ views, total }: { views: number; total: number }) {
 
 /**
  * Where the event page's views came from (§5.13), in the API's ten buckets,
- * zeros included. Views only: orders carry a tracking code, not the view's
+ * only those with views (a list of zeros is two phone screens of nothing). Views only: orders carry a tracking code, not the view's
  * source, so sales can't be split this way (they can by tracking link).
  */
 export default function TrafficSources({ sources, counted }: { sources: SourceViews[]; counted: boolean }) {
@@ -51,7 +51,7 @@ export default function TrafficSources({ sources, counted }: { sources: SourceVi
   const total = ORDER.reduce((sum, source) => sum + (views.get(source) ?? 0), 0);
   const socialTotal = [...SOCIAL].reduce((sum, source) => sum + (views.get(source) ?? 0), 0);
 
-  const rows: DataRow[] = ORDER.map((source) => {
+  const rows: DataRow[] = ORDER.filter((source) => (views.get(source) ?? 0) > 0).map((source) => {
     const n = views.get(source) ?? 0;
     const share = formatShare(n, total);
     return {
@@ -67,6 +67,8 @@ export default function TrafficSources({ sources, counted }: { sources: SourceVi
     <Panel title="Traffic sources" titleId="traffic-sources">
       {!counted ? (
         <p className="text-sm text-muted">Page views weren&rsquo;t being counted yet in this period.</p>
+      ) : total === 0 ? (
+        <p className="text-sm text-muted">No page views in this period.</p>
       ) : (
         <DataTable
           caption="Page views by where people came from"

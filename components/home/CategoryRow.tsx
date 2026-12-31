@@ -1,117 +1,65 @@
-"use client";
-
-import type { ReactNode } from "react";
-import { SelectedDots } from "@/components/ui/FilterChip";
+import Link from "next/link";
 import ScrollHint from "@/components/ui/ScrollHint";
-import type { HomeFilters } from "@/lib/home-filters";
+import { categoryPagePath, listingPage } from "@/lib/listing-pages";
 import type { EventCategory } from "@/lib/types";
 import CategoryIcon, { type CategoryIconName } from "./CategoryIcon";
 
-/** The chips between "All events" and "Free": each category, in its own words (plural, as drawn). */
+/** The chips between "All events" and "Free": each offered category (lib/types.ts EVENT_CATEGORIES), in its own words. */
 export const HOME_CATEGORIES: { label: string; category: EventCategory; icon: CategoryIconName }[] = [
-  { label: "Live music", category: "live-music", icon: "music" },
+  { label: "Fashion", category: "fashion", icon: "fashion" },
   { label: "Art", category: "art", icon: "art" },
-  { label: "Workshops", category: "workshop", icon: "workshop" },
-  { label: "Pop-ups", category: "pop-up", icon: "pop-up" },
-  { label: "Theatre", category: "theatre", icon: "theatre" },
+  { label: "Music", category: "live-music", icon: "music" },
+  { label: "Pop Ups", category: "pop-up", icon: "pop-up" },
+  { label: "Third Spaces", category: "third-space", icon: "third-space" },
 ];
 
 /**
  * A category chip, the 1203 frames' "Category chip" (L): 64px tall, the 1.5px foreground stroke (border/strong),
  * radius 8, 24px sides, the 24px icon 8px from its label in Instrument Sans Medium 18, on the page colour, cream on
- * hover (surface/card-hover: #1A1A1A in Dark), so it turns white on black in Dark. From 1280px the seven share the
- * row equally, with 12px sides at 1280–1439px so "Live music" and "Workshops" fit as the frames draw them.
- *
- * The frames draw no selected state ("Each opens its own What's on page. No selected state on the homepage"), but
- * the chips still filter the page below (the owner hasn't chosen between filters and separate pages), so a pressed
- * chip stays a toggle (`aria-pressed`, announced) and shows it quietly: the two 4px orange squares before its icon
- * (SelectedDots, the brand's selected marker), and nothing else changes, so the default "All events" reads as the
- * frames draw it.
+ * hover (surface/card-hover: #1A1A1A in Dark), so it turns white on black in Dark. From 1280px all seven are on
+ * one line, each as wide as its label with 12px sides; from 1440px they share the row equally and the column sets
+ * their sides. The longest label fits at this size.
  */
 export function categoryChipClass(className = "") {
-  return `inline-flex h-16 shrink-0 items-center justify-center gap-2 rounded-control border-control border-foreground bg-background px-6 text-lg font-medium whitespace-nowrap text-foreground hover:bg-hover motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out xl:w-full xl:px-3 min-[90rem]:px-6 ${className}`.trim();
+  return `inline-flex h-16 shrink-0 items-center justify-center gap-2 rounded-control border-control border-foreground bg-background px-6 text-lg font-medium whitespace-nowrap text-foreground hover:bg-hover motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out xl:w-full xl:px-3 min-[90rem]:px-0 ${className}`.trim();
 }
 
-function CategoryChip({
-  pressed,
-  controls,
-  onClick,
-  children,
-}: {
-  pressed: boolean;
-  controls?: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button type="button" aria-pressed={pressed} aria-controls={controls} onClick={onClick} className={categoryChipClass()}>
-      {pressed && <SelectedDots />}
-      {children}
-    </button>
-  );
-}
+/** Each chip after "All events": the categories' Australia pages, then Free's (lib/listing-pages.ts). */
+const CHIPS: { label: string; href: string; icon: CategoryIconName }[] = [
+  ...HOME_CATEGORIES.map(({ label, category, icon }) => ({ label, href: categoryPagePath(category) ?? `/events?category=${category}`, icon })),
+  { label: "Free", href: listingPage("free").path, icon: "free" },
+];
 
 /**
  * Browse by category (the proposal, redesign PR 3; Latte's 1203 frames): a row of category chips 16px under the
- * banner, "All events" first and pressed by default, then each category and Free, 16px apart. They're the quick way
- * to set the home's own filters (the same Category and Price as All events' dropdowns, so the two always agree), and
- * they narrow every event listing below them: This weekend, From organisers you follow and All events. Toggle
- * buttons (`aria-pressed`), so the choice is announced, not shown by colour alone. A category chip pressed again goes
- * back to all categories; "All events" clears the category and Free. Below 1280px the row scrolls sideways inside
- * its own container (bleeding to the page's edges, so the page never does), and from 1280px the seven chips are one
- * row of seven equal columns. A labelled group with no heading: the chips say what they are.
+ * banner, "All events" first, then each category and Free, 16px apart. Each opens its own page (the owner, 31 Dec
+ * 2026; the frames: "Each opens its own What's on page. No selected state on the homepage"): "All events" /events,
+ * the others their Australia pages (/art, /free). Plain links, so a search engine follows them and a new tab
+ * opens them as any link. Below 1280px the row scrolls sideways inside its own container (bleeding to the page's
+ * edges, so the page never does), and from 1280px the seven chips are one row, 12px apart (equal columns from
+ * 1440px). A labelled navigation landmark with no heading: the chips say what they are.
  */
-export default function CategoryRow({
-  filters,
-  onChange,
-  controls,
-  className = "",
-}: {
-  filters: HomeFilters;
-  onChange: (next: HomeFilters) => void;
-  /** The id of what the chips filter (aria-controls). */
-  controls?: string;
-  className?: string;
-}) {
-  const free = filters.price === "free";
-  const all = filters.category === "all" && !free;
+export default function CategoryRow({ className = "" }: { className?: string }) {
   return (
-    <div role="group" aria-label="Browse by category" className={className}>
+    <nav aria-label="Browse by category" className={className}>
       <ScrollHint className="-mx-4 md:-mx-8 xl:mx-0" fadeClassName="xl:hidden">
-        <ul className="no-scrollbar flex gap-4 overflow-x-auto overscroll-x-contain px-4 py-1 md:px-8 xl:grid xl:grid-cols-7 xl:overflow-visible xl:px-0">
-          <li className="flex shrink-0 xl:min-w-0">
-            <CategoryChip
-              pressed={all}
-              controls={controls}
-              onClick={() => onChange({ ...filters, category: "all", price: free ? "all" : filters.price })}
-            >
-              <CategoryIcon name="all" className="size-6" />
+        <ul className="no-scrollbar flex gap-4 overflow-x-auto overscroll-x-contain px-4 py-1 md:px-8 xl:gap-3 xl:overflow-visible xl:px-0 min-[90rem]:grid min-[90rem]:grid-cols-7">
+          <li className="flex shrink-0 xl:min-w-0 xl:flex-auto">
+            <Link href="/events" className={categoryChipClass()}>
+              <CategoryIcon name="all" className="size-6 shrink-0" />
               All events
-            </CategoryChip>
+            </Link>
           </li>
-          {HOME_CATEGORIES.map((item) => {
-            const pressed = filters.category === item.category;
-            return (
-              <li key={item.category} className="flex shrink-0 xl:min-w-0">
-                <CategoryChip
-                  pressed={pressed}
-                  controls={controls}
-                  onClick={() => onChange({ ...filters, category: pressed ? "all" : item.category })}
-                >
-                  <CategoryIcon name={item.icon} className="size-6" />
-                  {item.label}
-                </CategoryChip>
-              </li>
-            );
-          })}
-          <li className="flex shrink-0 xl:min-w-0">
-            <CategoryChip pressed={free} controls={controls} onClick={() => onChange({ ...filters, price: free ? "all" : "free" })}>
-              <CategoryIcon name="free" className="size-6" />
-              Free
-            </CategoryChip>
-          </li>
+          {CHIPS.map((chip) => (
+            <li key={chip.href} className="flex shrink-0 xl:min-w-0 xl:flex-auto">
+              <Link href={chip.href} className={categoryChipClass()}>
+                <CategoryIcon name={chip.icon} className="size-6 shrink-0" />
+                {chip.label}
+              </Link>
+            </li>
+          ))}
         </ul>
       </ScrollHint>
-    </div>
+    </nav>
   );
 }

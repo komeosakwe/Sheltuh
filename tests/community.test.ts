@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cityScenes, COMMUNITY_CITIES } from "@/lib/community";
+import { CITY_RADIUS_KM } from "@/lib/cities";
 import { NEAR_FRAME_RADIUS_KM } from "@/lib/map-near";
 import { matchesHomeFilters, NO_HOME_FILTERS, hasHomeFilters } from "@/lib/home-filters";
 import type { Coordinates, SheltuhEvent } from "@/lib/types";
@@ -30,8 +31,9 @@ const NEWTOWN = { lat: -33.8978, lng: 151.1795 };
 describe("cityScenes (/community's Scenes by city)", () => {
   it("lists the proposal's five cities, in its order", () => {
     expect(COMMUNITY_CITIES.map((c) => c.name)).toEqual(["Melbourne", "Sydney", "Brisbane", "Perth", "Adelaide"]);
-    // Nearby's own radius around a place.
-    expect(NEAR_FRAME_RADIUS_KM).toBe(25);
+    // The city pages' radius (lib/cities.ts), the same as Nearby's own radius around a place.
+    expect(CITY_RADIUS_KM).toBe(25);
+    expect(NEAR_FRAME_RADIUS_KM).toBe(CITY_RADIUS_KM);
   });
 
   it("counts each city's events within 25 km of its centre, soonest first; the categories by how many, at most three", () => {
@@ -50,12 +52,23 @@ describe("cityScenes (/community's Scenes by city)", () => {
     const melbourne = scenes[0];
     expect(melbourne.city.name).toBe("Melbourne");
     expect(melbourne.events.map((e) => e.id)).toEqual(["gig", "gig2", "late-art"]);
-    expect(melbourne.categories).toEqual(["Live music", "Art"]);
+    expect(melbourne.categories).toEqual(["Music", "Art"]);
     expect(scenes[1].events.map((e) => e.id)).toEqual(["sydney"]);
     // Geelong is outside Melbourne's 25 km, and an event that can't be placed counts nowhere.
     for (const scene of scenes) expect(scene.events.map((e) => e.id)).not.toContain("geelong");
     expect(scenes.flatMap((s) => s.events).map((e) => e.id)).not.toContain("unplaced");
     expect(scenes.slice(2).every((s) => s.events.length === 0 && s.categories.length === 0)).toBe(true);
+  });
+
+  it("counts an event with several dates once in each city it's in", () => {
+    const group = { id: "g", moreDates: 2 };
+    const events = [
+      { ...event("one", "live-music", FITZROY), group },
+      { ...event("two", "live-music", FITZROY), group },
+      { ...event("three", "live-music", NEWTOWN), group },
+    ];
+    const { scenes } = cityScenes(events, (e) => e.coordinates ?? null);
+    expect(scenes.slice(0, 2).map((s) => s.events.map((e) => e.id))).toEqual([["one"], ["three"]]);
   });
 });
 

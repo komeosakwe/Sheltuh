@@ -1,7 +1,7 @@
 /**
- * The build's three public values, and the checks on them shared by the app at run time and app.config.ts at
- * build time (so this file uses nothing from React Native). Read with literal `process.env.EXPO_PUBLIC_…` names:
- * Expo inlines exactly those into the bundle, so they must never be secrets.
+ * The build's three public values (and social sign-in's optional ones), and the checks on them shared by the app at
+ * run time and app.config.ts at build time (so this file uses nothing from React Native). Read with literal
+ * `process.env.EXPO_PUBLIC_…` names: Expo inlines exactly those into the bundle, so they must never be secrets.
  */
 export interface AppEnv {
   apiOrigin: string | undefined;
@@ -14,6 +14,88 @@ export const appEnv: AppEnv = {
   supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL?.trim(),
   supabasePublishableKey: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim(),
 };
+
+/**
+ * Native Google and Apple sign-in's public values (src/auth/social-sign-in.ts). `authProviders` mirrors the web's
+ * NEXT_PUBLIC_AUTH_PROVIDERS (`google`, `apple`, or `google,apple`; unset, the default, offers neither). The Google
+ * values are OAuth client IDs, which are public (never the web client's secret, `GOCSPX-…`, which only Supabase
+ * holds). A bad value here only hides a provider at run time; app.config.ts refuses to build with one.
+ */
+export interface SocialSignInEnv {
+  authProviders: string | undefined;
+  googleWebClientId: string | undefined;
+  googleIosClientId: string | undefined;
+}
+
+export const socialSignInEnv: SocialSignInEnv = {
+  authProviders: process.env.EXPO_PUBLIC_AUTH_PROVIDERS?.trim(),
+  googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim(),
+  googleIosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim(),
+};
+
+/**
+ * The provider names EXPO_PUBLIC_AUTH_PROVIDERS may list: the web's OAUTH_PROVIDERS (lib/auth/oauth-providers.ts),
+ * repeated here because app.config.ts loads this file without the app's `~/shared` path (__tests__/env.test.ts
+ * keeps the two lists the same).
+ */
+export const AUTH_PROVIDER_NAMES = ["google", "apple"] as const;
+
+/** A Google OAuth client ID: `<project number>-<id>.apps.googleusercontent.com`. */
+export const GOOGLE_CLIENT_ID_PATTERN = /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/;
+
+/** The URL scheme Google's iOS SDK returns to: the iOS client ID reversed (`com.googleusercontent.apps.<id>`). */
+export const GOOGLE_IOS_SCHEME_PREFIX = "com.googleusercontent.apps.";
+
+/** The iOS URL scheme for a Google iOS client ID, or null when it isn't one. */
+export function googleIosUrlScheme(iosClientId: string | undefined): string | null {
+  const id = iosClientId?.trim() ?? "";
+  if (!GOOGLE_CLIENT_ID_PATTERN.test(id)) return null;
+  return `${GOOGLE_IOS_SCHEME_PREFIX}${id.slice(0, -".apps.googleusercontent.com".length)}`;
+}
+
+/** The names EXPO_PUBLIC_AUTH_PROVIDERS lists, trimmed and lower case (unknown ones too: the build check names them). */
+export function listedAuthProviders(raw: string | undefined): string[] {
+  return (raw ?? "")
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter((part) => part !== "");
+}
+
+/** A Google OAuth client ID's Google Cloud project number (the part before the first "-"), or null when it isn't one. */
+export function googleProjectNumber(clientId: string | undefined): string | null {
+  const id = clientId?.trim() ?? "";
+  return GOOGLE_CLIENT_ID_PATTERN.test(id) ? id.slice(0, id.indexOf("-")) : null;
+}
+
+/**
+ * What's wrong with the social sign-in values, in words, or null when nothing is. Stricter than the run time's
+ * reading (the web's parseAuthProviders, which drops unknown names): an unknown name, a listed Google without both
+ * client IDs, a client ID that isn't one, and (in a production build) Google without Apple, since App Store
+ * guideline 4.8 wants Sign in with Apple beside any other third-party sign-in on iOS.
+ */
+export function socialSignInProblem(env: SocialSignInEnv, production: boolean): string | null {
+  const names = listedAuthProviders(env.authProviders);
+  const unknown = names.filter((name) => !(AUTH_PROVIDER_NAMES as readonly string[]).includes(name));
+  if (unknown.length > 0) {
+    return `EXPO_PUBLIC_AUTH_PROVIDERS lists ${unknown.join(", ")}: only ${AUTH_PROVIDER_NAMES.join(" and ")} are known.`;
+  }
+  for (const [name, value] of [
+    ["EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID", env.googleWebClientId],
+    ["EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID", env.googleIosClientId],
+  ] as const) {
+    const id = value?.trim() ?? "";
+    if (id !== "" && !GOOGLE_CLIENT_ID_PATTERN.test(id)) {
+      return `${name} must be a Google OAuth client ID (<number>-<id>.apps.googleusercontent.com).`;
+    }
+    if (id === "" && names.includes("google")) {
+      return `EXPO_PUBLIC_AUTH_PROVIDERS lists google, so ${name} must be set.`;
+    }
+  }
+  if (production && names.includes("google") && !names.includes("apple")) {
+    return "A production build that offers Google must offer Apple too (App Store guideline 4.8): EXPO_PUBLIC_AUTH_PROVIDERS=google,apple.";
+  }
+  return null;
+}
 
 /** A development build (Expo Go, `expo start`): only there may an origin be plain http. False at build time. */
 export const IS_DEV_BUILD = typeof __DEV__ !== "undefined" && __DEV__;

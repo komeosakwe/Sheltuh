@@ -4,17 +4,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type ReactNode } from "react";
 import DemoNotice from "@/components/DemoNotice";
+import OrganiserLogoField, { focusLogoPicker } from "@/components/dashboard/OrganiserLogoField";
 import { supportMailto, SUPPORT_LINK_LABEL } from "@/components/invites/invite-problems";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 import { PageHeader } from "@/components/ui/Section";
 import { ApiError, isApiConfigured } from "@/lib/api/client";
 import { joinWithOrganiserLink, viewOrganiserLink } from "@/lib/api/organiser-links";
-import type { OrganiserLinkJoinResult, OrganiserLinkView } from "@/lib/api/types";
+import type { OrganiserLinkJoinResult, OrganiserLinkView, OrganiserRecord } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { SessionExpiredError } from "@/lib/auth/session-token";
 import { useOrganiser } from "@/lib/auth/useOrganiser";
 import { formatDayWithYear } from "@/lib/format";
+import { ADD_LOGO_HREF } from "@/lib/organiser-profile";
 import { ORGANISER_JOIN_PATH, ORGANISER_LINK_UNAVAILABLE } from "@/lib/invites";
 import { LINK_TOKEN_PATTERN, useFragmentToken, type FragmentToken } from "@/lib/link-token";
 import { withNext } from "@/lib/safe-next-path";
@@ -27,6 +29,8 @@ const SIGN_UP_HREF = withNext("/signup", ORGANISER_JOIN_PATH);
 const SIGN_IN_HREF = withNext("/login", ORGANISER_JOIN_PATH);
 const NEW_LINK_SUBJECT = "New organiser link";
 const MAX_NAME_LENGTH = 120;
+/** The picture step's error, when Continue is pressed without one. */
+export const PICTURE_REQUIRED = "Add a profile picture to continue.";
 
 const INTRO_ID = "organiser-join-intro";
 const NAME_ID = "organiser-join-name";
@@ -111,8 +115,11 @@ function apiCode(err: unknown): string | null {
  * sessionStorage). Signed in: the organiser name and categories, then Join,
  * and on to the dashboard. An account that already has an organiser is
  * told what happens (a pending application is approved; an approved,
- * rejected or taken-down one can't use the link, which stays unused). Each
- * new screen's heading takes focus, so it's read out.
+ * rejected or taken-down one can't use the link, which stays unused). Once
+ * joined, an organiser without a profile picture adds one before the
+ * dashboard opens (it's required to publish events: lib/server/logo-refusal.ts);
+ * one that already has one goes straight on. Each new screen's heading takes
+ * focus, so it's read out.
  */
 export default function OrganiserJoinFlow() {
   const auth = useAuth();
@@ -169,18 +176,29 @@ export default function OrganiserJoinFlow() {
   // Joined: the account's organiser record, which the header and the dashboard's frame and pages share
   // (lib/auth/useOrganiser.ts), is approved now. It's fetched again before the dashboard opens, so the
   // dashboard never opens on the one from before (no application, or pending).
+  // Then, without a profile picture, the picture step first (shown from then on, even once the picture is added, until
+  // they press Continue); otherwise straight on.
   const refreshRecord = useEffectEvent(() => refetch());
   const openDashboard = useEffectEvent(() => router.push(JOINED_PATH));
+  const [recordFresh, setRecordFresh] = useState(false);
+  const [pictureStep, setPictureStep] = useState(false);
   useEffect(() => {
     if (!joined) return;
     let cancelled = false;
     void refreshRecord().then(() => {
-      if (!cancelled) openDashboard();
+      if (!cancelled) setRecordFresh(true);
     });
     return () => {
       cancelled = true;
     };
   }, [joined]);
+  const freshApproved = joined && recordFresh && organiser?.status === "approved" ? organiser : null;
+  // Decided once, from the record fetched after joining (state set while rendering: React renders again at once).
+  if (freshApproved && !freshApproved.logoUrl && !pictureStep) setPictureStep(true);
+  const goOn = Boolean(joined && recordFresh && !pictureStep && !(freshApproved && !freshApproved.logoUrl));
+  useEffect(() => {
+    if (goOn) openDashboard();
+  }, [goOn]);
 
   const screen = decide();
   const headingRef = useFocusOnScreenChange(screen.id, screen.focusFirst ?? false);
@@ -200,6 +218,17 @@ export default function OrganiserJoinFlow() {
             <BackLinks links={[{ href: "/", label: "Back to Sheltüh" }]} />
           </>
         ),
+      };
+    }
+
+    if (joined && pictureStep && freshApproved) {
+      return {
+        id: "picture",
+        title: "Add your profile picture",
+        // Where it shows and that it's needed are the field's own notes, so they're not said here too (minimalism audit,
+        // join #1); the approval news stays.
+        intro: `${joined.displayName} is an approved organiser. Add your logo, or a photo of you.`,
+        body: <PictureStep organiser={freshApproved} onContinue={() => router.push(JOINED_PATH)} />,
       };
     }
 
@@ -270,10 +299,8 @@ export default function OrganiserJoinFlow() {
         title: INVITED_TITLE,
         intro: `You’re approved straight away. This link works once, until ${until}.`,
         body: (
+          // No "Sign in or create an account to continue.": the buttons say it (minimalism audit, join #2).
           <div className="flex flex-col gap-4">
-            <p className="text-sm text-foreground">
-              Sign in or create an account to continue.
-            </p>
             <div className="flex flex-col gap-3 sm:flex-row">
               <ButtonLink variant="solid" size="lg" href={SIGN_UP_HREF} className="w-full sm:w-auto">
                 Create account
@@ -519,7 +546,7 @@ function JoinForm({
               Buyers see this on your events. Changing it later needs us.
             </p>
             {errors.displayName && (
-              <p id={`${NAME_ID}-error`} className="text-sm text-danger">
+              <p id={`${NAME_ID}-error`} className="text-sm text-danger error-icon">
                 {errors.displayName}
               </p>
             )}
@@ -548,7 +575,7 @@ function JoinForm({
               ))}
             </div>
             {errors.categories && (
-              <p id="organiser-join-categories-error" className="text-sm text-danger">
+              <p id="organiser-join-categories-error" className="text-sm text-danger error-icon">
                 {errors.categories}
               </p>
             )}
@@ -581,6 +608,39 @@ function JoinForm({
         </p>
       </div>
     </form>
+  );
+}
+
+/**
+ * After joining, for an organiser without a profile picture: the picture field (saved as soon as it's chosen), and
+ * Continue to the dashboard, which waits for one: pressed without, the field says so (PICTURE_REQUIRED) and its
+ * picker takes focus, so the error is read with it. There's no way round it: the dashboard asks for one too
+ * (OrganiserShell). A sign-in from the field comes
+ * back to the Profile page's field (this page has done its work by then).
+ */
+function PictureStep({ organiser, onContinue }: { organiser: OrganiserRecord; onContinue: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [focusPicker, setFocusPicker] = useState(0);
+  useEffect(() => {
+    if (focusPicker > 0) focusLogoPicker();
+  }, [focusPicker]);
+
+  function next() {
+    if (!organiser.logoUrl) {
+      setError(PICTURE_REQUIRED);
+      setFocusPicker((n) => n + 1);
+      return;
+    }
+    onContinue();
+  }
+
+  return (
+    <div data-join-picture="" className="flex flex-col gap-6">
+      <OrganiserLogoField organiser={organiser} error={error} returnTo={ADD_LOGO_HREF} />
+      <Button variant="solid" size="lg" onClick={next} className="w-full sm:w-auto sm:self-start">
+        Continue to your dashboard
+      </Button>
+    </div>
   );
 }
 

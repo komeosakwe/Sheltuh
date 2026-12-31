@@ -311,9 +311,9 @@ describe("the webhook", () => {
     );
     await api.runDeferred();
     const email = api.sendEmail.mock.calls.at(-1)![0];
-    // Every seat is in the email: the first ticket's on its card ("Seat: …"), the others' on their rows.
+    // Every seat is in the email, each on its own ticket ("Seat: …").
     for (const seat of ["Stalls, Row A, Seat 1", "Stalls, Row A, Seat 2", "Stalls, Row B, Seat 3"]) expect(email.text).toContain(seat);
-    expect(email.text.match(/^Seat: Stalls, Row [AB], Seat \d$/gm)).toHaveLength(1);
+    expect(email.text.match(/^Seat: Stalls, Row [AB], Seat \d$/gm)).toHaveLength(3);
     for (const seat of ["Stalls · Row A · Seat 1", "Stalls · Row A · Seat 2", "Stalls · Row B · Seat 3"]) expect(email.html).toContain(seat);
     // A redelivery changes nothing.
     await api.send(stripeWebhook, completed(orderId));
@@ -610,12 +610,12 @@ describe("check-in", () => {
 });
 
 describe("general admission is unchanged", () => {
-  it("a GA checkout has no hold, its own hour-long expiry and no cancel_url; its body is {url, orderId, orderAccess}, never cached", async () => {
+  it("a GA checkout has no seat hold, its own hour-long expiry and no cancel_url; its body is {url, orderId, orderAccess, ticketsHeld}, never cached", async () => {
     const ga = await publishedEvent(api, organiser, admin, { title: "Plain Gig" });
     const before = Date.now();
     const res = await checkout({ lineItems: [{ ticketTypeId: "ga", quantity: 1 }] }, { eventId: ga.eventId });
     expect(res.status).toBe(201);
-    expect(Object.keys(res.body).sort()).toEqual(["orderAccess", "orderId", "url"]);
+    expect(Object.keys(res.body).sort()).toEqual(["orderAccess", "orderId", "ticketsHeld", "url"]);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const params = api.stripe.checkout.sessions.create.mock.lastCall![0];
     expect(res.body.orderId).toBe(params.client_reference_id);
@@ -628,7 +628,7 @@ describe("general admission is unchanged", () => {
     const [order] = await api.db.query(`select seat_ids from public.orders where event_id = $1`, [ga.eventId]);
     expect(order.seat_ids).toBeNull();
 
-    // Its id cancels it too (expired at Stripe first; nothing to release).
+    // Its id cancels it too (expired at Stripe first).
     const cancelled = await api.call(cancelPendingOrder, { params: { sessionId: res.body.orderId }, method: "POST" });
     expect(cancelled.body).toEqual({ status: "released", eventTitle: "Plain Gig", eventSlug: ga.slug });
     expect(api.stripe.checkout.sessions.expire).toHaveBeenCalledTimes(1);

@@ -11,6 +11,7 @@ import { clampToAustralia } from "@/lib/geo";
 import { googlePlaceHref } from "@/lib/maps";
 import type { StateCode } from "@/lib/time-zones";
 import type { Coordinates } from "@/lib/types";
+import { FORM_LABEL } from "@/components/dashboard/editor/form-styles";
 
 /**
  * The event editor's venue location (docs/architecture.md, "Venue location";
@@ -398,7 +399,7 @@ function VenuePlaceLinkBody({ location, getToken, onPicked, venueName, venueAddr
           </button>
         </div>
         {error && (
-          <p id={errorId} className="text-danger">
+          <p id={errorId} className="text-danger error-icon">
             {error}
           </p>
         )}
@@ -421,7 +422,7 @@ function VenuePlaceLinkBody({ location, getToken, onPicked, venueName, venueAddr
         </button>
       )}
       {error && (
-        <p id={errorId} className="text-danger">
+        <p id={errorId} className="text-danger error-icon">
           {error}
         </p>
       )}
@@ -476,11 +477,11 @@ export function VenuePinStep({ location, suburbCentre, waiting, suburbTyped, sub
 
   return (
     <div className="flex flex-col gap-2" data-pin-step="" data-pin-confirmed={String(confirmed)}>
-      <h3 id={VENUE_PIN_HEADING_ID} tabIndex={-1} className="eyebrow text-muted outline-offset-2">
+      <h3 id={VENUE_PIN_HEADING_ID} tabIndex={-1} className={`${FORM_LABEL} outline-offset-2`}>
         Check the pin
       </h3>
       <p className="text-sm text-muted">This pin is shown publicly on your event page and map.</p>
-      <p id={statusId} aria-live="polite" className={`text-sm ${nudge ? "text-danger" : confirmed ? "text-foreground" : "text-muted"}`}>
+      <p id={statusId} aria-live="polite" className={`text-sm ${nudge ? "text-danger error-icon" : confirmed ? "text-foreground" : "text-muted"}`}>
         {confirmed && <span aria-hidden="true">✓ </span>}
         {status}
       </p>

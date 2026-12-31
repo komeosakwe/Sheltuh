@@ -690,7 +690,7 @@ export default function SceneMapPanel({
             <button
               type="button"
               onClick={() => setRetryKey((k) => k + 1)}
-              className={buttonClass(onShowList ? "outline" : "solid", "md", "min-h-11 lg:min-h-10")}
+              className={buttonClass(onShowList ? "outline" : "solid", "md", "min-h-11 lg-fine:min-h-10")}
             >
               Retry
             </button>

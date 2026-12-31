@@ -203,7 +203,7 @@ describe("/privacy — Usage analytics", () => {
     expect(section).toHaveTextContent("links with a private code or token in them are never recorded");
     // The region is the owner's to set before go-live (app/privacy/page.tsx comment, docs/DEPLOYMENT.md).
     expect(section).toHaveTextContent("The data is kept by PostHog in the European Union.");
-    expect(section).toHaveTextContent("We don’t use this for advertising, we don’t sell it, and it isn’t shared with ad networks.");
+    expect(section).toHaveTextContent("We don’t use what PostHog and Vercel collect for advertising, we don’t sell it, and it isn’t shared with ad networks.");
     expect(section).toHaveTextContent("Pages for Sheltüh’s own administrators aren’t measured.");
     expect(section).toHaveTextContent("utm_source=instagram");
     expect(section).toHaveTextContent("turn on Do Not Track or Global Privacy Control in your browser");
@@ -213,8 +213,98 @@ describe("/privacy — Usage analytics", () => {
   it("is listed among the service providers", () => {
     render(<PrivacyPage />);
     expect(screen.getByRole("heading", { name: "Who we share it with" }).closest("section")).toHaveTextContent(
-      "payments, usage analytics and sending email",
+      "payments, usage analytics, error reports, sending email and sorting our sales emails",
     );
+  });
+});
+
+describe("/privacy — Error reports", () => {
+  it("is linkable as #error-reports, names Sentry and where the reports are kept, and says what's left out", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Error reports" }).closest("section");
+    if (!section) throw new Error("Error reports section not rendered");
+    expect(section).toHaveAttribute("id", "error-reports");
+    expect(section).toHaveTextContent("we send a report to Sentry");
+    expect(section).toHaveTextContent("It doesn’t record your screen or what you type.");
+    expect(section).toHaveTextContent("we take out cookies, web address parameters, and the email addresses, codes and order numbers we can recognise");
+    // The project's "Prevent Storing of IP Addresses" and region (docs/DEPLOYMENT.md, "Error tracking (Sentry)").
+    expect(section).toHaveTextContent("is set not to keep it");
+    expect(section).toHaveTextContent("stored in Germany");
+    // The browser's Sentry doesn't follow the analytics opt-out (instrumentation-client.ts).
+    expect(section).toHaveTextContent("opting out of usage analytics doesn’t turn them off");
+  });
+});
+
+describe("/privacy — Sales contacts", () => {
+  it("is linkable as #sales-contacts, pointed to from our providers, and says what we keep and what Claude reads", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Sales contacts" }).closest("section");
+    if (!section) throw new Error("Sales contacts section not rendered");
+    expect(section).toHaveAttribute("id", "sales-contacts");
+    expect(section).toHaveTextContent("your name, business, contact details, our notes (such as the kind of events you run and what working together could be worth), and a short history of when we were in touch and what you said");
+    expect(section).toHaveTextContent("how many tickets you’ve sold. That never includes who bought them.");
+    expect(section).toHaveTextContent("We use Claude, an AI service made by Anthropic, to sort those emails.");
+    expect(section).toHaveTextContent("reads your replies, and the subject and opening lines of emails we send");
+    expect(section).toHaveTextContent("stores this in the United States and may process it in other countries");
+    expect(section).toHaveTextContent("We never use this for tickets, orders or messages on Sheltüh. If you ask us to stop, we stop.");
+    expect(section).toHaveTextContent(
+      "If we delete your details, we keep only a scrambled copy of your email address, or of your phone number if that’s all we had, so we don’t contact you again.",
+    );
+    const sharing = screen.getByRole("heading", { name: "Who we share it with" }).closest("section");
+    if (!sharing) throw new Error("Sharing section not rendered");
+    expect(sharing).toHaveTextContent("error reports, sending email and sorting our sales emails.");
+    expect(within(sharing).getByRole("link", { name: "sales emails" })).toHaveAttribute("href", "#sales-contacts");
+  });
+});
+
+describe("/privacy — Marketing email", () => {
+  it("needs agreement, except for work emails to publicly listed business addresses, and always has a way out", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Marketing email" }).closest("section");
+    if (!section) throw new Error("Marketing email section not rendered");
+    expect(section).toHaveTextContent("We’ll only send you marketing email if you’ve agreed to it.");
+    expect(section).toHaveTextContent(
+      "we may email a publicly listed business address about hosting, venues, sponsoring or funding, where it relates to that person’s work",
+    );
+    expect(section).toHaveTextContent("Every message will have a way to opt out.");
+  });
+});
+
+describe("/privacy — changing your name or leaving Who's Going", () => {
+  it("links the name to /profile and deleting the profile to /account", () => {
+    render(<PrivacyPage />);
+    const text = screen.getByText(/You can change your display name on your/);
+    expect(text).toHaveTextContent(
+      "You can change your display name on your profile page, or delete your Who’s Going profile to leave every event at once on your account page. To report a display name",
+    );
+    expect(within(text).getByRole("link", { name: "profile page" })).toHaveAttribute("href", "/profile");
+    expect(within(text).getByRole("link", { name: "account page" })).toHaveAttribute("href", "/account");
+  });
+});
+
+describe("/privacy — Google Analytics and Google Ads", () => {
+  it("is linkable as #google and says where the tags load, what's sent and how to opt out", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Google Analytics and Google Ads" }).closest("section");
+    if (!section) throw new Error("Google section not rendered");
+    expect(section).toHaveAttribute("id", "google");
+    expect(section).toHaveTextContent("Google Tag Manager, Google Analytics and Google Ads");
+    expect(section).toHaveTextContent("Google sets cookies in your browser");
+    expect(section).toHaveTextContent("We never send Google your name, email address or phone number");
+    expect(section).toHaveTextContent("don’t load on account, ticket, checkout, messages or admin pages");
+    expect(within(section).getByRole("link", { name: "Google Analytics opt-out browser add-on" })).toHaveAttribute(
+      "href",
+      "https://tools.google.com/dlpage/gaoptout",
+    );
+    expect(within(section).getByRole("link", { name: "myadcenter.google.com" })).toHaveAttribute("href", "https://myadcenter.google.com");
+  });
+
+  it("keeps the usage analytics section true: only PostHog and Vercel are cookieless and kept from ad networks", () => {
+    render(<PrivacyPage />);
+    const section = screen.getByRole("heading", { name: "Usage analytics" }).closest("section");
+    if (!section) throw new Error("Usage analytics section not rendered");
+    expect(section).toHaveTextContent("We don’t use what PostHog and Vercel collect for advertising");
+    expect(section).not.toHaveTextContent("We don’t use this for advertising");
   });
 });
 

@@ -83,11 +83,46 @@ describe("This weekend, live", () => {
       const sat = cards.find((card) => card.querySelector("h3")?.textContent === "Event sat") as HTMLElement;
       const sun = cards.find((card) => card.querySelector("h3")?.textContent === "Event sun") as HTMLElement;
       expect(sat.querySelector("[data-card-going]")).toHaveTextContent(/^42 going$/);
-      // Live list payloads carry no names: no faces.
-      expect(sat.querySelector("[data-card-faces]")).toBeNull();
+      // Live list payloads carry no names: no faces (the filler squares instead).
+      expect(sat.querySelector("[data-card-face]")).toBeNull();
       expect(sun.querySelector("[data-card-going]")).toBeNull();
+      // No count: "Who’s going?", never "0 going".
+      expect(sun.querySelector("[data-card-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
       // The card's one link is its title.
       expect(within(sat).getByRole("link", { name: "Event sat" })).toHaveAttribute("href", "/events/sat");
     }
+  });
+});
+
+describe("the server's events (live)", () => {
+  it("are on the page from the first render, against the server's clock, and the browser's load replaces them", async () => {
+    let finish!: (events: SheltuhEvent[]) => void;
+    loadHomeEvents.mockReset().mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    render(
+      <HomeEventsProvider initial={{ feed: { events: [SAT, LATER], complete: true }, trending: [], renderedAt: Date.parse(NOW) }}>
+        <HomeEventSections />
+      </HomeEventsProvider>,
+    );
+    // No loading state: the sections are there before anything has loaded.
+    expect(screen.getByRole("region", { name: "This weekend" })).toBeInTheDocument();
+    expect(screen.getAllByText("Event sat").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Event sun")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading events…")).not.toBeInTheDocument();
+    // The browser's own load, as before, replaces the server's copy.
+    await act(async () => finish([SAT, SUN, LATER]));
+    expect(screen.getAllByText("Event sun").length).toBeGreaterThan(0);
+  });
+
+  it("stay if the browser's own load fails: no error over a page that has events", async () => {
+    loadHomeEvents.mockReset().mockRejectedValue(new Error("offline"));
+    render(
+      <HomeEventsProvider initial={{ feed: { events: [SAT, LATER], complete: true }, trending: [], renderedAt: Date.parse(NOW) }}>
+        <HomeEventSections />
+      </HomeEventsProvider>,
+    );
+    await act(() => Promise.resolve());
+    await act(() => Promise.resolve());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Event sat").length).toBeGreaterThan(0);
   });
 });

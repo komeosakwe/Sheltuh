@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EventDetailsView from "@/components/EventDetailsView";
 import { FavouritesProvider } from "@/components/favourites/FavouritesProvider";
@@ -61,12 +61,13 @@ describe("EventDetailsView buy bar (phones and tablets)", () => {
     }
   });
 
-  it("shows 'Free' with no booking fee for a free event", () => {
+  it("shows just 'Free' for a free event (no fee to explain: minimalism audit, fan #9)", () => {
     const { container } = render(<EventDetailsView event={findEvent("brunswick-zine-fair")} demo />);
     const bar = buyBar(container);
     if (!bar) throw new Error("buy bar not rendered");
-    expect(within(bar).getByText("Free")).toBeInTheDocument();
-    expect(within(bar).getByText("No booking fee")).toBeInTheDocument();
+    expect(bar.querySelector("[data-bar-amount]")).toHaveTextContent(/^Free$/);
+    expect(bar.querySelector("[data-bar-note]")).toBeNull();
+    expect(bar).not.toHaveTextContent(/booking fee/i);
   });
 
   it("isn't rendered when the event has no ticket types", () => {
@@ -150,6 +151,13 @@ describe("EventDetailsView once the event has ended (mobile-redesign.md §6.5, �
 });
 
 describe("EventDetailsView photo", () => {
+  it("the main photo's alt names the event and its venue (SEO spec), out of the accessibility tree (the h1 says it)", () => {
+    const { container } = render(<EventDetailsView event={{ ...findEvent("neon-static"), imageUrl: "/poster.jpg" }} demo />);
+    const img = container.querySelector("img");
+    expect(img).toHaveAttribute("alt", "Poster for Neon Static at Warehouse 9");
+    expect(img?.closest("[aria-hidden='true']")).not.toBeNull();
+  });
+
   it("keeps an organiser's portrait poster whole on the event page (fit auto), never cropped to a strip", () => {
     const { container } = render(<EventDetailsView event={{ ...findEvent("neon-static"), imageUrl: "/poster.jpg" }} demo />);
     const img = container.querySelector("img");
@@ -298,7 +306,7 @@ describe("EventDetailsView key facts under the title (Refinement, 22 Oct 2026)",
   it("repeats no page-level demo notice (the layout's banner is the one); the ticket panel still says nothing can be booked", () => {
     render(<EventDetailsView event={findEvent("neon-static")} demo />);
     expect(screen.queryByText(/fictional sample data/)).toBeNull();
-    expect(within(screen.getByRole("region", { name: "Choose your tickets" })).getByText(/Checkout unavailable in this demo/i)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Choose your tickets" })).getByText("Demo only. Nothing is charged or issued.")).toBeInTheDocument();
   });
 });
 
@@ -433,6 +441,7 @@ describe("EventDetailsView tickets panel", () => {
   it("states the booking fee once, from lib/fees.ts, so the copy can't drift from what's charged", () => {
     const { container } = render(<EventDetailsView event={findEvent("neon-static")} demo />);
     const tickets = ticketsPanel(container);
+    fireEvent.click(within(tickets).getByRole("button", { name: "Increase quantity for General admission" }));
     const sentence = describeBookingFeeNote();
     expect(within(tickets).getAllByText(sentence)).toHaveLength(1);
     // And it says what's actually charged today.
@@ -487,7 +496,7 @@ describe("EventDetailsView brand layout (brand-direction-one.md §6.10)", () => 
     const photo = container.querySelector("img, [aria-hidden='true'] svg");
     if (!photo) throw new Error("no photo");
     expect(photo.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(container.querySelector("[data-event-tags] [data-tag='live-music']")).toHaveTextContent("Live music");
+    expect(container.querySelector("[data-event-tags] [data-tag='live-music']")).toHaveTextContent("Music");
     // No date chip on the photo (owner, 27 Nov 2026).
     expect(container.querySelector("[data-date-chip]")).toBeNull();
 
@@ -666,23 +675,26 @@ describe("EventDetailsView Report this event", () => {
 });
 
 describe("EventDetailsView booking info beside the tickets", () => {
-  // The page: tickets, then About, Who's Going, Location and the refund info (owner, 30 Oct 2026).
+  // The page: Who's Going, then the tickets (owner, 24 Dec 2026), About, Location and the refund info.
   function tickets(container: HTMLElement): HTMLElement {
     return container;
   }
 
-  it("orders the page About, Who's Going, Location, then Refunds, with refunds outside the tickets panel", () => {
+  it("orders the page Who's Going, the tickets, About, Location, then Refunds, with refunds outside the tickets panel", () => {
     const { container } = render(<EventDetailsView event={findEvent("neon-static")} demo />);
     const info = container.querySelector("[data-booking-info]");
     if (!info) throw new Error("no booking info");
-    expect(container.querySelector("#tickets")?.contains(info)).toBe(false);
+    const panel = container.querySelector("#tickets");
+    if (!panel) throw new Error("no tickets");
+    expect(panel.contains(info)).toBe(false);
     const about = screen.getByRole("heading", { name: "About this event" });
     // The panel (the "Who’s going?" card is up under Save and Share).
     const going = screen.getByRole("heading", { name: /^Who.s going$/i });
     const location = screen.getByRole("heading", { name: "Location" });
     const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(about, going)).toBe(true);
-    expect(follows(going, location)).toBe(true);
+    expect(follows(going, panel)).toBe(true);
+    expect(follows(panel, about)).toBe(true);
+    expect(follows(about, location)).toBe(true);
     expect(follows(location, info)).toBe(true);
   });
 

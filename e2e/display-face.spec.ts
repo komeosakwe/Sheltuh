@@ -41,8 +41,9 @@ test("the home h1 is Instrument Sans Bold (the 1203 frames' render), read plainl
   expect(await fontFamily(page, "body")).toMatch(/^"Instrument Sans", /);
   expect(await fontFamily(page, "main h2")).toMatch(/^"Instrument Sans", /);
   expect(await fontFamily(page, "main h3")).toMatch(/^"Instrument Sans", /);
-  const search = page.getByRole("combobox", { name: "Search events" });
-  expect(await search.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
+  // The header's place links: Instrument Sans.
+  const discover = page.locator("header").getByRole("link", { name: "Discover", exact: true });
+  expect(await discover.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
   // Eyebrows: Instrument Sans labels in sentence case, normal tracking (the home's "For organisers", "Community").
   const eyebrow = page.locator("main .eyebrow").first();
   expect(await eyebrow.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
@@ -77,7 +78,7 @@ test("the home h1 is Instrument Sans Bold (the 1203 frames' render), read plainl
 const CARD_STARTS_AT = "2027-01-16T06:00:00.000Z";
 const CARD_ENDS_AT = "2027-01-16T09:00:00.000Z";
 
-test("the cards' meta line is Instrument Sans as written, never in capitals; so are their titles", async ({ page }) => {
+test("the cards' meta line is Instrument Sans as written, never in capitals; their titles are Bootzy", async ({ page }) => {
   // The page's clock starts a week before the event, so it's upcoming (with its price) whatever the real date.
   await page.clock.install({ time: Date.parse(CARD_STARTS_AT) - 7 * 24 * 3600_000 });
   // One live event for /events' feed (registered after the catch-all, so it wins).
@@ -110,17 +111,18 @@ test("the cards' meta line is Instrument Sans as written, never in capitals; so 
   const meta = card.locator("[data-card-meta]");
   const where = card.locator("[data-card-where]");
   // Shown and read as written (owner decision, 13 Nov 2026): never SAT 16 JAN · 5PM. Two lines (Round 2 §1.5):
-  // when, then location · venue.
+  // when (in a <time>), then venue, suburb and the state, the city's place until the API has it (search spec, 31 Dec 2026).
   await expect(meta).toHaveText("Sat 16 Jan · 5pm");
   expect(await meta.innerText()).toBe("Sat 16 Jan · 5pm");
-  await expect(where).toHaveText("Carlton, VIC · The Conservatory");
+  await expect(meta.locator("time")).toHaveText("Sat 16 Jan · 5pm");
+  await expect(where).toHaveText("The Conservatory, Carlton, VIC");
   for (const line of [meta, where]) {
     expect(await line.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
     expect(await line.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
     expect(await line.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("400");
     expect(await line.evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toBe("tabular-nums");
   }
-  expect(await card.locator("h3").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
+  expect(await card.locator("h3").evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(BOOTZY);
   // The price is a label inside the card's one link, never its own tab stop.
   const price = card.locator("[data-price-tag]");
   await expect(price).toHaveText(/^A\$/);
@@ -128,7 +130,7 @@ test("the cards' meta line is Instrument Sans as written, never in capitals; so 
 });
 
 test("the brand headlines on /events and /map are Bootzy; an ordinary page title is Instrument Sans", async ({ page }) => {
-  const expected: Record<string, string> = { "/events": "What’s on.", "/map": "Sheltüh near you." };
+  const expected: Record<string, string> = { "/events": "Events in Australia", "/map": "Sheltuh near you." };
   for (const [path, name] of Object.entries(expected)) {
     await page.goto(path);
     const h1 = page.getByRole("heading", { level: 1 });
@@ -141,4 +143,25 @@ test("the brand headlines on /events and /map are Bootzy; an ordinary page title
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   expect(await fontFamily(page, "main h1")).toMatch(/^"Instrument Sans", /);
+});
+
+test("everything in Bootzy has +2% letter spacing, whatever it sits in; on a 390px phone \"Your community.\" keeps to one line", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ["/", "/events", "/map", "/community", "/organisers/apply"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const spacings = await page.locator("body *").evaluateAll((els) =>
+      els
+        .map((el) => getComputedStyle(el))
+        .filter((style) => /^"?bootzy\b/i.test(style.fontFamily))
+        .map((style) => (parseFloat(style.letterSpacing) / parseFloat(style.fontSize)).toFixed(3)),
+    );
+    expect(spacings.length, path).toBeGreaterThan(0);
+    expect([...new Set(spacings)], path).toEqual(["0.020"]);
+  }
+  // The For organisers h1: two lines of 56px, one for each sentence, and nothing past the screen's edge.
+  const h1 = page.getByRole("heading", { level: 1 });
+  expect((await h1.boundingBox())?.height).toBeCloseTo(112, 0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });

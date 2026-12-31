@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import EventArt from "@/components/EventArt";
 import type { EventPoster } from "@/lib/types";
@@ -38,6 +39,12 @@ describe("EventArt", () => {
     const { container } = render(<EventArt poster={poster} title="Neon Static" imageUrl="/events/x.jpg" />);
     expect(container.firstElementChild).toHaveAttribute("aria-hidden", "true");
     expect(container.querySelector("img")).toHaveAttribute("alt", "");
+  });
+
+  it("an alt text for search engines' image results, the box still hidden from assistive tech", () => {
+    const { container } = render(<EventArt poster={poster} title="Neon Static" imageUrl="/events/x.jpg" alt="Neon Static" />);
+    expect(container.querySelector("img")).toHaveAttribute("alt", "Neon Static");
+    expect(container.firstElementChild).toHaveAttribute("aria-hidden", "true");
   });
 
   it("emits short, stable numbers for trig-based patterns, so server and browser render identical HTML (no hydration mismatch)", () => {
@@ -100,6 +107,45 @@ describe("EventArt", () => {
       const photo = render(<EventArt poster={{ ...poster, background: "#000000" }} title="x" imageUrl="/events/x.jpg" />);
       expect(edges(photo.container)).toHaveLength(0);
     });
+  });
+});
+
+// A photo that was `complete` before React attached its handlers, read as 0 px wide: jsdom loads no images, so the
+// browser's answers are stubbed (the real ones: e2e/event-art.spec.ts).
+describe("EventArt with a photo that already reads 0 px wide", () => {
+  const stubs: [string, unknown][] = [
+    ["complete", true],
+    ["currentSrc", "http://localhost/_next/image?url=%2Fevents%2Fx.jpg&w=3840&q=75"],
+    ["naturalWidth", 0],
+  ];
+  const originals = stubs.map(([name]) => [name, Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, name)] as const);
+
+  function stubImage(decode: () => Promise<void>) {
+    for (const [name, value] of stubs) Object.defineProperty(HTMLImageElement.prototype, name, { configurable: true, get: () => value });
+    Object.defineProperty(HTMLImageElement.prototype, "decode", { configurable: true, value: decode });
+  }
+
+  afterEach(() => {
+    for (const [name, descriptor] of [...originals, ["decode", undefined] as const]) {
+      if (descriptor) Object.defineProperty(HTMLImageElement.prototype, name, descriptor);
+      else Reflect.deleteProperty(HTMLImageElement.prototype, name);
+    }
+  });
+
+  it("keeps a loaded photo (decode() resolves): a srcset photo reads 0 while the page is about 1px wide", async () => {
+    stubImage(() => Promise.resolve());
+    const { container } = render(<EventArt poster={poster} title="x" imageUrl="/events/x.jpg" sizes="100vw" />);
+    await act(async () => {});
+    expect(container.querySelector("img")).not.toBeNull();
+    expect(container.querySelector("svg")).toBeNull();
+  });
+
+  it("falls back to the poster art for a photo that had failed (decode() rejects)", async () => {
+    stubImage(() => Promise.reject(new DOMException("The source image cannot be decoded.", "EncodingError")));
+    const { container } = render(<EventArt poster={poster} title="x" imageUrl="/events/x.jpg" sizes="100vw" />);
+    await act(async () => {});
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("svg")).not.toBeNull();
   });
 });
 
@@ -271,13 +317,18 @@ describe("EventArt fit=contain", () => {
     }
   });
 
-  it("an organiser's event photo stays a plain src even with `sizes`: never through the optimizer (its copy would outlive a takedown)", () => {
+  it("an organiser's event photo with `sizes` uses its own sized copies, never the optimizer (its copy would outlive a takedown)", () => {
     const src = "/api/events/5b0e1c8a-3f7d-4e2b-9a61-0c8d7e6f5a4b/image?v=1730000000";
     const { container } = render(<EventArt poster={poster} title="x" imageUrl={src} fit="contain" sizes="100vw" />);
     const img = container.querySelector("img") as HTMLImageElement;
-    expect(img).toHaveAttribute("src", src);
-    expect(img).not.toHaveAttribute("srcset");
-    expect(img).not.toHaveAttribute("sizes");
+    expect(img).toHaveAttribute("src", `${src}&w=1280`);
+    expect(img).toHaveAttribute("srcset", [320, 640, 1280, 1920].map((w) => `${src}&w=${w} ${w}w`).join(", "));
+    expect(img).toHaveAttribute("sizes", "100vw");
+    expect(img.getAttribute("srcset")).not.toContain("/_next/image");
+    // Without `sizes` (an editor's preview): the photo as stored.
+    const plain = render(<EventArt poster={poster} title="x" imageUrl={src} />).container.querySelector("img") as HTMLImageElement;
+    expect(plain).toHaveAttribute("src", src);
+    expect(plain).not.toHaveAttribute("srcset");
   });
 
   it("without `sizes` (an editor preview, a small mark), uses the photo as it is", () => {
@@ -305,5 +356,74 @@ describe("EventArt fit=contain", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("[data-art-backdrop]")).toBeNull();
     expect(container.querySelector("svg")).not.toBeNull();
+  });
+});
+
+describe("EventArt fit=auto on a server-rendered page's main photo: decided before the page's script runs", () => {
+  /** The server's HTML in a document, its inline script not yet run; `run` runs it as the browser would. */
+  function serverHtml(element: React.ReactElement, image: { width: number; height: number; complete: boolean }, box: { width: number; height: number }) {
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(element);
+    document.body.appendChild(container);
+    const boxEl = container.querySelector("div") as HTMLElement;
+    const img = container.querySelector("img") as HTMLImageElement;
+    const script = container.querySelector("script");
+    Object.defineProperty(img, "naturalWidth", { value: image.width, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: image.height, configurable: true });
+    Object.defineProperty(img, "complete", { value: image.complete, configurable: true });
+    Object.defineProperty(img, "currentSrc", { value: "http://localhost/api/events/x/image?v=1&w=640", configurable: true });
+    boxEl.getBoundingClientRect = () => ({ width: box.width, height: box.height }) as DOMRect;
+    const run = () => new Function("document", script?.textContent ?? "")({ currentScript: script });
+    return { container, boxEl, img, script, run };
+  }
+  const hero = <EventArt poster={poster} title="Neon Static" imageUrl="/events/x.jpg" fit="auto" priority />;
+
+  it("a photo much narrower than a phone's strip is marked whole as soon as it has loaded, its backdrop the copy already downloaded", () => {
+    const { boxEl, img, script, run, container } = serverHtml(hero, { width: 1500, height: 1000, complete: false }, { width: 380, height: 180 });
+    expect(script).not.toBeNull();
+    expect(script?.previousElementSibling).toBe(img);
+    const backdrop = boxEl.querySelector<HTMLElement>("[data-art-backdrop]");
+    expect(backdrop).toHaveClass("hidden");
+    run();
+    // Not loaded yet: nothing is decided.
+    expect(boxEl).not.toHaveAttribute("data-art-early");
+    fireEvent.load(img);
+    expect(boxEl).toHaveAttribute("data-art-early", "contain");
+    expect(backdrop?.style.backgroundImage).toContain("w=640");
+    container.remove();
+  });
+
+  it("a portrait poster in a landscape box is marked whole; a photo that fills its box isn't marked", () => {
+    const portrait = serverHtml(hero, { width: 800, height: 1200, complete: true }, { width: 600, height: 400 });
+    portrait.run();
+    expect(portrait.boxEl).toHaveAttribute("data-art-early", "contain");
+    portrait.container.remove();
+    const fills = serverHtml(hero, { width: 1500, height: 1000, complete: true }, { width: 600, height: 400 });
+    fills.run();
+    expect(fills.boxEl).not.toHaveAttribute("data-art-early");
+    expect(fills.boxEl.querySelector<HTMLElement>("[data-art-backdrop]")?.style.backgroundImage).toBe("");
+    fills.container.remove();
+  });
+
+  it("only that photo carries the script: not a card's, a lazy photo's, or anything rendered in the browser", () => {
+    expect(renderToString(<EventArt poster={poster} title="t" imageUrl="/events/x.jpg" fit="poster" priority />)).not.toContain("<script");
+    expect(renderToString(<EventArt poster={poster} title="t" imageUrl="/events/x.jpg" fit="auto" />)).not.toContain("<script");
+    expect(renderToString(<EventArt poster={poster} title="t" fit="auto" priority />)).not.toContain("<script");
+    const { container } = render(hero);
+    expect(container.querySelector("script")).toBeNull();
+  });
+
+  it("once React has decided, the mark is gone and the photo is drawn the same way by React itself", () => {
+    const { container } = render(hero);
+    const box = container.firstElementChild as HTMLElement;
+    const img = container.querySelector("img") as HTMLImageElement;
+    box.setAttribute("data-art-early", "contain");
+    Object.defineProperty(img, "naturalWidth", { value: 1500, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 1000, configurable: true });
+    box.getBoundingClientRect = () => ({ width: 380, height: 180 }) as DOMRect;
+    fireEvent.load(img);
+    expect(box).not.toHaveAttribute("data-art-early");
+    expect(img).toHaveClass("object-contain");
+    expect(container.querySelector("[data-art-backdrop]")).not.toHaveClass("hidden");
   });
 });

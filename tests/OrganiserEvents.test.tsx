@@ -16,8 +16,7 @@ import type { AuthContextValue } from "@/lib/auth/AuthContext";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
 /**
- * The organiser dashboard's Events tab (Latte's frames 433:7341, 492:14821, 492:15144; organiser-dashboard
- * plan OD-5): the filter chips and their counts, each stage's pill (drawn and undrawn), what the old list
+ * The organiser dashboard's Events tab (docs/design/organiser-dashboard.md): the filter chips and their counts, each stage's pill (drawn and undrawn), what the old list
  * said kept on the card (Sheltüh's note, next steps, payouts), the card's other actions, and the undrawn
  * states (no events, an empty filter, loading, error, more than a page).
  */
@@ -31,7 +30,7 @@ vi.mock("@/lib/api/organiser-summary", () => ({
   getOrganiserEventsSummary: (...args: unknown[]) => getOrganiserEventsSummary(...args),
 }));
 
-type Organiser = Pick<OrganiserRecord, "organiserId" | "status" | "displayName" | "payoutsEnabled" | "logoUrl">;
+type Organiser = Pick<OrganiserRecord, "organiserId" | "status" | "displayName" | "payoutsEnabled" | "logoUrl" | "eventReviewRequired">;
 const APPROVED: Organiser = {
   organiserId: "org-1",
   status: "approved",
@@ -145,18 +144,22 @@ describe("Events tab — the drawn page", () => {
     expect(create).not.toHaveAttribute("aria-current");
   });
 
-  it("the chips: All · 6, Live · 3, Drafts · 2, Past · 1, the chosen one pressed", async () => {
+  it("the chips: All · 6, Needs action · 0, Live · 3, Drafts · 2, Past · 1, the chosen one pressed", async () => {
     getOrganiserEventsSummary.mockResolvedValue(page(LATTE));
     renderEvents();
     await loaded();
     const group = screen.getByRole("group", { name: "Filter events" });
     const chips = within(group).getAllByRole("button");
-    expect(chips.map((chip) => chip.textContent)).toEqual(["All · 6", "Live · 3", "Drafts · 2", "Past · 1"]);
+    expect(chips.map((chip) => chip.textContent)).toEqual(["All · 6", "Needs action · 0", "Live · 3", "Drafts · 2", "Past · 1"]);
+    // One row that scrolls sideways, not a second line; each button 44px tall round its chip.
+    expect(group).toHaveClass("overflow-x-auto", "no-scrollbar");
+    expect(group).not.toHaveClass("flex-wrap");
+    for (const chip of chips) expect(chip).toHaveClass("min-h-11");
     // One span inside, so the chip's gap doesn't widen the spaces round the dot.
     expect(chips.every((chip) => chip.children.length === 1)).toBe(true);
-    expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
+    expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false", "false"]);
     // The dot isn't read: "Live 3".
-    expect(chips[1]).toHaveAccessibleName("Live 3");
+    expect(chips[2]).toHaveAccessibleName("Live 3");
   });
 
   it("a chip asks for its filter, shows it, says so, and puts it in the address bar", async () => {
@@ -234,29 +237,52 @@ describe("Events tab — the drawn page", () => {
       ["Here & Now", "Live", "pop-up", "86 / 120 sold · A$2,230", "Manage"],
       ["Open Studio", "Live", "pop-up", "12 / 40 sold · Free", "Manage"],
       ["Zine Fair", "Sold out", "theatre", "140 / 140 sold · A$3,080", "Manage"],
-      ["Late Night Listening", "Draft", "neutral", "0 / 80 sold · —", "Continue"],
-      ["Print Club", "Draft", "neutral", "0 / 30 sold · —", "Continue"],
-      ["Summer Sessions", "Ended", "neutral", "96 / 100 sold · A$1,920", "Manage"],
+      ["Late Night Listening", "Draft", "grey", "0 / 80 sold · —", "Continue"],
+      ["Print Club", "Draft", "grey", "0 / 30 sold · —", "Continue"],
+      ["Summer Sessions", "Ended", "grey", "96 / 100 sold · A$1,920", "Manage"],
     ];
     for (const [title, pill, tag, sales, action] of expected) {
       const c = card(title);
-      expect(within(c).getByText(pill, { selector: "[data-status-pill]" })).toHaveAttribute("data-tag", tag);
+      const shown = within(c).getByText(pill, { selector: "[data-status-pill]" });
+      // Grey is surface/muted, not a tag tint (FINAL 816:38087).
+      if (tag === "grey") expect(shown).toHaveAttribute("data-status-pill", "grey");
+      else expect(shown).toHaveAttribute("data-tag", tag);
       expect(c).toHaveTextContent(sales);
       expect(within(c).getByRole("link", { name: `${action} ${title}` })).toHaveAttribute(
         "href",
         `/dashboard/${(LATTE.find((e) => e.title === title) as OrganiserEventSummary).eventId}`,
       );
+      // The action is drawn too; the link named with the event covers the card.
+      expect(within(c).getByText(`${action} →`)).toHaveAttribute("aria-hidden", "true");
+      expect(within(c).getAllByRole("link")).toHaveLength(1);
     }
     expect(card("Here & Now")).toHaveTextContent("Sat 21 Nov · Interconnect Studio");
     expect(card("Summer Sessions")).toHaveTextContent("Sun 18 Oct · Coburg");
-    // A draft without a photo: the cream block.
-    expect(card("Print Club").querySelector("[data-card-image]")).toHaveAttribute("data-card-image", "none");
-    // A published event (Live, Sold out, Ended) says it's live and how to change it, as the list did; a draft adds nothing.
-    for (const title of ["Here & Now", "Open Studio", "Zine Fair", "Summer Sessions"]) {
-      expect(card(title)).toHaveTextContent("Live on Sheltüh. Contact Sheltüh to change it.");
-      expect(within(card(title)).getByRole("link", { name: "Contact Sheltüh" })).toHaveAttribute("href", "mailto:support@sheltuh.com.au");
+    // How much is sold, on the bar: 86 of 120, all of 140, none.
+    const fill = (title: string) => card(title).querySelector<HTMLElement>("[data-progress-fill]")?.style.width;
+    expect(parseFloat(fill("Here & Now") ?? "")).toBeCloseTo(71.67, 1);
+    expect(fill("Zine Fair")).toBe("100%");
+    expect(fill("Print Club")).toBe("0%");
+    // The photo is a small square at the left, before the words; the date and place are Regular Instrument Sans.
+    const image = card("Here & Now").firstElementChild;
+    expect(image?.querySelector("img")).toHaveAttribute("src", "/x.jpg");
+    expect(image).toHaveClass("size-[72px]", "rounded-control");
+    const meta = within(card("Here & Now")).getByText("Sat 21 Nov · Interconnect Studio");
+    expect(meta).toHaveClass("dash-body-s");
+    expect(meta.className).not.toMatch(/mono|font-/);
+    // The pill is the small one.
+    expect(within(card("Here & Now")).getByText("Live")).toHaveClass("min-h-5", "font-normal");
+    // A draft without a photo, or one that won't load: the event's generated art.
+    expect(card("Print Club").querySelector("img")).toBeNull();
+    expect(card("Print Club").firstElementChild?.querySelector("svg")).toBeInTheDocument();
+    fireEvent.error(image?.querySelector("img") as HTMLImageElement);
+    expect(card("Here & Now").querySelector("img")).toBeNull();
+    expect(card("Here & Now").firstElementChild?.querySelector("svg")).toBeInTheDocument();
+    // The FINAL card has no extra lines and no menu: nothing under the bar but its foot.
+    for (const e of LATTE) {
+      expect(card(e.title).querySelector("[data-card-details]")).toBeNull();
+      expect(within(card(e.title)).queryByRole("button")).toBeNull();
     }
-    for (const title of ["Late Night Listening", "Print Club"]) expect(card(title).querySelector("[data-card-details]")).toBeNull();
     // Its "—" is read as words.
     expect(within(card("Print Club")).getByText("—")).toHaveAttribute("aria-hidden", "true");
     expect(within(card("Print Club")).getByText("nothing sold yet")).toHaveClass("sr-only");
@@ -264,11 +290,12 @@ describe("Events tab — the drawn page", () => {
 });
 
 describe("Events tab — what the list always said, kept on the card", () => {
-  it("the undrawn states in the same pill, with Sheltüh's note and the next step", async () => {
+  it("in review, changes needed and unpublished: their pill and FINAL 807:11451's foot (Sheltüh's note, the next step)", async () => {
     getOrganiserEventsSummary.mockResolvedValue(
       page([
         event("evt-review", "Late Bloom Markets", "in_review"),
-        event("evt-back", "Tape Swap", "changes_needed", { rejectionReason: "Add the venue's accessibility details." }),
+        event("evt-back", "Tape Swap", "changes_needed", { rejectionReason: "Venue address missing" }),
+        event("evt-back2", "Night Owls", "changes_needed"),
         event("evt-down", "Rooftop Sessions", "unpublished", { rejectionReason: "The date has passed." }),
         event("evt-down2", "Basement Nights", "unpublished"),
       ]),
@@ -277,20 +304,62 @@ describe("Events tab — what the list always said, kept on the card", () => {
     await loaded();
     const review = card("Late Bloom Markets");
     expect(within(review).getByText("In review", { selector: "[data-status-pill]" })).toHaveAttribute("data-tag", "fashion");
-    expect(review).toHaveTextContent("Sheltüh is checking it before it goes live. You can’t edit it until then.");
-    expect(within(review).getByRole("link", { name: "Manage Late Bloom Markets" })).toBeInTheDocument();
+    expect(review).toHaveTextContent("Sent for review · usually 1 business day");
+    expect(within(review).getByRole("link", { name: "View Late Bloom Markets" })).toHaveAttribute("href", "/dashboard/evt-review");
 
     const back = card("Tape Swap");
     expect(within(back).getByText("Changes needed", { selector: "[data-status-pill]" })).toHaveAttribute("data-tag", "theatre");
-    expect(back.querySelector("[data-rejection-reason]")).toHaveTextContent("Sheltüh’s note: Add the venue's accessibility details.");
-    expect(back).toHaveTextContent("Make the changes Sheltüh asked for, then send it for review again.");
-    expect(within(back).getByRole("link", { name: "Continue Tape Swap" })).toHaveAttribute("href", "/dashboard/evt-back");
+    expect(back).toHaveTextContent("Venue address missing");
+    expect(within(back).getByRole("link", { name: "Fix and resubmit Tape Swap" })).toHaveAttribute("href", "/dashboard/evt-back");
+    // With no note, it says Sheltüh asked for changes.
+    expect(card("Night Owls")).toHaveTextContent("Sheltüh asked for changes");
 
     const down = card("Rooftop Sessions");
-    expect(within(down).getByText("Unpublished", { selector: "[data-status-pill]" })).toHaveAttribute("data-tag", "neutral");
-    expect(down.querySelector("[data-rejection-reason]")).toHaveTextContent("Sheltüh’s note: The date has passed.");
-    expect(down).toHaveTextContent("Taken off Sheltüh. Edit it, then send it for review.");
-    expect(card("Basement Nights").querySelector("[data-rejection-reason]")).toBeNull();
+    expect(within(down).getByText("Unpublished", { selector: "[data-status-pill]" })).toHaveAttribute("data-status-pill", "grey");
+    expect(down).toHaveTextContent("The date has passed.");
+    expect(within(down).getByRole("link", { name: "Continue Rooftop Sessions" })).toBeInTheDocument();
+    expect(card("Basement Nights")).toHaveTextContent("Taken off Sheltüh");
+  });
+
+  it("Needs action: in review, changes needed and unpublished, counted from the stages and picked from the drafts", async () => {
+    const counts: OrganiserEventCounts = {
+      ...COUNTS,
+      all: 8,
+      drafts: 4,
+      byStage: { ...COUNTS.byStage, in_review: 1, changes_needed: 1 },
+    };
+    const drafts = [
+      event("evt-late", "Late Night Listening", "changes_needed"),
+      event("evt-print", "Print Club", "in_review"),
+      event("evt-d", "Plain Draft", "draft"),
+    ];
+    getOrganiserEventsSummary.mockResolvedValue(page(drafts, { counts }));
+    renderEvents();
+    await loaded();
+    const chip = screen.getByRole("button", { name: "Needs action 2" });
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(window.location.search).toBe("?filter=needs_action");
+    await waitFor(() => expect(document.querySelectorAll("[data-org-event-card]")).toHaveLength(2));
+    expect(getOrganiserEventsSummary).toHaveBeenLastCalledWith(expect.any(Function), expect.objectContaining({ filter: "drafts" }));
+    expect(screen.queryByRole("heading", { name: "Plain Draft" })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Showing 2 events that need action.");
+  });
+
+  it("Needs action: a first page of plain drafts reads on until it finds one, so later ones aren't hidden", async () => {
+    const counts: OrganiserEventCounts = { ...COUNTS, all: 8, drafts: 4, byStage: { ...COUNTS.byStage, changes_needed: 1 } };
+    getOrganiserEventsSummary.mockResolvedValue(page([event("evt-d", "Plain Draft", "draft")], { counts }));
+    renderEvents();
+    await loaded();
+    getOrganiserEventsSummary.mockReset();
+    getOrganiserEventsSummary
+      .mockResolvedValueOnce(page([event("evt-d", "Plain Draft", "draft")], { counts, nextCursor: "c1" }))
+      .mockResolvedValueOnce(page([event("evt-late", "Late Night Listening", "changes_needed")], { counts }));
+    fireEvent.click(screen.getByRole("button", { name: "Needs action 1" }));
+    await waitFor(() => expect(document.querySelectorAll("[data-org-event-card]")).toHaveLength(1));
+    expect(screen.getByRole("heading", { name: "Late Night Listening" })).toBeInTheDocument();
+    expect(getOrganiserEventsSummary).toHaveBeenLastCalledWith(expect.any(Function), expect.objectContaining({ filter: "drafts", cursor: "c1" }));
+    expect(document.querySelector("[data-events-empty]")).toBeNull();
   });
 
   it("a paid draft while payouts aren't set up: set up payouts first (not a free one, not once they're set up)", async () => {
@@ -308,8 +377,10 @@ describe("Events tab — what the list always said, kept on the card", () => {
     expect(card("dad")).toHaveTextContent("Paid tickets: set up payouts before you publish it.");
     expect(within(card("dad")).getByRole("link", { name: "set up payouts" })).toHaveAttribute("href", "/dashboard/payouts");
     for (const title of ["Free Jam", "Neon Static", "Elsewhere"]) expect(card(title)).not.toHaveTextContent("Paid tickets:");
-    // And the page-wide note.
-    expect(document.querySelector("[data-payouts-note]")).toHaveTextContent("Set up payouts before publishing paid events.");
+    // No page-wide note: FINAL 807:11451 / 807:11661 draw none (the card's line says it where it matters).
+    expect(document.querySelector("[data-payouts-note]")).toBeNull();
+    // The line's link sits above the link that covers the card.
+    expect(card("dad").querySelector("[data-card-details]")?.parentElement).toHaveClass("relative", "z-10");
     // An event sold elsewhere has no Sheltüh sales and no bar.
     expect(card("Elsewhere")).toHaveTextContent("Tickets sold elsewhere");
     expect(card("Elsewhere").querySelector("[data-progress-bar]")).toBeNull();
@@ -322,60 +393,50 @@ describe("Events tab — what the list always said, kept on the card", () => {
     expect(card("dad")).not.toHaveTextContent("Paid tickets:");
     expect(document.querySelector("[data-payouts-note]")).toBeNull();
   });
+});
 
-  it("the card's other actions behind ···, as each applies, named with the event", async () => {
-    getOrganiserEventsSummary.mockResolvedValue(
-      page([
-        event("evt-live", "Neon Static", "live"),
-        event("evt-ext", "Elsewhere", "live", { ticketingMode: "external" }),
-        event("evt-draft", "dad", "draft"),
-      ]),
-    );
-    renderEvents();
-    await loaded();
-    const menuOf = (title: string) => {
-      fireEvent.click(within(card(title)).getByRole("button", { name: `More for ${title}` }));
-      const menu = screen.getByRole("menu", { name: `More for ${title}` });
-      const items = within(menu).getAllByRole("menuitem").map((item) => [item.textContent, item.getAttribute("href")]);
-      fireEvent.keyDown(menu, { key: "Escape" });
-      return items;
-    };
-    expect(menuOf("Neon Static")).toEqual([
-      ["View public page", "/events/evt-live"],
-      ["QR code", "/dashboard/events/evt-live/qr"],
-      ["Orders", "/dashboard/events/evt-live/orders"],
-      ["Analytics", "/dashboard/events/evt-live/analytics"],
-      ["Check-in", "/dashboard/evt-live/check-in"],
-    ]);
-    expect(menuOf("Elsewhere")).toEqual([
-      ["View public page", "/events/evt-ext"],
-      ["QR code", "/dashboard/events/evt-ext/qr"],
-      ["Analytics", "/dashboard/events/evt-ext/analytics"],
-    ]);
-    expect(menuOf("dad")).toEqual([["Analytics", "/dashboard/events/evt-draft/analytics"]]);
-  });
-
-  it("asks for a logo while there isn't one, linking to the Profile page's logo field", async () => {
-    organiser = { ...APPROVED, logoUrl: undefined };
-    getOrganiserEventsSummary.mockResolvedValue(page(LATTE));
-    renderEvents();
-    await loaded();
-    const prompt = document.querySelector<HTMLElement>("[data-logo-prompt]");
-    expect(prompt).toHaveTextContent("Add your logo");
-    expect(within(prompt as HTMLElement).getByRole("link", { name: "Add logo" })).toHaveAttribute("href", "/dashboard/profile#logo");
+describe("Events tab — the filter row's scroll", () => {
+  it("brings the chosen filter into view, sideways only", async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      // The row is 390 wide; Past sits past its edge, at 400 to 470.
+      if (this.getAttribute("data-events-filter") === "past") return new DOMRect(400, 0, 70, 44);
+      if (this.getAttribute("role") === "group") return new DOMRect(0, 0, 390, 44);
+      return new DOMRect(0, 0, 60, 44);
+    });
+    const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    getOrganiserEventsSummary.mockReturnValue(new Promise(() => {}));
+    renderEvents("past");
+    expect(screen.getByRole("group", { name: "Filter events" }).scrollLeft).toBe(240);
+    expect(scrolled).not.toHaveBeenCalled();
+    rect.mockRestore();
+    scrolled.mockRestore();
   });
 });
 
 describe("Events tab — undrawn states", () => {
-  it("no events at all: Create your first event, and no chips or header button", async () => {
+  it("no events at all (FINAL 807:11661): Create your first event with Create event, and no chips", async () => {
     getOrganiserEventsSummary.mockResolvedValue(
       page([], { counts: { all: 0, live: 0, drafts: 0, past: 0, byStage: { ...COUNTS.byStage, live: 0, sold_out: 0, ended: 0, draft: 0 } } }),
     );
     renderEvents();
-    expect(await screen.findByRole("heading", { level: 2, name: "No events yet" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Create your first event" })).toHaveAttribute("href", "/dashboard/new");
-    expect(screen.queryByRole("link", { name: "Create event" })).toBeNull();
+    expect(await screen.findByRole("heading", { level: 2, name: "Create your first event" })).toBeInTheDocument();
+    expect(screen.getByText("Add your details and tickets, then publish.")).toBeInTheDocument();
+    // The head's and the block's, both to the new-event page.
+    const creates = screen.getAllByRole("link", { name: "Create event" });
+    expect(creates).toHaveLength(2);
+    for (const link of creates) expect(link).toHaveAttribute("href", "/dashboard/new");
     expect(screen.queryByRole("group", { name: "Filter events" })).toBeNull();
+  });
+
+  it("no events yet, for an organiser whose events Sheltüh checks first: says so", async () => {
+    organiser = { ...APPROVED, eventReviewRequired: true };
+    getOrganiserEventsSummary.mockResolvedValue(
+      page([], { counts: { all: 0, live: 0, drafts: 0, past: 0, byStage: { ...COUNTS.byStage, live: 0, sold_out: 0, ended: 0, draft: 0 } } }),
+    );
+    renderEvents();
+    expect(
+      await screen.findByText("Add your details and tickets, then submit it. We review it within 1 business day."),
+    ).toBeInTheDocument();
   });
 
   it("an empty filter says so in its own words", async () => {

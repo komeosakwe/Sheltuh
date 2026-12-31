@@ -16,13 +16,25 @@ import type { SheltuhEvent } from "@/lib/types";
  * position is read from the data attributes on its container, and navigator.geolocation is a mock.
  */
 
+/** Each address the map writes (history.replaceState). */
 const replace = vi.fn();
+/** Navigating with the router: the map never does for its own address. */
+const navigate = vi.fn();
 let params = new URLSearchParams();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace, push: vi.fn() }),
+  useRouter: () => ({ replace: navigate, push: navigate }),
   usePathname: () => "/map",
   useSearchParams: () => params,
 }));
+
+const replaceState = window.history.replaceState.bind(window.history);
+beforeEach(() => {
+  replaceState(null, "", "/map");
+  vi.spyOn(window.history, "replaceState").mockImplementation((state, title, url) => {
+    replace(String(url));
+    replaceState(state, title, url);
+  });
+});
 
 let mockEvents: SheltuhEvent[] = [];
 vi.mock("@/lib/data", async (importOriginal) => {
@@ -853,8 +865,8 @@ describe("Near me puts the nearest events first and frames them", () => {
     await waitFor(() => expect(listedTitles()).toEqual(["Fitzroy Gig", "Footscray Gig"]));
     let rows = Array.from(document.querySelectorAll("[data-scene-row]"));
     // Fitzroy is about 2 km from the CBD, Footscray about 6 (approximate, short).
-    expect(rows[0]).toHaveTextContent(/Live music · 2\.\d km away/);
-    expect(rows[1]).toHaveTextContent(/Live music · [4-6]\.\d km away/);
+    expect(rows[0]).toHaveTextContent(/Music · 2\.\d km away/);
+    expect(rows[1]).toHaveTextContent(/Music · [4-6]\.\d km away/);
     expect(document.querySelector("[data-map-count]")).toHaveTextContent(/^2 upcoming events within 25 km of Melbourne$/);
     expect(
       screen.getAllByText("2 upcoming events matching your filters within 25 km of Melbourne").some((el) => el.getAttribute("role") === "status"),
@@ -866,7 +878,7 @@ describe("Near me puts the nearest events first and frames them", () => {
     fireEvent.click(within(further).getByRole("button", { name: "Show all of Australia" }));
     await waitFor(() => expect(listedTitles()).toEqual(["Fitzroy Gig", "Footscray Gig", "Sydney Show"]));
     rows = Array.from(document.querySelectorAll("[data-scene-row]"));
-    expect(rows[2]).toHaveTextContent(/Live music · 7\d\d km away/);
+    expect(rows[2]).toHaveTextContent(/Music · 7\d\d km away/);
     expect(screen.getAllByText(/3 upcoming events matching your filters, nearest first/).length).toBeGreaterThan(0);
     expect(document.querySelector("[data-further-away]")).toBeNull();
     // The position is only in this page's memory.

@@ -221,7 +221,7 @@ describe("SearchBar suggestions", () => {
     expect(groups.map((group) => group.getAttribute("aria-labelledby") && document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent)).toEqual([
       "Categories",
     ]);
-    expect(within(list()).getAllByRole("option").map((option) => option.textContent)).toEqual(["Live music", "Art", "Workshops", "Pop-ups", "Theatre"]);
+    expect(within(list()).getAllByRole("option").map((option) => option.textContent)).toEqual(["Fashion", "Art", "Music", "Pop Ups", "Third Spaces"]);
   });
 
   it("suggests the events the page passes under “Coming up”", () => {
@@ -273,7 +273,7 @@ describe("SearchBar suggestions", () => {
     fireEvent.keyDown(field(), { key: "ArrowDown" });
     fireEvent.keyDown(field(), { key: "ArrowDown" });
     expect(fireEvent.keyDown(field(), { key: "Enter" })).toBe(false);
-    expect(assign).toHaveBeenCalledWith("/events?category=art");
+    expect(assign).toHaveBeenCalledWith("/art");
   });
 
   it("a click opens the suggestion (an event opens its page), and the press doesn't take focus from the field", () => {
@@ -311,11 +311,11 @@ describe("SearchBar suggestions", () => {
     expect(panel?.parentElement?.lastElementChild).toBe(panel);
   });
 
-  it("in the header, floats under the bar only from xl, where the bar is inline (below it, the list stays in the sheet's flow)", () => {
+  it("in the header, floats under the bar from lg too, where the icon grows into the inline bar (below it, the list stays in the sheet's flow)", () => {
     render(<SearchBar inHeader />);
     const panel = list().closest("[data-search-suggestions]");
-    expect(panel).toHaveClass("xl:absolute", "xl:top-full");
-    expect(panel).not.toHaveClass("lg:absolute");
+    expect(panel).toHaveClass("lg:absolute", "lg:top-full");
+    expect(panel?.className).not.toMatch(/\bxl:/);
   });
 });
 

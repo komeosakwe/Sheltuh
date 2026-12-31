@@ -2,11 +2,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SeatPicker from "@/components/seating/SeatPicker";
+import { takeSharePrompt } from "@/lib/share-prompt";
 import { ApiError } from "@/lib/api/client";
 import { SAMPLE_SEAT_MAPS } from "@/lib/sample-seat-maps";
 import { sampleEvents } from "@/lib/sample-events";
 import { encodeAvailability } from "@/lib/seating/availability";
-import type { SeatMapTemplate } from "@/lib/seating/template";
+import { flattenSeats, type SeatMapTemplate } from "@/lib/seating/template";
 import type { SheltuhEvent } from "@/lib/types";
 import { typeName } from "./test-utils/buyerName";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
@@ -213,7 +214,11 @@ describe("seat page: summary (§5.10; ACCC all-inclusive prices)", () => {
     expect(status()).toHaveTextContent("Removed North, Row A, Seat 1. 1 seat, total A$37.60 incl. booking fees.");
     fireEvent.click(screen.getByRole("button", { name: "Remove North, Row A, Seat 2" }));
     expect(screen.getByRole("heading", { name: "Your seats" })).toHaveFocus();
-    expect(screen.getByText("No seats chosen yet. Choose up to 10 seats.")).toBeInTheDocument();
+    // Nothing chosen: just what to do, with no zeros (minimalism audit, fan #40).
+    expect(screen.getByText("Choose up to 10 seats.")).toBeInTheDocument();
+    expect(screen.queryByText("Ticket face value")).toBeNull();
+    expect(screen.queryByText("Total")).toBeNull();
+    expect(screen.queryByText("0 seats")).toBeNull();
   });
 
   it("on phones the summary is a sheet opened from the seat bar, which takes focus", () => {
@@ -284,7 +289,7 @@ describe("seat page: checkout (§5.11)", () => {
     // The notice is said once, after the email field (both fields it's about).
     expect(name).toHaveAccessibleDescription("");
     expect(screen.getByLabelText("Email for your tickets")).toHaveAccessibleDescription(
-      "Tickets are sent here. Your name and email are shared with the organiser of this event.",
+      "Your name and email are shared with the organiser of this event.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
     expect(createSeatedCheckout).not.toHaveBeenCalled();
@@ -370,6 +375,23 @@ describe("seat page: checkout (§5.11)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Checkout" }));
     });
     expect(await screen.findByRole("alert")).toHaveTextContent("You’ve tried to hold seats a lot in a short time. Wait a few minutes and try again.");
+  });
+
+  it.each([
+    "There have been a lot of free bookings from your connection. Sign in and book with your account's email, or try again later.",
+    "There have been a lot of bookings with this email address from your connection. Check its inbox and spam folder, or try again in an hour.",
+  ])("a guest over a free-booking limit is told which, in the server's words, not that they held seats: %s", async (message) => {
+    createSeatedCheckout.mockRejectedValue(new ApiError(429, message, undefined, { code: "client_rate_limited" }));
+    const free: SheltuhEvent = { ...live, ticketTypes: live.ticketTypes?.map((type) => ({ ...type, priceCents: 0 })) };
+    renderPicker({ event: free, mode: "live" });
+    showList();
+    fireEvent.click(within(row("North, Row A")).getByRole("checkbox", { name: /^Seat 1, / }));
+    await act(async () => {
+      typeName();
+      fireEvent.click(screen.getByRole("button", { name: "Free tickets" }));
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("alert")).not.toHaveTextContent("hold seats");
   });
 
   it("preview: checkout is off and labelled as a preview", () => {
@@ -543,7 +565,7 @@ describe("seat page: availability polling (§5.2)", () => {
     getSeatAvailability.mockResolvedValue(availability(sample.unavailable));
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(getSeatAvailability).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("No seats chosen yet. Choose up to 10 seats.")).toBeInTheDocument();
+    expect(screen.getByText("Choose up to 10 seats.")).toBeInTheDocument();
   });
 
   it("every seat taken and the event sold out: the waitlist", () => {
@@ -560,6 +582,40 @@ describe("seat page: availability polling (§5.2)", () => {
     expect(regions[0]).toBeEmptyDOMElement();
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(regions[0]).toHaveTextContent("Availability couldn’t be updated. Seats may already be taken.");
+  });
+
+  it("removing a seat just as a poll shows still moves focus to the next remove button", async () => {
+    getSeatAvailability.mockResolvedValue(availability(sample.unavailable));
+    const { container } = renderPicker({ event: live, mode: "live", poll: {} });
+    showList();
+    fireEvent.click(within(row("North, Row A")).getByRole("checkbox", { name: /^Seat 1, / }));
+    fireEvent.click(within(row("North, Row A")).getByRole("checkbox", { name: /^Seat 2, / }));
+    // Another seat (not one of these) is taken meanwhile, so the poll changes the page.
+    const listed = [...container.querySelectorAll<HTMLElement>("[data-seat-id]")].map((el) => el.dataset.seatId);
+    const taken = flattenSeats(sample.template).find((seat) => !seat.id.startsWith("N-A") && listed.includes(seat.id));
+    getSeatAvailability.mockResolvedValue(availability([...sample.unavailable, taken?.position ?? -1]));
+    // Resume as soon as the poll's answer is in the DOM: a microtask after React's commit,
+    // before its passive effects (a later scheduler task) have run. A press landing in that
+    // gap (a busy machine, a slow phone) is the next click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const polled = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(container, { childList: true, subtree: true, attributes: true, characterData: true });
+      });
+      vi.advanceTimersByTime(10_000);
+      await polled;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(getSeatAvailability).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Remove North, Row A, Seat 1" }));
+    // Not waitFor: its timeout is a faked setTimeout here. The click's effects have run by now.
+    expect(screen.getByRole("button", { name: "Remove North, Row A, Seat 2" })).toHaveFocus();
   });
 });
 
@@ -659,6 +715,8 @@ describe("seat page: usage analytics", () => {
     expect(track).toHaveBeenCalledTimes(1);
     expect(track).toHaveBeenCalledWith("checkout_started", { event_slug: event.slug, ticket_count: 1, has_support: false, free: false });
     expect(rememberCheckoutStarted).toHaveBeenCalledWith(result);
+    // And its page opens on the share prompt.
+    expect(takeSharePrompt(result.orderId)).toBe(true);
     expect(JSON.stringify(track.mock.calls)).not.toContain("ord_");
     quiet.mockRestore();
   });

@@ -52,6 +52,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await reset();
   api = new TestApi(api.db);
+  // Paying in the app is dark-launched (lib/server/payment-sheet-flag.ts): on for these tests.
+  vi.stubEnv("APP_PAYMENT_SHEET", "1");
   admin = await signUpAdmin(api);
   organiser = await approvedOrganiser(api, admin);
   // One session per order, named after it, so each Stripe call can be traced to its order.
@@ -63,9 +65,11 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
-const PAID = [{ id: "ga", name: "GA", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 }];
+// Room for the many pending orders a test makes: each paid checkout holds its tickets (general admission holds).
+const PAID = [{ id: "ga", name: "GA", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 40 }];
 const FREE = [{ id: "rsvp", name: "RSVP", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 5 }];
 
 async function paidEvent(overrides: Record<string, unknown> = {}): Promise<EventRecord> {
@@ -102,6 +106,10 @@ async function age(orderId: string, minutes: number) {
   ]);
   await api.db.query(
     `update public.event_seats set hold_expires_at = hold_expires_at - make_interval(secs => $2::float8) where hold_order_id = $1`,
+    [orderId, minutes * 60],
+  );
+  await api.db.query(
+    `update private.ticket_holds set expires_at = expires_at - make_interval(secs => $2::float8) where order_id = $1`,
     [orderId, minutes * 60],
   );
 }
@@ -151,6 +159,24 @@ const notFound = () =>
   });
 const notExpirable = () =>
   new Stripe.errors.StripeInvalidRequestError({ message: "Only Checkout Sessions with a status of open can be expired.", type: "invalid_request_error" });
+
+describe("the payment page when Stripe can't answer", () => {
+  it.each([
+    ["can't be reached", () => stripeDown()],
+    ["fails itself", () => new Stripe.errors.StripeAPIError({ message: "oops", type: "api_error", statusCode: 500 })],
+  ])("%s: 503 with a code and Retry-After, the order untouched, and the next read opens it", async (_name, failure) => {
+    const { orderId } = await gaOrder();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    api.stripe.checkout.sessions.retrieve.mockRejectedValueOnce(failure());
+    const res = await payment(orderId);
+    expect([res.status, res.body.code]).toEqual([503, "payment_provider_unavailable"]);
+    expect(res.body.error).toContain("payment provider");
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(warn.mock.calls.flat().join(" ")).not.toContain(orderId);
+    expect((await order(orderId)).status).toBe("pending");
+    expect((await payment(orderId)).status).toBe(200);
+  });
+});
 
 // ---------------------------------------------------------------------------
 // The timings
@@ -497,6 +523,7 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
       leaseLost: 0,
       gaveUp: 0,
       staleComplete: 0,
+      holdsHigh: 0,
     });
     expect(expireCalls().sort()).toEqual([sessions.ga, sessions.seated].sort());
     // Bounded: each Stripe call has the sweeper's timeout and no automatic retry.
@@ -523,6 +550,33 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
     expect(await api.db.query(`select order_id from private.checkout_expiry_checks`)).toEqual([]);
   });
 
+  it("web sessions and the app's payment intents in one run: each closed its own way (expired, or cancelled)", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const event = await paidEvent();
+    const web = (await gaOrder(event, 1)).orderId;
+    const app = await checkout(event.eventId, {
+      lineItems: [{ ticketTypeId: "ga", quantity: 1 }],
+      paymentUi: "payment_sheet",
+      buyerEmail: "fan@example.com",
+      buyerName: "Zoë Smith",
+    });
+    expect(app.status).toBe(201);
+    const appId = app.body.orderId as string;
+    const pi = await sessionOf(appId);
+    expect(pi).toMatch(/^pi_/);
+    await age(web, CHECKOUT_PAY_MINUTES + 1);
+    await age(appId, CHECKOUT_PAY_MINUTES + 1);
+
+    expect(await runCheckoutExpiry(api.deps)).toMatchObject({ claimed: 2, released: 2, complete: 0, failed: 0 });
+    expect(expireCalls()).toEqual([await sessionOf(web)]);
+    expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledTimes(1);
+    expect(api.stripe.paymentIntents.cancel).toHaveBeenCalledWith(pi, { cancellation_reason: "abandoned" }, CHECKOUT_EXPIRY_STRIPE_REQUEST);
+    expect((await order(web)).status).toBe("failed");
+    expect((await order(appId)).status).toBe("failed");
+    // Cleaned up, nothing left for a second run.
+    expect((await runCheckoutExpiry(api.deps)).claimed).toBe(0);
+  });
+
   it("idempotent: a second run finds nothing and asks Stripe nothing", async () => {
     const { orderId } = await gaOrder();
     await age(orderId, 16);
@@ -538,6 +592,7 @@ describe("the sweeper (GET /api/cron/checkout-expiry)", () => {
       leaseLost: 0,
       gaveUp: 0,
       staleComplete: 0,
+      holdsHigh: 0,
     });
     expect(api.stripe.checkout.sessions.expire).not.toHaveBeenCalled();
     expect(api.stripe.checkout.sessions.retrieve).not.toHaveBeenCalled();

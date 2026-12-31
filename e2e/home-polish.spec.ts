@@ -126,32 +126,21 @@ for (const theme of ["light", "dark"] as const) {
 test.describe("the home's ways on, at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("a category chip filters the home's listings in place: pressed, the page's address unchanged, only its events listed", async ({ page }) => {
+  test("a category chip opens its Australia page: a plain link, with no selected state on the home", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
-    const row = page.getByRole("group", { name: "Browse by category" });
-    await expect(row.getByRole("button", { name: "All events", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
-    const art = row.getByRole("button", { name: "Art" });
-    // The dev server may still be hydrating the page: press until the chip responds (never twice once it has).
-    await expect(async () => {
-      if ((await art.getAttribute("aria-pressed")) !== "true") await art.click();
-      await expect(art).toHaveAttribute("aria-pressed", "true", { timeout: 1_000 });
-    }).toPass({ timeout: 30_000 });
-    await expect(row.getByRole("button", { name: "All events", exact: true })).toHaveAttribute("aria-pressed", "false");
-    await expect(page).toHaveURL(/\/$/);
-    // Selected, quietly (the 1203 frames draw no selected state): the two orange dots before its icon, and otherwise
-    // as the others (no fill), so the state is aria-pressed and the dots, never colour alone.
-    await expect(art.locator("[data-selected-dots]")).toHaveCount(1);
-    await expect(row.locator("[data-selected-dots]")).toHaveCount(1);
-    const free = row.getByRole("button", { name: "Free" });
+    const row = page.getByRole("navigation", { name: "Browse by category" });
+    const art = row.getByRole("link", { name: "Art", exact: true });
+    await expect(art).toHaveAttribute("href", "/art", { timeout: 30_000 });
+    // Every chip looks the same: the home's chips have no selected state (the 1203 frames).
+    await expect(row.locator("[data-selected-dots]")).toHaveCount(0);
+    const free = row.getByRole("link", { name: "Free", exact: true });
     expect(await art.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).borderTopColor])).toEqual(
       await free.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).borderTopColor]),
     );
-    const arts = sampleEvents.filter((e) => e.category === "art").map((e) => e.title);
-    const list = page.getByRole("list", { name: "All events", exact: true });
-    const titles = await list.locator("[data-event-card] h3").allTextContents();
-    expect(titles.length).toBeGreaterThan(0);
-    for (const title of titles) expect(arts).toContain(title.trim());
+    await art.click();
+    await expect(page).toHaveURL(/\/art$/, { timeout: 30_000 });
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Art events in Australia");
   });
 
   test("the header search submits to /search with the words", async ({ page }) => {

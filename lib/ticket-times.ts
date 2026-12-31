@@ -8,7 +8,7 @@ import {
   formatEventWeekday,
   formatTimeZoneLabel,
 } from "@/lib/format";
-import { PLATFORM_TIME_ZONE, type StateCode } from "@/lib/time-zones";
+import { cachedDateTimeFormat, PLATFORM_TIME_ZONE, type StateCode } from "@/lib/time-zones";
 
 /*
  * Dates and times as the tickets write them, for the site's ticket surfaces
@@ -108,4 +108,41 @@ export function ticketWhenLine(startIso: string, endIso?: string, timeZone?: str
   const end = clock(endIso, zone);
   if (start.minute && start.meridiem === end.meridiem) return `${day} · ${start.hour}:${start.minute} – ${end.hour}:${end.minute} ${end.meridiem} ${label}`;
   return `${day} · ${formatEventTime(startIso, zone)} – ${formatEventTime(endIso, zone)} ${label}`;
+}
+
+/** "Saturday 14 November", with " 2026" when `year`: the parts in the zone, joined without commas (as the ticket email writes them). */
+function longDate(iso: string, timeZone: string, year: boolean): string {
+  const parts = cachedDateTimeFormat("en-AU", {
+    timeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(year ? { year: "numeric" as const } : {}),
+  }).formatToParts(new Date(iso));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
+  return [part("weekday"), part("day"), part("month"), year ? part("year") : ""].filter(Boolean).join(" ");
+}
+
+/**
+ * The ticket page's When row (the ticket email's, lib/server/ticket-email.ts ticketEmailWhen): the date in full
+ * ("Saturday 14 November 2026"), then for a same-day event its time line ("5:00 – 9:00 pm AEDT", as
+ * ticketWhenLine writes it), and for an overnight or multi-day event the run of days ("Friday 5 March – Saturday 6
+ * March 2027", an end at exactly 12:00 am closing the day before) with its start and end on their own lines, each
+ * with its own zone: "Starts Friday 5 March, 9:00 pm AEDT" / "Ends Saturday 6 March, 2:00 am AEDT".
+ */
+export function ticketInfoWhen(startIso: string, endIso?: string, timeZone?: string | null, state?: StateCode | null): { date: string; lines: string[] } {
+  const zone = eventZone(timeZone);
+  if (!endIso || sameDay(startIso, endIso, zone)) {
+    const day = formatEventDateShort(startIso, zone);
+    const line = ticketWhenLine(startIso, endIso, timeZone, state);
+    return { date: longDate(startIso, zone, true), lines: [line.startsWith(`${day} · `) ? line.slice(day.length + 3) : line] };
+  }
+  const midnightEnd = formatEventTime(endIso, zone) === "12:00 am";
+  const lastDay = new Date(Date.parse(endIso) - (midnightEnd ? 60_000 : 0)).toISOString();
+  const sameYear = formatEventDateKey(startIso, zone).slice(0, 4) === formatEventDateKey(lastDay, zone).slice(0, 4);
+  const at = (iso: string) => `${longDate(iso, zone, false)}, ${formatEventTime(iso, zone)} ${ticketZoneLabel(iso, timeZone, state)}`;
+  return {
+    date: `${longDate(startIso, zone, !sameYear)} – ${longDate(lastDay, zone, true)}`,
+    lines: [`Starts ${at(startIso)}`, `Ends ${at(endIso)}`],
+  };
 }

@@ -7,7 +7,7 @@ import { getPublicEventBySlug, PUBLIC_EVENTS_CACHE_CONTROL } from "@/lib/server/
 import { getPublicOrganiserProfile, PROFILE_EVENT_LIMIT } from "@/lib/server/handlers/public-organisers";
 import { PROFILE_PAST_EVENT_LIMIT } from "@/lib/organiser-profile";
 import { TestApi } from "./helpers/api";
-import { application, approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { application, approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 let api: TestApi;
@@ -40,6 +40,8 @@ const PUBLIC_EVENT_KEYS = [
   "eventId",
   "organiserId",
   "organiserName",
+  // Their page's address: the organiser is approved (20270104000000_organiser_slugs.sql).
+  "organiserSlug",
   "slug",
   "startsAt",
   "suburb",
@@ -60,6 +62,14 @@ const PUBLIC_EVENT_KEYS = [
   "timeZone",
   // Venue location: only when the event has one (the fixture's events do: a manual pin).
   "location",
+  // Who's Going's switch: always sent.
+  "whosGoingShown",
+  // The city its pin is in (the fixture's: Collingwood, so Melbourne); only when it's in one.
+  "city",
+  // What publishing needs (lib/listing-requirements.ts; the fixture's events have them): only when set.
+  "summary",
+  "accessDetails",
+  "ageRestriction",
 ].sort();
 
 function profile(organiserId: string) {
@@ -350,7 +360,8 @@ describe("PATCH /organisers/me before approval", () => {
 
 describe("GET /organisers/{organiserId}/profile", () => {
   it("returns exactly the public fields of an approved organiser", async () => {
-    const organiser = await approvedOrganiser(api, admin, socials);
+    // Without a logo (logoUrl is only there with one).
+    const organiser = await approvedOrganiser(api, admin, socials, { logo: false });
     await api.db.query(`update public.organisers set stripe_account_id = 'acct_secret_1', payouts_enabled = true where id = $1`, [
       organiser.organiserId,
     ]);
@@ -370,11 +381,14 @@ describe("GET /organisers/{organiserId}/profile", () => {
       "organiserId",
       "profileTags",
       "recentEvents",
+      "slug",
       "socialLinks",
       "upcomingEvents",
       "websiteUrl",
     ]);
     expect(res.body).toMatchObject({
+      // Their page's address, from their name (20270104000000_organiser_slugs.sql).
+      slug: expect.stringMatching(/^static-collective(-\d+)?$/),
       featuredVideo: null,
       followerCount: null,
       eventsHosted: 0,
@@ -438,7 +452,7 @@ describe("GET /organisers/{organiserId}/profile", () => {
     }
   });
 
-  it("is a 404 for an id that isn't a uuid, without touching the database", async () => {
+  it("is a 404 for a segment that is neither a uuid nor an address, without touching the database", async () => {
     let queries = 0;
     const counting = new TestApi({
       query: async (text, params) => {
@@ -446,7 +460,8 @@ describe("GET /organisers/{organiserId}/profile", () => {
         return api.db.query(text, params);
       },
     });
-    for (const organiserId of ["me", "not-a-uuid", "1 or 1=1", ""]) {
+    // "Not-A-Slug": an address is lower case; "a--b" has an empty word; the last is too long (81).
+    for (const organiserId of ["Not-A-Slug", "a--b", "-a", "1 or 1=1", "", "a".repeat(81)]) {
       const res = await counting.call(getPublicOrganiserProfile, { params: { organiserId } });
       expect(res.status).toBe(404);
     }
@@ -471,6 +486,8 @@ describe("GET /organisers/{organiserId}/profile", () => {
     });
     await publishedEvent(api, other, admin, { title: "Someone else's" });
     const live = await publishedEvent(api, organiser, admin, { title: "Live" });
+    // Its organiser has no logo (one from before they were required): the fields are as they were.
+    await removeOrganiserLogo(api, organiser.organiserId);
 
     const res = await profile(organiser.organiserId);
     expect(res.status).toBe(200);
@@ -548,7 +565,7 @@ describe("GET /organisers/{organiserId}/profile", () => {
     expect(res.body.eventCount).toBe(45);
   });
 
-  it("reads the profile in three queries, however many events there are", async () => {
+  it("reads the profile in four queries, however many events there are", async () => {
     const organiser = await approvedOrganiser(api, admin);
     await publishedEvent(api, organiser, admin, { title: "Live" });
     let queries = 0;
@@ -560,7 +577,8 @@ describe("GET /organisers/{organiserId}/profile", () => {
     });
     const res = await counting.call(getPublicOrganiserProfile, { params: { organiserId: organiser.organiserId } });
     expect(res.status).toBe(200);
-    expect(queries).toBe(3);
+    // The profile, its upcoming events, its past ones, and the upcoming ones' other dates (lib/server/event-groups.ts).
+    expect(queries).toBe(4);
   });
 
   it("the public event routes carry the organiserId and name that link to the profile", async () => {

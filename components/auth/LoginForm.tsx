@@ -10,6 +10,7 @@ import { ArrowRightIcon } from "@/components/home/icons";
 import { Button } from "@/components/ui/Button";
 import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { usePreloadAuth } from "@/lib/auth/usePreloadAuth";
 import { oauthProviderNames, offeredOAuthProviders } from "@/lib/auth/oauth";
 import { HUMAN_CHECK_CANCELLED, useHumanCheck } from "@/lib/auth/useHumanCheck";
 import { DEFAULT_AFTER_SIGN_IN, safeNextPath, withNext } from "@/lib/safe-next-path";
@@ -39,6 +40,7 @@ const INVALID_CREDENTIALS = "invalid login credentials";
  */
 export default function LoginForm({ next }: { next?: string } = {}) {
   const auth = useAuth();
+  usePreloadAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -143,7 +145,7 @@ export default function LoginForm({ next }: { next?: string } = {}) {
       />
 
       {error && (
-        <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger">
+        <p id={FORM_ERROR_ID} role="alert" className="text-sm text-danger error-icon">
           {error}
         </p>
       )}

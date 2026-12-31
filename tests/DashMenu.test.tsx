@@ -173,4 +173,21 @@ describe("DashMenu", () => {
     fireEvent.click(options[1]);
     expect(choose).toHaveBeenCalledWith("unlisted");
   });
+
+  it("opens upwards when it would run past the bottom of the screen and there's room above", () => {
+    const rects = (trigger: number, menu: number) =>
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return this.getAttribute("role") === "menu" ? new DOMRect(100, menu, 264, 150) : new DOMRect(300, trigger, 44, 44);
+      });
+    const spy = rects(window.innerHeight - 100, window.innerHeight - 48);
+    fireEvent.click(renderMore());
+    expect(screen.getByRole("menu").style.bottom).toBe("100%");
+    cleanup();
+    spy.mockRestore();
+    // Room below: as drawn.
+    const roomy = rects(100, 152);
+    fireEvent.click(renderMore());
+    expect(screen.getByRole("menu").style.bottom).toBe("");
+    roomy.mockRestore();
+  });
 });

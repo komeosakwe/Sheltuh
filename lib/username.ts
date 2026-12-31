@@ -33,7 +33,7 @@ export const RESERVED_USERNAMES: readonly string[] = [
   // app/ top-level segments
   "about", "account", "admin", "api", "auth", "checkout", "community", "dashboard", "events", "following",
   "fonts", "forgotpassword", "help", "holdermessages", "invite", "login", "map", "members", "messages",
-  "organisers", "partners", "privacy", "purchaseterms", "refunds", "saved", "search", "signedin", "signup",
+  "organisers", "partners", "pricing", "privacy", "purchaseterms", "refunds", "saved", "search", "signedin", "signup",
   "swipe", "terms", "verify", "waitlist",
   // app/api/ segments not above
   "blocks", "conversations", "cron", "favourites", "follows", "invites", "me", "orders", "organiserlinks",

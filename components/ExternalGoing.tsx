@@ -2,16 +2,16 @@
 
 import { useEffect, useState } from "react";
 import DemoNotice from "@/components/DemoNotice";
-import { Button, ButtonLink } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { Panel } from "@/components/ui/Section";
 import { isApiConfigured } from "@/lib/api/client";
 import { getExternalGoingSummary, getMyExternalGoing, setExternalGoing, unsetExternalGoing } from "@/lib/api/going";
 import type { ExternalGoingSummary, MyExternalGoing } from "@/lib/api/types";
 import { useOptionalAuth } from "@/lib/auth/useOptionalAuth";
 import { demoGoing, GOING_COUNT_MIN } from "@/lib/event-card";
-import { withNext } from "@/lib/safe-next-path";
 import ActionErrorNotice from "./whos-going/ActionErrorNotice";
-import { mutationErrorMessage, pillClass } from "./whos-going/shared";
+import { ImGoingButton, ImGoingSignInLink } from "./whos-going/ImGoingButton";
+import { mutationErrorMessage } from "./whos-going/shared";
 
 /**
  * "Who's going" for an external-ticket event (docs/architecture.md, "External
@@ -117,16 +117,8 @@ export default function ExternalGoing({
       <div className="flex flex-col items-start gap-3">
         {showCount && <p className="text-base leading-6 font-semibold">{summary.count} going</p>}
         {error && <ActionErrorNotice message={error} returnTo={`/events/${event.slug}`} />}
-        {authStatus === "signed-out" && (
-          <ButtonLink variant="outline" size="md" href={withNext("/login", `/events/${event.slug}`)} className={pillClass}>
-            I&rsquo;m going
-          </ButtonLink>
-        )}
-        {authStatus === "signed-in" && (
-          <Button variant="outline" size="md" busy={busy} onClick={toggle} className={pillClass}>
-            {going ? "Going ✓" : "I’m going"}
-          </Button>
-        )}
+        {authStatus === "signed-out" && <ImGoingSignInLink returnTo={`/events/${event.slug}`} />}
+        {authStatus === "signed-in" && <ImGoingButton going={going} busy={busy} onClick={toggle} />}
         <p role="status" className="sr-only">
           {announcement}
         </p>

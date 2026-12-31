@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import config, { assertOAuthLogos, assertStripePublishableKey, nextConfig } from "../next.config";
+import config, { assertOAuthLogos, assertStripePublishableKey, nextConfig, withErrorTracking } from "../next.config";
 
 async function headersFor(source: string) {
   const rules = await nextConfig.headers?.();
@@ -47,6 +47,10 @@ describe("next.config headers", () => {
       expect(byKey).toEqual({ "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" });
     },
   );
+
+  it("keeps the sales tracker's Gmail link (/admin/sales/connected?code=…, a one-time code) out of Referers and search indexes", async () => {
+    expect(await headersFor("/admin/sales/connected")).toEqual({ "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" });
+  });
 
   it("keeps the OAuth callback (/auth/callback?code=…, a one-time sign-in code) out of Referers and search indexes", async () => {
     expect(await headersFor("/auth/:path*")).toEqual({ "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" });
@@ -94,6 +98,7 @@ describe("next.config headers", () => {
       "/organisers/join",
       "/tickets/accept",
       "/tickets/received/:path*",
+      "/admin/sales/connected",
       "/auth/:path*",
       "/search",
       "/vendor/zxing-wasm/:path*",
@@ -247,6 +252,21 @@ describe("next.config: the official sign-in logos must be there for each provide
   });
 });
 
+describe("error tracking's build step (withErrorTracking)", () => {
+  it("without SENTRY_AUTH_TOKEN the config is exactly nextConfig: no Sentry plugin, no source map upload", () => {
+    expect(withErrorTracking(nextConfig, {})).toBe(nextConfig);
+    expect(withErrorTracking(nextConfig, { SENTRY_AUTH_TOKEN: "  ", SENTRY_DSN: "https://k@o1.ingest.sentry.io/2" })).toBe(nextConfig);
+  });
+
+  it("with SENTRY_AUTH_TOKEN it's wrapped by Sentry's plugin, keeping our own settings", () => {
+    const wrapped = withErrorTracking(nextConfig, { SENTRY_AUTH_TOKEN: "sntrys_test", SENTRY_ORG: "sheltuh", SENTRY_PROJECT: "web" });
+    expect(wrapped).not.toBe(nextConfig);
+    expect(wrapped.images).toEqual(nextConfig.images);
+    expect(wrapped.htmlLimitedBots).toEqual(nextConfig.htmlLimitedBots);
+    expect(wrapped.headers).toBeTypeOf("function");
+  });
+});
+
 describe("public/auth: Google's G is committed (docs/auth-logos.md)", () => {
   const repoPublic = path.resolve(import.meta.dirname, "../public");
 
@@ -271,6 +291,36 @@ describe("public/auth: Google's G is committed (docs/auth-logos.md)", () => {
   });
 });
 
+/** Pages that moved: a permanent redirect each, so links already out there still work. */
+const PAGE_REDIRECTS = [
+  { source: "/partners", destination: "/organisers", permanent: true },
+  // The category pages (PR 226) moved to the Australia pages at the root; /whats-on had no page of its own.
+  { source: "/whats-on", destination: "/events", permanent: true },
+  { source: "/whats-on/fashion", destination: "/fashion", permanent: true },
+  { source: "/whats-on/art", destination: "/art", permanent: true },
+  { source: "/whats-on/music", destination: "/live-music", permanent: true },
+  { source: "/whats-on/pop-ups", destination: "/pop-ups", permanent: true },
+  { source: "/whats-on/third-spaces", destination: "/third-spaces", permanent: true },
+];
+
+describe("redirects", () => {
+  it("sends each moved page to its new address, for good (308), with no page left behind it and a page where it goes", async () => {
+    expect(await nextConfig.redirects?.()).toEqual(expect.arrayContaining(PAGE_REDIRECTS));
+    for (const { source, destination } of PAGE_REDIRECTS) {
+      expect(existsSync(path.join(process.cwd(), "app", source, "page.tsx")), source).toBe(false);
+      expect(existsSync(path.join(process.cwd(), "app", destination, "page.tsx")), destination).toBe(true);
+    }
+    // The old dynamic route is gone: any other /whats-on address is a 404, as before.
+    expect(existsSync(path.join(process.cwd(), "app", "whats-on"))).toBe(false);
+  });
+
+  it("leaves /organisers alone: it's the For organisers page itself, beside an organiser's own /organisers/{id}", async () => {
+    const rules = (await nextConfig.redirects?.()) ?? [];
+    expect(rules.some((rule) => rule.source === "/organisers" || rule.source.startsWith("/organisers/"))).toBe(false);
+    expect(existsSync(path.join(process.cwd(), "app", "organisers", "page.tsx"))).toBe(true);
+  });
+});
+
 describe("usage analytics' first-party proxy (/ingest)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -287,7 +337,7 @@ describe("usage analytics' first-party proxy (/ingest)", () => {
   it("is absent without NEXT_PUBLIC_POSTHOG_KEY: no redirect rule, no headers, the trailing-slash redirect left alone", async () => {
     const off = await loadWith("");
     expect(off.skipTrailingSlashRedirect).toBeUndefined();
-    expect(await off.redirects?.()).toEqual([{ source: "/organisers", destination: "/organisers/apply", permanent: true }]);
+    expect(await off.redirects?.()).toEqual(PAGE_REDIRECTS);
     expect((await off.headers?.())?.some((rule) => rule.source.startsWith("/ingest"))).toBe(false);
   });
 
@@ -295,7 +345,7 @@ describe("usage analytics' first-party proxy (/ingest)", () => {
     const on = await loadWith("phc_abc123", "https://eu.i.posthog.com");
     expect(on.skipTrailingSlashRedirect).toBe(true);
     const rules = (await on.redirects?.()) ?? [];
-    expect(rules).toEqual([{ source: "/organisers", destination: "/organisers/apply", permanent: true }, { source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }]);
+    expect(rules).toEqual([...PAGE_REDIRECTS, { source: "/:path((?!ingest(?:/|$)).+)/", destination: "/:path", permanent: true }]);
   });
 
   it("with a key, hardens the responses it relays", async () => {

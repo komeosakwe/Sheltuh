@@ -1,4 +1,7 @@
 import type { BeforeYouGoItem } from "./before-you-go";
+import type { CitySlug } from "./cities";
+import type { EventExtraPhoto } from "./event-extra-photos";
+import type { EventSection } from "./event-sections";
 import type { OrganiserSocialLinks } from "./api/types";
 import type { RefundPolicy } from "./refund-policy";
 import type { TicketingMode } from "./ticketing";
@@ -9,15 +12,61 @@ export type EventCategory =
   | "art"
   | "workshop"
   | "pop-up"
-  | "theatre";
+  | "theatre"
+  | "fashion"
+  | "third-space";
 
+/**
+ * The categories offered (owner's list, Dec 2026), in the order they're shown:
+ * every picker, filter and chip. Music and Pop Ups keep their old values
+ * (`live-music`, `pop-up`), so existing events and `?category=` links still
+ * work. `third-space` needs migration 20261231000050_event_category_third_space.sql.
+ * Retired values (RETIRED_EVENT_CATEGORIES) aren't here.
+ */
 export const EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [
-  { value: "live-music", label: "Live music" },
+  { value: "fashion", label: "Fashion" },
   { value: "art", label: "Art" },
+  { value: "live-music", label: "Music" },
+  { value: "pop-up", label: "Pop Ups" },
+  { value: "third-space", label: "Third Spaces" },
+];
+
+/**
+ * Categories no longer offered for new or edited events, nor in filters.
+ * Still valid values (the enum keeps them, and no event is rewritten): an
+ * event that has one shows its label, and its editor keeps it as a choice
+ * until the organiser picks another (eventCategoryChoices).
+ */
+export const RETIRED_EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [
   { value: "workshop", label: "Workshop" },
-  { value: "pop-up", label: "Pop-up" },
   { value: "theatre", label: "Theatre" },
 ];
+
+/** Every value of public.event_category, offered or retired. */
+export const ALL_EVENT_CATEGORIES: { value: EventCategory; label: string }[] = [...EVENT_CATEGORIES, ...RETIRED_EVENT_CATEGORIES];
+
+/** The category picked for a new event before the organiser chooses. */
+export const DEFAULT_EVENT_CATEGORY: EventCategory = "live-music";
+
+/** Whether `value` is one of the offered categories (not a retired one). */
+export function isOfferedEventCategory(value: unknown): value is EventCategory {
+  return EVENT_CATEGORIES.some((c) => c.value === value);
+}
+
+/** A category's label, retired ones included ("Workshop"); a value that isn't one as it is. */
+export function eventCategoryLabel(value: string): string {
+  return ALL_EVENT_CATEGORIES.find((c) => c.value === value)?.label ?? value;
+}
+
+/**
+ * The choices an editor shows: the offered categories, plus `current` at the
+ * end when it's a retired one, so an old event keeps its category until the
+ * organiser picks another (and saving it unchanged never fails).
+ */
+export function eventCategoryChoices(current?: string): { value: EventCategory; label: string }[] {
+  const retired = RETIRED_EVENT_CATEGORIES.find((c) => c.value === current);
+  return retired ? [...EVENT_CATEGORIES, retired] : EVENT_CATEGORIES;
+}
 
 /**
  * Who absorbs the booking fee for a paid ticket. Free tickets never carry a fee,
@@ -35,6 +84,46 @@ export type PosterPattern =
   | "confetti"
   | "curtain"
   | "halftone";
+
+/** One date of an event that has several (EventGroup.dates). Its page is `/events/{slug}`. */
+export interface EventGroupDate {
+  eventId: string;
+  slug: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  /** The zone to show `startsAt` and `endsAt` in. */
+  timeZone: AustralianTimeZone;
+  state: StateCode;
+  venueName: string;
+  suburb: string;
+  /** As PublicEvent.soldOut: never true for an event ticketed on another site. */
+  soldOut: boolean;
+}
+
+/**
+ * An event that's one of several dates of the same event: the same organiser
+ * and title (docs/architecture.md, "Dates of the same event"). Each date is its
+ * own event, with its own page and tickets; events with the same `id` can
+ * share one card.
+ */
+export interface EventGroup {
+  id: string;
+  /**
+   * How many other dates are published and haven't ended. In lists it can be 0: its only other dates ended
+   * recently (they still share one card). The single event's group always has at least 1.
+   */
+  moreDates: number;
+  /**
+   * What one card for them all is called, only when their own titles differ: "Fashion Thrift Society" for
+   * "Fashion Thrift Society Perth" and "Fashion Thrift Society Canberra". Never with `moreDates` 0.
+   */
+  title?: string;
+  /** How many cities the dates to come are in, only when each one is in a different state. Lists say "2 cities" with it. */
+  cities?: number;
+  /** The single event only (GET /events/slug/{slug}): this date and the others, soonest first. */
+  dates?: EventGroupDate[];
+}
 
 /** Local CSS/SVG poster artwork for an event — no remote image dependency. */
 export interface EventPoster {
@@ -201,6 +290,25 @@ export interface SheltuhEvent {
    */
   organiserLogoThumbUrl?: string;
   /**
+   * The organiser's page address (PublicEvent.organiserSlug): only on a live
+   * event whose organiser is approved and has one. Links use it over
+   * `organiserId` (lib/organiser-profile.ts organiserProfilePath).
+   */
+  organiserSlug?: string;
+  /**
+   * How many people are going (PublicEvent.goingCount): only on a live feed
+   * event with at least 3 going, absent in the demo and otherwise. On the
+   * web, only the card of an event ticketed elsewhere shows it.
+   */
+  goingCount?: number;
+  /** The event's other dates (EventGroup). Live events only, absent when there are none (and in the demo). */
+  group?: EventGroup;
+  /**
+   * False when the host has switched Who's Going off (PublicEvent.whosGoingShown): the cards leave their
+   * going row out. Absent means shown (the demo's events, and older payloads).
+   */
+  whosGoingShown?: boolean;
+  /**
    * The Host card's extras (live event pages only, from GET /events/slug/{slug};
    * never on list events): the organiser's website, their social links (https
    * URLs built by the server) and a short excerpt of their bio. Each is absent
@@ -216,6 +324,8 @@ export interface SheltuhEvent {
   imageFocus?: ImageFocus;
   /** Only when the photo should be shown whole in the featured banner (absent: cropped, the default). */
   bannerFit?: "whole";
+  /** More photos of the event (lib/event-extra-photos.ts), in order: live single events only, absent with none. */
+  extraPhotos?: EventExtraPhoto[];
   /** Live events only, and only with a clip: its short silent video (a Play button over the image). */
   clip?: EventClip;
   /** Always empty for an external event (tickets sold on another site). */
@@ -265,6 +375,21 @@ export interface SheltuhEvent {
    */
   beforeYouGo?: BeforeYouGoItem[];
   /**
+   * The organiser's sections (lib/event-sections.ts), in order: live single
+   * events only (PublicEvent.sections), absent otherwise. Plain text, show it
+   * escaped; links open with rel="noopener noreferrer nofollow ugc".
+   */
+  sections?: EventSection[];
+  /**
+   * The listing fields (PublicEvent.city, summary, accessDetails, postcode):
+   * live events only, each absent when there is none (and in the demo). Plain
+   * text, show it escaped. Not shown anywhere yet.
+   */
+  city?: CitySlug;
+  summary?: string;
+  accessDetails?: string;
+  postcode?: string;
+  /**
    * Optional organiser-supplied context — shown on the details page only
    * when present. Never inferred or invented: the live API doesn't collect
    * these yet, so live events simply omit them rather than getting guessed
@@ -272,6 +397,11 @@ export interface SheltuhEvent {
    */
   audience?: string;
   whatToExpect?: string;
+  /**
+   * The age restriction as shown: for a live event the label of its code
+   * (lib/age-restriction.ts: "18+", "All ages"; lib/live/adapt.ts), for a demo
+   * sample event its free text. Absent when there is none.
+   */
   ageRestriction?: string;
   accessibility?: string;
 }

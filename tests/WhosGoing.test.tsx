@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EventDetailsView from "@/components/EventDetailsView";
 import { ApiError } from "@/lib/api/client";
-import type { GoingAttendee, MyGoingStatus, Paginated, ProfileRecord } from "@/lib/api/types";
+import type { GoingAttendee, MyEventInterest, MyGoingStatus, Paginated, ProfileRecord } from "@/lib/api/types";
 import { SessionExpiredError, type AuthContextValue } from "@/lib/auth/AuthContext";
 import { HOW_IT_WORKS_STEPS } from "@/components/whos-going/HowItWorks";
 import { getSampleGoing } from "@/lib/sample-going";
@@ -24,6 +24,9 @@ const api = {
   listGoingAttendees: vi.fn(),
   setGoing: vi.fn(),
   unsetGoing: vi.fn(),
+  getMyInterest: vi.fn(),
+  setInterested: vi.fn(),
+  unsetInterested: vi.fn(),
   getMyProfile: vi.fn(),
   saveMyProfile: vi.fn(),
   deleteMyProfile: vi.fn(),
@@ -35,6 +38,9 @@ vi.mock("@/lib/api/going", () => ({
   listGoingAttendees: (...args: unknown[]) => api.listGoingAttendees(...args),
   setGoing: (...args: unknown[]) => api.setGoing(...args),
   unsetGoing: (...args: unknown[]) => api.unsetGoing(...args),
+  getMyInterest: (...args: unknown[]) => api.getMyInterest(...args),
+  setInterested: (...args: unknown[]) => api.setInterested(...args),
+  unsetInterested: (...args: unknown[]) => api.unsetInterested(...args),
 }));
 vi.mock("@/lib/api/profiles", () => ({
   getMyProfile: (...args: unknown[]) => api.getMyProfile(...args),
@@ -97,14 +103,20 @@ function member({
   nextCursor,
   me = status(),
   profile = null,
+  interest = { interested: false, open: false },
+  interestedCount,
 }: {
   count?: number;
   attendees?: GoingAttendee[];
   nextCursor?: string;
   me?: MyGoingStatus;
   profile?: ProfileRecord | null;
+  /** The ticketless "I'm going" (GET /interested/me). Closed by default: as on a server before its migration. */
+  interest?: MyEventInterest;
+  interestedCount?: number | null;
 } = {}) {
-  api.getGoingSummary.mockResolvedValue(summary(count));
+  api.getGoingSummary.mockResolvedValue({ ...summary(count), ...(interestedCount !== undefined ? { interestedCount } : {}) });
+  api.getMyInterest.mockResolvedValue(interest);
   api.getMyGoingStatus.mockResolvedValue(me);
   api.listGoingAttendees.mockResolvedValue({ items: attendees, nextCursor } satisfies Paginated<GoingAttendee>);
   if (profile) api.getMyProfile.mockResolvedValue(profile);
@@ -135,8 +147,9 @@ function liveRegion(region: HTMLElement) {
  * The Who's going? card under Save and Share (owner's mockup, 8 Nov 2026; it replaced the "14 going"
  * link there): "14 people are going", or in the demo "20 people are going (sample)".
  */
+/** The Who's going row (a region named by its visible first line: the count, "Who’s going?" or "You’re going"). */
 function summaryCard() {
-  return screen.queryByRole("region", { name: "Who’s going?" });
+  return document.querySelector<HTMLElement>("[data-whos-going-card]");
 }
 
 /**
@@ -206,8 +219,8 @@ describe("Who's Going — demo", () => {
     expect(within(region).getByRole("note")).toHaveTextContent("Sample names.");
     const card = summaryCard();
     if (!card) throw new Error("no Who's going? card");
-    // View attendees jumps to this panel, as the summary link did.
-    expect(within(card).getByRole("link", { name: `View attendees for ${DEMO_EVENT.title}` })).toHaveAttribute("href", "#whos-going");
+    // The row is just the faces and the count (owner, 24 Dec 2026).
+    expect(within(card).queryByRole("link")).toBeNull();
     // A demo count is labelled as a sample (docs/design/mobile-redesign.md, Refinement 22 Oct 2026).
     expect(card).toHaveTextContent(`${sampleData.count} going (sample)`);
     // The first five sample names' faces (the owner's event mock), and no "+N".
@@ -219,7 +232,10 @@ describe("Who's Going — demo", () => {
     const shown = Math.min(18, sampleData.count);
     expect(names(region)).toHaveLength(shown);
     expect(liveRegion(region)).toHaveTextContent(`${shown - 6} more names shown.`);
-    expect(document.activeElement).toHaveTextContent(sampleData.attendees[6].displayName);
+    // The first new name itself, not just something containing its text (the page does too).
+    const firstNew = within(within(region).getByRole("list", { name: "People going" })).getAllByRole("listitem")[6];
+    expect(firstNew).toHaveTextContent(sampleData.attendees[6].displayName);
+    expect(firstNew).toHaveFocus();
 
     for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled();
   });
@@ -313,7 +329,9 @@ describe("Who's Going — signed out", () => {
     renderEvent(LIVE_EVENT, signedOut());
     const region = await panel();
     expect(region).not.toHaveTextContent(/\d/);
-    expect(summaryCard()).toBeNull();
+    // The row by the facts is still there (owner, 21 Dec 2026): never empty, never a number.
+    expect(summaryCard()).not.toHaveTextContent(/\d/);
+    expect(summaryCard()?.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?$/);
     expect(within(region).queryByText("Be one of the first to add yourself.")).toBeNull();
     expect(within(region).getByRole("link", { name: "Sign in to see who’s going" })).toBeInTheDocument();
   });
@@ -332,13 +350,15 @@ describe("Who's Going — signed in", () => {
     member({ count: 5, attendees: people(5) });
     renderEvent(LIVE_EVENT);
     const region = await panel();
+    // Nothing to report until the names are showing (minimalism audit, fan #17).
+    expect(within(region).queryByRole("link", { name: "Report a name" })).toBeNull();
     openList(region);
 
     expect(names(region)).toHaveLength(5);
     expect(within(region).getByRole("link", { name: "Get a ticket" })).toHaveAttribute("href", "#tickets");
     expect(region).toHaveTextContent("Tickets count when they’re booked with mia@example.com.");
     expect(within(region).queryByRole("button", { name: "Add yourself" })).toBeNull();
-    const report = within(region).getByRole("link", { name: "Report a name (by email)" });
+    const report = within(region).getByRole("link", { name: "Report a name" });
     expect(report.getAttribute("href")).toMatch(/^mailto:support@sheltuh\.com\.au\?subject=/);
     expect(api.getMyGoingStatus).toHaveBeenCalledWith(LIVE_EVENT.id, expect.any(Function));
   });
@@ -350,7 +370,9 @@ describe("Who's Going — signed in", () => {
     openList(region);
     expect(names(region)).toHaveLength(2);
     expect(within(region).queryByText("2")).toBeNull();
-    expect(summaryCard()).toBeNull();
+    // The row by the facts is still there (owner, 21 Dec 2026): never empty, never a number.
+    expect(summaryCard()).not.toHaveTextContent(/\d/);
+    expect(summaryCard()?.querySelector("[data-going-empty]")).toHaveTextContent(/^Who’s going\?/);
     cleanup();
 
     member({ count: 0, attendees: [] });
@@ -413,15 +435,14 @@ describe("Who's Going — signed in", () => {
       renderEvent(LIVE_EVENT);
       const region = await panel();
       const add = within(region).getByRole("button", { name: "Add yourself" });
-      expect(add).toHaveAttribute("aria-expanded", "false");
       // The rules' Secondary M (48px, the button label at every width; Round 2: no 12px label from lg).
       expect(add).toHaveClass("btn", "btn-outline");
       expect(add.className).not.toMatch(/btn-(sm|lg)|text-xs/);
       fireEvent.click(add);
-      expect(add).toHaveAttribute("aria-expanded", "true");
-      expect(add).toHaveAttribute("aria-controls", "wg-form");
       const form = within(region).getByRole("form", { name: "Add yourself to who’s going" });
-      return { region, add, form };
+      // The form takes the button's place: it isn't left above it with nothing to do (Kome, 24 Dec 2026).
+      expect(within(region).queryByRole("button", { name: "Add yourself" })).toBeNull();
+      return { region, form };
     }
 
     it("opens a labelled form, focuses the name, and keeps every control keyboard-reachable", async () => {
@@ -447,6 +468,22 @@ describe("Who's Going — signed in", () => {
 
       fireEvent.change(nameInput, { target: { value: "Mia" } });
       expect(within(form).getByText("3/40")).toBeInTheDocument();
+    });
+
+    it("starts from the name on their ticket, and then leaves the phone's keyboard closed", async () => {
+      member({ count: 3, attendees: people(3), me: status({ eligible: true, ticketName: "Mia Tran" }) });
+      const { form } = await openForm();
+      expect(within(form).getByLabelText("Display name")).toHaveValue("Mia Tran");
+      expect(within(form).getByText("Add yourself to who’s going")).toHaveFocus();
+      // Never ticked for anyone.
+      expect(within(form).getByRole("checkbox", { name: "I’m 18 or older" })).not.toBeChecked();
+    });
+
+    it("leaves the name empty when the ticket's is too long to be a display name", async () => {
+      member({ count: 3, attendees: people(3), me: status({ eligible: true, ticketName: "a".repeat(41) }) });
+      const { form } = await openForm();
+      expect(within(form).getByLabelText("Display name")).toHaveValue("");
+      expect(within(form).getByLabelText("Display name")).toHaveFocus();
     });
 
     it("says honestly what's shown: removal here or everywhere, one-tap reuse, the same name on every event", async () => {
@@ -589,18 +626,17 @@ describe("Who's Going — signed in", () => {
       const you = names(region)[0];
       expect(you).toContain("You");
       expect(you).toContain("Shown as Mia T.");
-      expect(document.activeElement).toHaveTextContent("Shown as Mia T.");
+      expect(within(within(region).getByRole("list", { name: "People going" })).getAllByRole("listitem")[0]).toHaveFocus();
       expect(within(region).getByText("4").closest("p")).toHaveTextContent("4 going");
       expect(within(region).queryByRole("form")).toBeNull();
       expect(within(region).getByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
     });
 
     it("Cancel closes the form and returns focus to Add yourself", async () => {
-      const { region, add, form } = await openForm();
+      const { region, form } = await openForm();
       fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
       expect(within(region).queryByRole("form")).toBeNull();
-      expect(add).toHaveFocus();
-      expect(add).toHaveAttribute("aria-expanded", "false");
+      expect(within(region).getByRole("button", { name: "Add yourself" })).toHaveFocus();
     });
 
     it("marks the panel expanded while the form is open, outside the sticky ticket column", async () => {
@@ -811,13 +847,52 @@ describe("Who's Going — signed in", () => {
     await waitFor(() => expect(names(region)).toHaveLength(18));
     expect(api.listGoingAttendees).toHaveBeenLastCalledWith(LIVE_EVENT.id, expect.any(Function), "c2");
     expect(liveRegion(region)).toHaveTextContent("12 more names shown.");
-    expect(document.activeElement).toHaveTextContent("Person G.");
+    const firstNew = within(within(region).getByRole("list", { name: "People going" })).getAllByRole("listitem")[6];
+    expect(firstNew).toHaveTextContent("Person G.");
+    await waitFor(() => expect(firstNew).toHaveFocus());
 
     // 2 loaded but unshown remain, and there's no further cursor: reveal them, end of list.
     fireEvent.click(within(region).getByRole("button", { name: "Show more" }));
     expect(names(region)).toHaveLength(20);
     expect(liveRegion(region)).toHaveTextContent("2 more names shown. That's everyone.");
     expect(within(region).queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(api.listGoingAttendees).toHaveBeenCalledTimes(2);
+  });
+
+  it("focuses the first new name when Show more is pressed again before the last page's effects have run", async () => {
+    member({ count: 40, attendees: people(6), nextCursor: "c2" });
+    const { container } = renderEvent(LIVE_EVENT);
+    const region = await panel();
+    openList(region);
+    let answer: (page: Paginated<GoingAttendee>) => void = () => {};
+    api.listGoingAttendees.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    fireEvent.click(within(region).getByRole("button", { name: "Show more" }));
+    // Resume as soon as the fetched names are in the DOM: a microtask after React's
+    // commit, before its passive effects (a later scheduler task) have run. A second
+    // press landing in that gap (a busy machine, a slow phone) is the next click.
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const shown = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (names(region).length < 18) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(container, { childList: true, subtree: true });
+      });
+      answer({ items: people(20, "More") });
+      await shown;
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    // 8 loaded but unshown remain, and no further cursor: revealed without a fetch.
+    fireEvent.click(within(region).getByRole("button", { name: "Show more" }));
+    expect(names(region)).toHaveLength(26);
+    const list = within(region).getByRole("list", { name: "People going" });
+    const firstNew = within(list).getAllByRole("listitem")[18];
+    expect(firstNew).toHaveTextContent("More M.");
+    await waitFor(() => expect(firstNew).toHaveFocus());
     expect(api.listGoingAttendees).toHaveBeenCalledTimes(2);
   });
 
@@ -844,5 +919,166 @@ describe("Who's Going — signed in", () => {
     expect(await within(region).findByText("Couldn’t load more names.")).toBeInTheDocument();
     expect(within(region).getByRole("button", { name: "Show more" })).toBeEnabled();
     expect(names(region)).toHaveLength(6);
+  });
+});
+
+// The ticketless "I'm going" (docs/architecture.md, "Interested (going without a ticket)"): the external event's
+// toggle, for a signed-in member whose email holds no ticket. Count only: never a name on the list.
+describe("Who's Going — I'm going without a ticket", () => {
+  const OPEN = { interested: false, open: true };
+  const imGoing = (region: HTMLElement) => within(region).queryByRole("button", { name: "I’m going" });
+
+  it("shows ExternalGoing's I'm going toggle with a short Get a ticket link, and no Add yourself", async () => {
+    member({ count: 5, interest: OPEN });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(imGoing(region)).toBeInTheDocument();
+    expect(region).toHaveTextContent("Get a ticket to add your name.");
+    expect(within(region).getByRole("link", { name: "Get a ticket" })).toHaveAttribute("href", "#tickets");
+    expect(region).toHaveTextContent("Tickets count when they’re booked with mia@example.com.");
+    expect(within(region).queryByRole("button", { name: "Add yourself" })).toBeNull();
+    expect(api.getMyInterest).toHaveBeenCalledWith(LIVE_EVENT.id, expect.any(Function));
+  });
+
+  it("toggles on and off, announcing each, and moves a shown count with it", async () => {
+    member({ count: 5, interest: OPEN, interestedCount: 4 });
+    api.setInterested.mockResolvedValue({ interested: true, open: true });
+    api.unsetInterested.mockResolvedValue({ interested: false, open: true });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(region).toHaveTextContent("4 said they’re going");
+
+    fireEvent.click(imGoing(region) as HTMLElement);
+    const going = await within(region).findByRole("button", { name: "Going ✓" });
+    expect(api.setInterested).toHaveBeenCalledWith(LIVE_EVENT.id, expect.any(Function));
+    expect(liveRegion(region)).toHaveTextContent("You're going.");
+    expect(region).toHaveTextContent("5 said they’re going");
+    // Who's Going's own count and list are untouched: the tap is never a name.
+    expect(within(region).getByText("5").closest("p")).toHaveTextContent("5 going");
+    expect(api.setGoing).not.toHaveBeenCalled();
+
+    fireEvent.click(going);
+    await within(region).findByRole("button", { name: "I’m going" });
+    expect(api.unsetInterested).toHaveBeenCalledWith(LIVE_EVENT.id, expect.any(Function));
+    expect(liveRegion(region)).toHaveTextContent("Removed.");
+    expect(region).toHaveTextContent("4 said they’re going");
+  });
+
+  it("shows a tap already made as Going ✓", async () => {
+    member({ interest: { interested: true, open: true } });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(within(region).getByRole("button", { name: "Going ✓" })).toBeInTheDocument();
+  });
+
+  it("shows no count below three (null), and none for a count the API withholds", async () => {
+    member({ interest: OPEN, interestedCount: null });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(region).not.toHaveTextContent(/said they/);
+  });
+
+  it("hides a shown count that an undo takes under three", async () => {
+    member({ interest: { interested: true, open: true }, interestedCount: 3 });
+    api.unsetInterested.mockResolvedValue({ interested: false, open: true });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(region).toHaveTextContent("3 said they’re going");
+    fireEvent.click(within(region).getByRole("button", { name: "Going ✓" }));
+    await within(region).findByRole("button", { name: "I’m going" });
+    expect(region).not.toHaveTextContent(/said they/);
+  });
+
+  it("isn't offered while the server says it's closed (ended, or before its migration): as before", async () => {
+    member({ interest: { interested: false, open: false } });
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(imGoing(region)).toBeNull();
+    expect(region).toHaveTextContent("Get a ticket to add yourself.");
+  });
+
+  it("isn't offered, and nothing errors, when its state can't be read", async () => {
+    member({ count: 5 });
+    api.getMyInterest.mockReset().mockRejectedValue(new ApiError(404, "Not found."));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(imGoing(region)).toBeNull();
+    expect(within(region).queryByRole("alert")).toBeNull();
+    expect(region).toHaveTextContent("Get a ticket to add yourself.");
+  });
+
+  it("goes away quietly when the server answers 503 (not available yet)", async () => {
+    member({ interest: OPEN });
+    api.setInterested.mockRejectedValue(
+      new ApiError(503, "This isn't available yet. Try again later.", undefined, { code: "event_interest_unavailable" }),
+    );
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    fireEvent.click(imGoing(region) as HTMLElement);
+    await waitFor(() => expect(imGoing(region)).toBeNull());
+    expect(within(region).queryByRole("alert")).toBeNull();
+    expect(region).toHaveTextContent("Get a ticket to add yourself.");
+  });
+
+  it("an unverified email: the button is there, and a tap says why it can't (403), as on an external event", async () => {
+    member({ count: 4, profile: PROFILE, interest: OPEN });
+    api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Verify your email address first."));
+    api.setInterested.mockRejectedValue(new ApiError(403, "Verify your email address first."));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(region).toHaveTextContent("Verify your email to see who’s going.");
+    fireEvent.click(imGoing(region) as HTMLElement);
+    expect(await within(region).findByRole("alert")).toHaveTextContent("Verify your email address first.");
+    expect(imGoing(region)).toBeInTheDocument();
+  });
+
+  it("without a profile: the toggle, and the note that names need one", async () => {
+    member({ count: 4, interest: OPEN });
+    api.listGoingAttendees.mockReset().mockRejectedValue(new ApiError(403, "Create a profile to see who's going."));
+    renderEvent(LIVE_EVENT);
+    const region = await panel();
+    expect(imGoing(region)).toBeInTheDocument();
+    expect(within(region).getByRole("link", { name: "Set up your profile" })).toBeInTheDocument();
+  });
+
+  it("a ticket holder keeps Add yourself / Show me as going / Stop showing me, never the ticketless toggle", async () => {
+    member({ interest: OPEN, me: status({ eligible: true }) });
+    renderEvent(LIVE_EVENT);
+    let region = await panel();
+    expect(within(region).getByRole("button", { name: "Add yourself" })).toBeInTheDocument();
+    expect(imGoing(region)).toBeNull();
+    cleanup();
+
+    member({ interest: OPEN, profile: PROFILE, me: status({ eligible: true, hasProfile: true }) });
+    renderEvent(LIVE_EVENT);
+    region = await panel();
+    expect(within(region).getByRole("button", { name: "Show me as going" })).toBeInTheDocument();
+    expect(imGoing(region)).toBeNull();
+    cleanup();
+
+    member({ interest: OPEN, profile: PROFILE, me: status({ eligible: true, hasProfile: true, going: true }) });
+    renderEvent(LIVE_EVENT);
+    region = await panel();
+    expect(within(region).getByRole("button", { name: "Stop showing me" })).toBeInTheDocument();
+    expect(imGoing(region)).toBeNull();
+  });
+
+  it("signed out: I'm going is a sign-in link back to this panel, as on an external event", async () => {
+    api.getGoingSummary.mockResolvedValue(summary(3));
+    renderEvent(LIVE_EVENT, signedOut());
+    const region = await panel();
+    expect(within(region).getByRole("link", { name: "I’m going" })).toHaveAttribute(
+      "href",
+      `/login?next=${encodeURIComponent(`/events/${LIVE_EVENT.slug}#whos-going`)}`,
+    );
+    expect(api.getMyInterest).not.toHaveBeenCalled();
+  });
+
+  it("the demo is unchanged: no toggle and no API call", async () => {
+    renderEvent(DEMO_EVENT);
+    const region = await panel();
+    expect(within(region).getByRole("button", { name: "Add yourself" })).toBeDisabled();
+    expect(imGoing(region)).toBeNull();
+    expect(api.getMyInterest).not.toHaveBeenCalled();
   });
 });

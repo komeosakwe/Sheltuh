@@ -7,7 +7,7 @@ import type { TicketType } from "@/lib/types";
 
 export type Tri = boolean | "mixed";
 
-const buttonClass = "btn btn-outline btn-sm min-h-10";
+const buttonClass = "btn btn-outline btn-sm";
 
 /**
  * The selected seats' actions (docs/design/seating.md §5.13): tier, the
@@ -64,7 +64,7 @@ export default function SelectionToolbar({
   }
 
   const toggle = (label: string, value: Tri, onPress: () => void, i: number) => (
-    <button type="button" aria-pressed={value} onClick={onPress} className={filterChipClass(value === true, "sm:h-10")} {...tab(i)}>
+    <button type="button" aria-pressed={value} onClick={onPress} className={filterChipClass(value === true, "lg-fine:h-10")} {...tab(i)}>
       {value === "mixed" && <span aria-hidden="true">&ndash;</span>}
       {label}
     </button>
@@ -123,7 +123,7 @@ export default function SelectionToolbar({
       <button type="button" onClick={onClear} className={buttonClass} {...tab(10)}>
         Clear
       </button>
-      <button type="button" onClick={onDelete} className="btn btn-danger btn-sm min-h-10" {...tab(11)}>
+      <button type="button" onClick={onDelete} className="btn btn-danger btn-sm" {...tab(11)}>
         Delete
       </button>
     </div>

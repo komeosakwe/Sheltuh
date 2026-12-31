@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import TrackingRefFromUrl from "@/components/analytics/TrackingRefFromUrl";
 import NotFoundMessage from "@/components/NotFoundMessage";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
@@ -112,6 +113,22 @@ export default function LiveSeatPage({ slug }: { slug: string }) {
     })();
   }, [slug]);
 
+  // A checkout refused because the general admission tickets on sale have changed: the event is read again, past the
+  // CDN's copy from before, in place (the map, the seats chosen and the message stay). With another map version it's
+  // left to the availability poll, which reloads the two together (reloadMap).
+  const refreshTickets = useCallback(() => {
+    (async () => {
+      try {
+        const event = adaptPublicEvent(await getPublicEventBySlug(slug, { fresh: crypto.randomUUID() }));
+        setState((prev) =>
+          prev.status === "ready" && prev.event.id === event.id && event.seating?.version === prev.map.version ? { ...prev, event } : prev,
+        );
+      } catch {
+        // Keep the page as it is: the refusal's message says what to do.
+      }
+    })();
+  }, [slug]);
+
   if (state.status === "loading") return <SeatPickerLoading />;
   if (state.status === "not-found") return <NotFoundMessage />;
   if (state.status === "no-map") {
@@ -152,13 +169,18 @@ export default function LiveSeatPage({ slug }: { slug: string }) {
     );
   }
   return (
-    <SeatPicker
-      event={state.event}
-      map={state.map}
-      mode="live"
-      initialUnavailable={state.unavailable}
-      poll={{}}
-      onMapStale={reloadMap}
-    />
+    <>
+      {/* A tracking link (or the app) can open the seat page directly: keep its ?ref= for checkout. */}
+      <TrackingRefFromUrl eventId={state.event.id} />
+      <SeatPicker
+        event={state.event}
+        map={state.map}
+        mode="live"
+        initialUnavailable={state.unavailable}
+        poll={{}}
+        onMapStale={reloadMap}
+        onTicketsChanged={refreshTickets}
+      />
+    </>
   );
 }

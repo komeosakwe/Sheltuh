@@ -27,17 +27,17 @@ function event(id: string, startsAt: string): SheltuhEvent {
 const NOW = new Date("2026-11-13T00:00:00Z");
 
 describe("searchSuggestionGroups", () => {
-  it("suggests every home category, in the chips' own words, each opening /events filtered to it", () => {
+  it("suggests every home category, in the chips’ own words, each opening its Australia page", () => {
     const [categories, ...rest] = searchSuggestionGroups(HOME_CATEGORIES);
     expect(rest).toEqual([]);
     expect(categories.title).toBe("Categories");
-    expect(categories.options.map((option) => option.label)).toEqual(["Live music", "Art", "Workshops", "Pop-ups", "Theatre"]);
+    expect(categories.options.map((option) => option.label)).toEqual(["Fashion", "Art", "Music", "Pop Ups", "Third Spaces"]);
     expect(categories.options.map((option) => option.href)).toEqual([
-      "/events?category=live-music",
-      "/events?category=art",
-      "/events?category=workshop",
-      "/events?category=pop-up",
-      "/events?category=theatre",
+      "/fashion",
+      "/art",
+      "/live-music",
+      "/pop-ups",
+      "/third-spaces",
     ]);
   });
 
