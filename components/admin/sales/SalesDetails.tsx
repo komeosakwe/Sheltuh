@@ -333,9 +333,9 @@ function DetailsForm({ person, today, admins, names, startAt, save, onUnsaved, o
   const now = (field: Field) => asTyped(person, field, names);
   const typed = (field: Field) => touched[field]?.typed ?? now(field);
   const track = typed("track") as SalesTrack;
-  // The sales role marks do not contact, and deletes, only people it added (the API refuses the rest).
+  // The sales role unmarks do not contact, and deletes, only people it added (the API refuses the rest); anyone marks anyone.
   const mayRemove = useMayRemove(person);
-  const shown = FIELDS.filter((field) => (ONLY_FOR[field]?.includes(track) ?? true) && (field !== "doNotContact" || mayRemove));
+  const shown = FIELDS.filter((field) => (ONLY_FOR[field]?.includes(track) ?? true) && (field !== "doNotContact" || mayRemove || !person.doNotContact));
   const changed = shown.filter((field) => touched[field] !== undefined && typed(field).trim() !== now(field));
   /** Changed by someone else since they were touched here. */
   const clashes = changed.filter((field) => touched[field]?.was !== now(field));

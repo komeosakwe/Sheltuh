@@ -56,12 +56,13 @@ export const DO_NOT_CONTACT = "They asked us not to contact them.";
 export const NOT_YOUR_PERSON = "Only an admin, or whoever added this person, can give them a new email address.";
 
 /**
- * Deleting someone, and marking them do not contact (or undoing it), can't be
- * taken back by whoever comes next: someone with only the sales role does
- * either only to people it added. An admin, to anyone.
+ * Deleting someone, and taking their do not contact mark off, can't be taken
+ * back by whoever comes next: someone with only the sales role does either
+ * only to people it added. An admin, to anyone. Marking them is anyone's: a
+ * request to stop is honoured whoever hears it (Spam Act).
  */
 export const NOT_YOURS_TO_DELETE = "Only an admin, or whoever added this person, can delete them.";
-export const NOT_YOURS_TO_MARK = "Only an admin, or whoever added this person, can mark them do not contact or undo it.";
+export const NOT_YOURS_TO_UNMARK = "Only an admin, or whoever added this person, can take off do not contact.";
 
 /** Refuses (403) a new address on this person from someone else with only the sales role. */
 export async function mayGiveAddress(db: Db, caller: Caller, personId: string): Promise<void> {
@@ -345,7 +346,7 @@ function completeChanges(before: SalesCard, given: Partial<SalesPersonInput>): P
  * on the sales team (an admin or the sales role) and a linked organiser approved.
  * Only an admin links an organiser account (403), and only an admin or whoever
  * added them gives them a new main address (403; clearing it is anyone's), or
- * marks them do not contact or unmarks them (403).
+ * takes their do not contact mark off (403; marking is anyone's).
  */
 export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
   const admin = await requireSalesOrAdmin(req, verifyAccessToken);
@@ -369,8 +370,8 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
   if (changes.ownerId && changes.ownerId !== before.ownerId && !(await isSalesTeam(db, changes.ownerId))) fail({ ownerId: ID_FIELDS.ownerId });
   if (changes.email && changes.email !== before.email) await mayGiveAddress(db, admin, before.id);
   // created_by is never changed, only cleared when that account is deleted: what was read is still so.
-  if (changes.doNotContact !== undefined && changes.doNotContact !== before.doNotContact && !admin.isAdmin && before.createdBy !== admin.userId) {
-    throw new HttpError(403, NOT_YOURS_TO_MARK, { doNotContact: NOT_YOURS_TO_MARK });
+  if (changes.doNotContact === false && before.doNotContact && !admin.isAdmin && before.createdBy !== admin.userId) {
+    throw new HttpError(403, NOT_YOURS_TO_UNMARK, { doNotContact: NOT_YOURS_TO_UNMARK });
   }
   if (changes.organiserId && changes.organiserId !== before.organiserId) {
     if (!admin.isAdmin) throw new HttpError(403, ADMIN_LINKS, { organiserId: ADMIN_LINKS });

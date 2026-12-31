@@ -20,8 +20,9 @@ export function useSalesOnly(): boolean {
 }
 
 /**
- * Whether the signed-in account may delete this person, or mark them do not contact (or undo it): an admin
- * anyone; the sales role only someone it added (`createdBy`). A UI hint only: the API refuses the rest (403).
+ * Whether the signed-in account may delete this person, or take their do not contact mark off: an admin
+ * anyone; the sales role only someone it added (`createdBy`). Marking anyone is everyone's (Spam Act: a
+ * request to stop is honoured whoever hears it). A UI hint only: the API refuses the rest (403).
  */
 export function useMayRemove(person: { createdBy?: string | null }): boolean {
   const auth = useContext(AuthContext);

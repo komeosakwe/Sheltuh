@@ -669,7 +669,7 @@ describe("details", () => {
     expect(screen.queryByText("Art Club")).toBeNull();
   });
 
-  it("for the sales role, offers Delete and do not contact only on someone it added (the API refuses the rest)", async () => {
+  it("for the sales role, offers marking do not contact on anyone, but unmarking and Delete only on someone it added (the API refuses the rest)", async () => {
     const SALES = fakeAuthValue({ userId: "me", isSales: true });
     const open = async (who: SalesCard) => {
       cleanup();
@@ -679,9 +679,9 @@ describe("details", () => {
       await showSales("?view=list", SALES);
       await press(who.org);
     };
-    const stopButton = () => screen.queryByRole("button", { name: "They asked us to stop" });
+    /** "They asked us to stop" in What happened, the checkbox and Delete in Details, and the reason in Move. */
     const offered = async () => {
-      const inWhatHappened = stopButton() !== null;
+      const inWhatHappened = screen.queryByRole("button", { name: "They asked us to stop" }) !== null;
       await press("Edit details");
       const inDetails = [screen.queryByLabelText("They asked us not to contact them") !== null, screen.queryByRole("button", { name: "Delete" }) !== null];
       await press("Cancel");
@@ -690,16 +690,29 @@ describe("details", () => {
       const inMove = screen.queryByRole("radio", { name: "They asked us to stop" }) !== null;
       return [inWhatHappened, ...inDetails, inMove];
     };
+    /** Whether the checkbox to take the mark off, and Delete, are there for someone marked. */
+    const unmarkable = async () => {
+      await press("Edit details");
+      return [screen.queryByLabelText("They asked us not to contact them") !== null, screen.queryByRole("button", { name: "Delete" }) !== null];
+    };
+    const MARKED = { ...LATER, doNotContact: true };
     for (const createdBy of ["other", null, undefined]) {
       await open({ ...LATER, createdBy });
-      expect([createdBy, await offered()]).toEqual([createdBy, [false, false, false, false]]);
+      expect([createdBy, await offered()]).toEqual([createdBy, [true, true, false, true]]);
+      await open({ ...MARKED, createdBy });
+      expect([createdBy, await unmarkable()]).toEqual([createdBy, [false, false]]);
     }
     await open({ ...LATER, createdBy: "me" });
     expect(await offered()).toEqual([true, true, true, true]);
-    // An admin has them on anyone.
+    await open({ ...MARKED, createdBy: "me" });
+    expect(await unmarkable()).toEqual([true, true]);
+    // An admin has them all on anyone.
     cleanup();
     await record({ ...LATER, createdBy: "other" });
     expect(await offered()).toEqual([true, true, true, true]);
+    cleanup();
+    await record({ ...MARKED, createdBy: "other" });
+    expect(await unmarkable()).toEqual([true, true]);
   });
 
   it("links only what's plainly a website or a handle", () => {

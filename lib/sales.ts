@@ -170,7 +170,8 @@ export interface SalesCard extends SalesPerson {
   /**
    * Who added them (their user id); null once that account is gone, and for
    * someone added before it was kept. Someone with only the sales role deletes,
-   * or marks do not contact, only people it added (the API refuses the rest).
+   * or takes the do not contact mark off, only people it added (the API
+   * refuses the rest); it marks anyone.
    */
   createdBy?: string | null;
 }

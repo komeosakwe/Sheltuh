@@ -6921,14 +6921,16 @@ filters) and Numbers. Every admin sees the same people.
   ticket sales; an admin links them, and it can unlink), give a new email
   address, main or other, to someone it didn't add (403: Gmail reads an
   address in a mailbox by who added the person, below; naming, swapping,
-  removing or clearing one is fine), delete someone it didn't add, or mark
-  them do not contact or undo it (403 for each: neither can be taken back by
-  whoever comes next; `NOT_YOURS_TO_DELETE`, `NOT_YOURS_TO_MARK`,
+  removing or clearing one is fine), delete someone it didn't add, or take
+  their do not contact mark off (403 for each: neither can be taken back by
+  whoever comes next; `NOT_YOURS_TO_DELETE`, `NOT_YOURS_TO_UNMARK`,
   `handlers/sales.ts`, by `created_by`, so nobody it can't tell, added before
-  that was kept, either; the page leaves out Delete, the checkbox and "They
-  asked us to stop" for them, `useMayRemove`), see or answer an offer from "found in
+  that was kept, either; the page leaves out Delete, and the checkbox once
+  they're marked, for them, `useMayRemove`). Marking anyone do not contact,
+  and closing them as "They asked us to stop", is open to it: a request to
+  stop is honoured whoever hears it (Spam Act). Nor can it see or answer an offer from "found in
   Gmail" that wasn't found in a mailbox it linked (not listed; answering one is
-  404), and disconnect a mailbox someone else linked (404). Emails read from
+  404), or disconnect a mailbox someone else linked (404). Emails read from
   Gmail still mark anyone who asks us to stop, whoever added them. It counts as the team: it
   can own people and is listed with the admins as an owner
   (`SALES_TEAM`, `handlers/sales-board.ts`; the board's field is still
