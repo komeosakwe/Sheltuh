@@ -1,23 +1,26 @@
 import type { Metadata, ResolvingMetadata } from "next";
 import { cache } from "react";
 import { isApiConfigured } from "@/lib/api/client";
-import { CITY_INDEX_MIN_EVENTS, CITY_PAGES, findCityPage, isEventInCity, type CityPage } from "@/lib/city-pages";
-import { getUpcomingEvents, isFreeEvent, isPaidEvent } from "@/lib/data";
+import { isEventInCity, type CitySlug } from "@/lib/cities";
+import { CITY_INDEX_MIN_EVENTS, cityListingBySlugs, cityListings, type CityListing, type CityPage } from "@/lib/city-pages";
+import { getUpcomingEvents, matchesPriceFilter } from "@/lib/data";
 import { cardKey, type EventFeedInitial } from "@/lib/event-feed";
-import { staticPageMetadata } from "@/lib/share-metadata";
-import type { SheltuhEvent } from "@/lib/types";
+import type { ListingSlug } from "@/lib/listing-pages";
+import { NOINDEX_FOLLOW, staticPageMetadata } from "@/lib/share-metadata";
 import { readLiveEventsPage } from "./events-page";
 
 /**
  * A city page's server read (lib/city-pages.ts: /melbourne, /melbourne/art), and what it decides: whether the page
- * is worth a search engine's index yet.
+ * is worth a search engine's index yet. It's built as the Australia pages' (lib/server/listing-pages.ts), and
+ * docs/architecture.md ("Listing pages: the read and indexing") sets the two side by side, including how each
+ * treats a read that fails, which differs.
  *
  * The SEO spec puts a city page on Google once it has at least CITY_INDEX_MIN_EVENTS (3) upcoming events. Until
- * then it says `noindex, follow` (its links, to the Australia pages and the events, still followed) and the sitemap
- * leaves it out. The decision is made on the very read the page shows (the cached /events first page for its
- * filters and city, upcoming only: lib/server/events-page.ts), so what a search engine is told matches what's on
- * the page, at no read of its own: the metadata and the page share one read per render (React `cache`), and the
- * sitemap the same cached copies.
+ * then it says `noindex, follow` (NOINDEX_FOLLOW: its links, to the Australia pages and the events, still followed)
+ * and the sitemap leaves it out. The decision is made on the very read the page shows (the cached /events first
+ * page for its filters and city, upcoming only: lib/server/events-page.ts), so what a search engine is told matches
+ * what's on the page, at no read of its own: the metadata and the page share one read per render (React `cache`),
+ * and the sitemap the same cached copies.
  *
  * A read that fails can't tell: the page keeps its indexing (a passing database error never takes a page out of a
  * search engine) but the sitemap leaves it out until a read says it has enough (leaving a page out of the sitemap
@@ -25,62 +28,60 @@ import { readLiveEventsPage } from "./events-page";
  */
 
 /** A page's first screen, the demo's narrowed to the city (the browser narrows the category and Free itself). */
-export async function readCityFirstScreen(page: CityPage): Promise<EventFeedInitial | undefined> {
+export async function readCityFirstScreen(page: CityListing): Promise<EventFeedInitial | undefined> {
   if (isApiConfigured) return (await readLiveEventsPage(page.category, page.pricing, true, page.city.slug)) ?? undefined;
   const now = new Date();
   const events = (await getUpcomingEvents(now)).filter((event) => isEventInCity(event, page.city.slug));
   return { mode: "demo", events, readAt: now.getTime() };
 }
 
-/** The same read once per render, for the page and its metadata both (keyed by the page's address, a plain string). */
-const readOncePerRender = cache((path: string) => {
-  const [, city, listing] = path.split("/");
-  const page = findCityPage(city, listing);
-  if (!page) throw new Error(`No city page ${path} (lib/city-pages.ts).`);
-  return readCityFirstScreen(page);
-});
+/** The same read once per render, for the page and its metadata both (keyed by the city's and the listing's slugs). */
+const readOncePerRender = cache((city: CitySlug, listing: ListingSlug | null) => readCityFirstScreen(cityListingBySlugs(city, listing)));
 
 /** The first screen for this render: the page's body (components/events/ListingPage.tsx) and its metadata read it once. */
-export function readCityFirstScreenOnce(page: CityPage): Promise<EventFeedInitial | undefined> {
-  return readOncePerRender(page.path);
-}
-
-/** Whether a demo event is one the page lists: its category (or any) and Free (or any), as its feed shows them. */
-function onPage(page: CityPage, event: SheltuhEvent): boolean {
-  if (page.category !== "all" && event.category !== page.category) return false;
-  if (page.pricing === "free") return isFreeEvent(event);
-  if (page.pricing === "paid") return isPaidEvent(event);
-  return true;
+export function readCityFirstScreenOnce(page: CityListing): Promise<EventFeedInitial | undefined> {
+  return readOncePerRender(page.city.slug, page.listing?.slug ?? null);
 }
 
 /**
  * How many upcoming events (cards: the dates of one event are one) the read shows, or undefined when it couldn't
- * be read. Live, the cards on its first screen (already the page's own events): a page of the API's size holds far
- * more than CITY_INDEX_MIN_EVENTS unless it's all the dates of one or two events, which counts as what it shows.
+ * be read. Live, the cards on its first screen (already the page's own events). Demo, the sample events in the city
+ * narrowed to the page's category and Free, as its feed shows them.
  */
-export function cityUpcomingCount(page: CityPage, initial: EventFeedInitial | undefined): number | undefined {
+export function cityUpcomingCount(page: CityListing, initial: EventFeedInitial | undefined): number | undefined {
   if (!initial) return undefined;
   if (initial.mode === "live") return new Set(initial.items.map((item) => cardKey({ id: item.eventId, group: item.group }))).size;
-  return new Set(initial.events.filter((event) => onPage(page, event)).map(cardKey)).size;
+  const shown = initial.events.filter(
+    (event) => (page.category === "all" || event.category === page.category) && matchesPriceFilter(event, page.pricing),
+  );
+  return new Set(shown.map(cardKey)).size;
 }
 
-/** Whether the read shows enough upcoming events to index the page (undefined: it couldn't be read). */
-export function cityPageHasEnough(page: CityPage, initial: EventFeedInitial | undefined): boolean | undefined {
+/**
+ * Whether the read shows enough upcoming events to index the page (undefined: it couldn't be read). A live first
+ * screen with a further page counts as enough whatever its cards, as an Australia page's does
+ * (lib/server/listing-pages.ts listingHasEvents): a page of the API's size can be mostly the dates of a few
+ * recurring events, showing fewer than three cards with more events after it. Counting those would mean reading
+ * on; indexing a page that turns out to be one event's many dates is the lesser mistake.
+ */
+export function cityPageHasEnough(page: CityListing, initial: EventFeedInitial | undefined): boolean | undefined {
   const count = cityUpcomingCount(page, initial);
-  return count === undefined ? undefined : count >= CITY_INDEX_MIN_EVENTS;
+  if (count === undefined) return undefined;
+  if (count >= CITY_INDEX_MIN_EVENTS) return true;
+  return initial?.mode === "live" && Boolean(initial.nextCursor);
 }
-
-/** A city page with too few events yet: kept out of the index, its links (the other pages, the events) still followed. */
-export const THIN_CITY_PAGE_ROBOTS: Metadata["robots"] = { index: false, follow: true };
 
 /** A city page's metadata (app/{city}/...): its own words, and noindex while it has too few upcoming events. */
 export async function cityPageMetadata(page: CityPage, parent: ResolvingMetadata): Promise<Metadata> {
   const [metadata, initial] = await Promise.all([staticPageMetadata(page, parent), readCityFirstScreenOnce(page)]);
-  return cityPageHasEnough(page, initial) === false ? { ...metadata, robots: THIN_CITY_PAGE_ROBOTS } : metadata;
+  return cityPageHasEnough(page, initial) === false ? { ...metadata, robots: NOINDEX_FOLLOW } : metadata;
 }
 
-/** The city pages to list in the sitemap (app/sitemap.ts), in CITY_PAGES' order: each known to have enough events. */
+/**
+ * The city pages to list in the sitemap (app/sitemap.ts), in their order: each known to have enough events. Never
+ * throws for a read (one that fails is left out), and works out no page's words.
+ */
 export async function indexableCityPaths(): Promise<string[]> {
-  const reads = await Promise.all(CITY_PAGES.map(async (page) => [page, await readCityFirstScreen(page)] as const));
+  const reads = await Promise.all(cityListings().map(async (page) => [page, await readCityFirstScreen(page)] as const));
   return reads.filter(([page, initial]) => cityPageHasEnough(page, initial) === true).map(([page]) => page.path);
 }

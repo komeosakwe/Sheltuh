@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { SelectedDots, filterChipClass } from "@/components/ui/FilterChip";
 import type { City } from "@/lib/cities";
-import { cityPagePath } from "@/lib/city-pages";
+import { cityPagePath } from "@/lib/city-paths";
 import { LISTING_PAGES, type ListingSlug } from "@/lib/listing-pages";
 
 /**

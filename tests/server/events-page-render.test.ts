@@ -20,9 +20,11 @@ import { createTestDb } from "./helpers/test-db";
 
 const mode = vi.hoisted(() => ({ deps: undefined as Deps | undefined }));
 // Next's data cache needs a running server; here each call reads, or (`cachedReadAt`) answers an old copy first.
+// `args`: each cached call's arguments, which Next makes part of the copy's key.
 const cache = vi.hoisted(() => ({
   cachedReadAt: undefined as number | undefined,
   config: [] as { keyParts?: string[]; options?: { revalidate?: number | false; tags?: string[] } }[],
+  args: [] as unknown[][],
 }));
 vi.mock("next/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/cache")>()),
@@ -33,6 +35,7 @@ vi.mock("next/cache", async (importOriginal) => ({
   ) => {
     cache.config.push({ keyParts, options });
     return async (...args: A) => {
+      cache.args.push(args);
       const read = await fn(...args);
       return cache.cachedReadAt === undefined ? read : { ...read, readAt: cache.cachedReadAt };
     };
@@ -72,6 +75,7 @@ beforeEach(async () => {
   api = new TestApi(api.db);
   mode.deps = api.deps;
   cache.cachedReadAt = undefined;
+  cache.args = [];
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", SITE_URL);
   admin = await signUpAdmin(api);
   organiser = await approvedOrganiser(api, admin);
@@ -157,6 +161,28 @@ describe("readEventsFirstPage: the /events page's server-side read", () => {
     expect((await readEventsFirstPage("all", "all", true, deps, "perth")).items).toEqual([]);
     // No city: both.
     expect((await readEventsFirstPage("all", "all", true, deps)).items).toHaveLength(2);
+  });
+
+  it("a city page's cached read: only that city's events, under a key of its own (\"\" for Australia's)", async () => {
+    const melbourne = await publishedEvent(api, organiser, admin, { title: "In Melbourne", ...inDays(10) });
+    const sydney = await publishedEvent(api, organiser, admin, {
+      title: "In Sydney",
+      suburb: "Newtown",
+      state: "NSW",
+      timeZone: "Australia/Sydney",
+      location: suburbPin("Newtown", "NSW"),
+      ...inDays(11),
+    });
+    expect((await readLiveEventsPage("all", "all", true, "melbourne"))?.items.map((item) => item.eventId)).toEqual([melbourne.eventId]);
+    expect((await readLiveEventsPage("all", "all", true, "sydney"))?.items.map((item) => item.eventId)).toEqual([sydney.eventId]);
+    expect((await readLiveEventsPage("all", "free", true, "perth"))?.items).toEqual([]);
+    expect((await readLiveEventsPage("all", "all", true))?.items.map((item) => item.eventId)).toEqual([melbourne.eventId, sydney.eventId]);
+    expect(cache.args).toEqual([
+      ["all", "all", true, "melbourne"],
+      ["all", "all", true, "sydney"],
+      ["all", "free", true, "perth"],
+      ["all", "all", true, ""],
+    ]);
   });
 
   it("a failed read throws (so it's never cached), and the page's read is then null, logged without details", async () => {

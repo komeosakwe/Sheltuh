@@ -2,7 +2,7 @@ import { browserOptedOut, type OrganiserCtaLocation } from "@/lib/analytics";
 import { sanitizeUrl } from "@/lib/analytics-privacy";
 import { isApiConfigured } from "@/lib/api/client";
 import type { CustomerOrder } from "@/lib/api/types";
-import { CITY_PAGE_PATHS } from "@/lib/city-pages";
+import { CITY_PAGE_PATHS } from "@/lib/city-paths";
 import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
 import { orderFingerprint, orderIdInUrl, sha256Hex } from "@/lib/order-fingerprint";
 

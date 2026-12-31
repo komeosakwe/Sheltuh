@@ -1,7 +1,7 @@
-import { CITIES, cityAt, cityBySlug, type City, type CitySlug } from "./cities";
+import { cityFor, CITIES, cityBySlug, type City, type CitySlug } from "./cities";
+import { cityPagePath } from "./city-paths";
 import type { CategoryFilter, PricingFilter } from "./event-filter-params";
-import { EVENTS_PAGE_COPY, LISTING_PAGES, type ListingCopy, type ListingPage } from "./listing-pages";
-import type { SheltuhEvent } from "./types";
+import { EVENTS_PAGE_COPY, LISTING_PAGES, listingPage, type ListingCopy, type ListingPage, type ListingSlug } from "./listing-pages";
 
 /**
  * The city pages: each Australia page (lib/listing-pages.ts) again for each city with a page (lib/cities.ts), so a
@@ -10,16 +10,20 @@ import type { SheltuhEvent } from "./types";
  *
  * Their words follow the SEO spec (31 Dec 2026): the Australia page's title and heading with "Australia" swapped for
  * the city, its description with "across Australia" swapped for "in [City]", and its intro after the city's own
- * line. So they change with the Australia pages' words, never apart from them.
+ * line. So they change with the Australia pages' words, never apart from them. They're worked out only when a page
+ * is (cityPage), never at load: this module is server-side (the pages and lib/server/city-pages.ts), and a copy
+ * change that breaks a swap fails that page and CI (tests/CityPages.test.tsx works out every page), never an import.
+ * The addresses alone, from the slugs, are lib/city-paths.ts.
  *
  * A city page with fewer than CITY_INDEX_MIN_EVENTS upcoming events is kept out of search results and the sitemap
- * (lib/server/city-pages.ts). Browser-safe: no server or API imports.
+ * (lib/server/city-pages.ts). No server or API imports.
  */
 
 /** A city page needs this many upcoming events (cards) to be indexed and in the sitemap (the SEO spec's rule). */
 export const CITY_INDEX_MIN_EVENTS = 3;
 
-export interface CityPage extends ListingCopy {
+/** What a city page lists, without its words: all its read and its indexing need. */
+export interface CityListing {
   city: City;
   /** The Australia page it's the city's version of, or null for the city's every-event page (/melbourne). */
   listing: ListingPage | null;
@@ -30,7 +34,10 @@ export interface CityPage extends ListingCopy {
   pricing: PricingFilter;
 }
 
-/** `text` with `from` swapped for `to`, or an error (at load, so a changed word in the copy can't go unnoticed). */
+/** A city page: what it lists and its words. */
+export interface CityPage extends CityListing, ListingCopy {}
+
+/** `text` with `from` swapped for `to`, or an error, so a changed word in the copy can't go unnoticed. */
 function swap(text: string, from: string, to: string): string {
   if (!text.includes(from)) throw new Error(`lib/city-pages.ts: "${text}" has no "${from}" to swap for the city.`);
   return text.replace(from, to);
@@ -46,21 +53,25 @@ export function cityPageCopy(city: City, copy: ListingCopy): ListingCopy {
   };
 }
 
-/** The address of a city's page for an Australia page ("/melbourne/art"), or its every-event page ("/melbourne"). */
-export function cityPagePath(city: Pick<City, "slug">, listing?: Pick<ListingPage, "slug"> | null): string {
-  return listing ? `/${city.slug}/${listing.slug}` : `/${city.slug}`;
-}
-
-/** A city's page for an Australia page, or (no listing) its every-event page. */
-export function cityPage(city: City, listing: ListingPage | null = null): CityPage {
+/** What a city's page for an Australia page lists, or (no listing) its every-event page's. */
+export function cityListing(city: City, listing: ListingPage | null = null): CityListing {
   return {
     city,
     listing,
     path: cityPagePath(city, listing),
     category: listing?.category ?? "all",
     pricing: listing?.pricing ?? "all",
-    ...cityPageCopy(city, listing ?? EVENTS_PAGE_COPY),
   };
+}
+
+/** The same, by slugs (a known city, and an Australia page's slug or null): lib/server/city-pages.ts's per-render key. */
+export function cityListingBySlugs(city: CitySlug, listing: ListingSlug | null): CityListing {
+  return cityListing(cityFor(city), listing === null ? null : listingPage(listing));
+}
+
+/** A city's page for an Australia page, or (no listing) its every-event page, with its words. */
+export function cityPage(city: City, listing: ListingPage | null = null): CityPage {
+  return { ...cityListing(city, listing), ...cityPageCopy(city, listing ?? EVENTS_PAGE_COPY) };
 }
 
 /** The Australia page with this slug (an address segment, any string), or undefined. */
@@ -87,22 +98,12 @@ export function requireCityPage(citySlug: CitySlug, listingSlug?: string): CityP
   return page;
 }
 
-/** app/{city}/[category]'s generateStaticParams: one per Australia page, Free included. */
-export const CITY_CATEGORY_PARAMS: readonly { category: string }[] = LISTING_PAGES.map((page) => ({ category: page.slug }));
+/** What every city page lists, city by city (its every-event page, then each Australia page's, in the tabs' order). */
+export function cityListings(): CityListing[] {
+  return CITIES.flatMap((city) => [cityListing(city), ...LISTING_PAGES.map((listing) => cityListing(city, listing))]);
+}
 
-/** Every city page, city by city (its every-event page, then each Australia page's, in the tabs' order). */
-export const CITY_PAGES: readonly CityPage[] = CITIES.flatMap((city) => [cityPage(city), ...LISTING_PAGES.map((p) => cityPage(city, p))]);
-
-/** Every city page's address: the analytics allowlist (lib/google-tag.ts) and the header's Discover section. */
-export const CITY_PAGE_PATHS: readonly string[] = CITY_PAGES.map((page) => page.path);
-
-/** The city routes, as revalidatePath takes them with "page" (Deps.revalidateEventPages). */
-export const CITY_ROUTES: readonly string[] = CITIES.flatMap((city) => [`/${city.slug}`, `/${city.slug}/[category]`]);
-
-/**
- * Whether an event is in the city: its stored city (live), else (the demo's sample events, which have none) the
- * same rule worked out from its venue pin (lib/cities.ts cityAt).
- */
-export function isEventInCity(event: Pick<SheltuhEvent, "city" | "coordinates">, slug: CitySlug): boolean {
-  return (event.city ?? cityAt(event.coordinates?.lat, event.coordinates?.lng)?.slug) === slug;
+/** Every city page with its words, in cityListings' order (each worked out now: a bad swap throws). */
+export function cityPages(): CityPage[] {
+  return CITIES.flatMap((city) => [cityPage(city), ...LISTING_PAGES.map((listing) => cityPage(city, listing))]);
 }

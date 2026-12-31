@@ -70,6 +70,8 @@ export function buildHolderMessageEmail(input: {
   eventTitle: string;
   organiserName: string;
   organiserId: string;
+  /** Their page's address, when they have one (linked over the id). */
+  organiserSlug?: string;
   subject: string;
   body: string;
   siteUrl: string;
@@ -91,7 +93,7 @@ export function buildHolderMessageEmail(input: {
   const stopLink = holderMessageStopLink(siteUrl, input.stopToken);
   const stopLabel = `Stop messages from ${organiserName}`;
   const subject = subjectLine(`${eventTitle}: ${topic}`);
-  const organiserLink = organiserPageLink(siteUrl, organiserId);
+  const organiserLink = organiserPageLink(siteUrl, organiserId, input.organiserSlug);
   const reportLink = holderMessageReportLink(messageId, organiserName);
   const eyebrow = `Message from ${organiserName}`;
   const heading = `An update about ${eventTitle}.`;

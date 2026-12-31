@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Metadata, ResolvingMetadata } from "next";
 import type { ReactElement } from "react";
@@ -15,17 +15,15 @@ import sitemap from "@/app/sitemap";
 import * as sydneyCategoryRoute from "@/app/sydney/[category]/page";
 import * as sydneyRoute from "@/app/sydney/page";
 import ListingPage from "@/components/events/ListingPage";
-import { CITIES, cityBySlug, type City, type CitySlug } from "@/lib/cities";
+import { CITIES, cityBySlug, isEventInCity, type City, type CitySlug } from "@/lib/cities";
+import { CITY_CATEGORY_PARAMS, CITY_PAGE_PATHS, CITY_ROUTES, CITY_SLUGS } from "@/lib/city-paths";
 import {
-  CITY_CATEGORY_PARAMS,
   CITY_INDEX_MIN_EVENTS,
-  CITY_PAGE_PATHS,
-  CITY_PAGES,
-  CITY_ROUTES,
+  cityListings,
   cityPage,
   cityPageCopy,
+  cityPages,
   findCityPage,
-  isEventInCity,
   type CityPage,
 } from "@/lib/city-pages";
 import { isFreeEvent, isUpcomingEvent } from "@/lib/data";
@@ -60,6 +58,8 @@ const city = (slug: CitySlug): City => {
 };
 const melbourne = city("melbourne");
 const sydney = city("sydney");
+// Every city page with its words, worked out here: a copy change that breaks a swap fails this file.
+const CITY_PAGES = cityPages();
 
 type CityRoute = {
   revalidate: number;
@@ -114,6 +114,22 @@ describe("lib/city-pages", () => {
     expect(CITY_INDEX_MIN_EVENTS).toBe(3);
   });
 
+  it("the addresses from the slugs alone are the pages' own, in the same order", () => {
+    expect(CITIES.map((c) => c.slug)).toEqual([...CITY_SLUGS]);
+    expect(CITY_PAGES.map((p) => p.path)).toEqual([...CITY_PAGE_PATHS]);
+    expect(cityListings().map((p) => p.path)).toEqual([...CITY_PAGE_PATHS]);
+    expect(cityListings().map(({ path, category, pricing }) => ({ path, category, pricing }))).toEqual(
+      CITY_PAGES.map(({ path, category, pricing }) => ({ path, category, pricing })),
+    );
+  });
+
+  it("what needs only the addresses (the header, the analytics allowlist, every API route's deps) never loads the cities or the pages' words", () => {
+    for (const file of ["lib/city-paths.ts", "components/Nav.tsx", "lib/google-tag.ts", "lib/server/deps.ts", "lib/sitemap.ts"]) {
+      const source = readFileSync(path.join(process.cwd(), file), "utf8");
+      expect(source, file).not.toMatch(/^import (?!type )[^;]*from "[^"]*\/(cities|city-pages|geo)";/m);
+    }
+  });
+
   it("finds a page only by our exact slugs", () => {
     expect(findCityPage("melbourne")?.path).toBe("/melbourne");
     expect(findCityPage("perth", "free")?.pricing).toBe("free");
@@ -159,10 +175,15 @@ describe("lib/city-pages", () => {
     expect(isEventInCity({}, "melbourne")).toBe(false);
   });
 
-  it("the sitemap lists the city pages it's given, after the Australia pages", () => {
-    const built = buildSitemap("https://sheltuh.test", { events: [], organisers: [], cityPaths: ["/melbourne", "/melbourne/art"] });
-    expect(built.slice(-2)).toEqual([{ url: "https://sheltuh.test/melbourne" }, { url: "https://sheltuh.test/melbourne/art" }]);
-    expect(buildSitemap("https://sheltuh.test", { events: [], organisers: [] }).map((e) => e.url)).not.toContain("https://sheltuh.test/melbourne");
+  it("the sitemap lists the city pages it's given, after the Australia pages, in their own order", () => {
+    const entries = { events: [], organisers: [] };
+    const built = buildSitemap("https://sheltuh.test", entries, ["/art"], ["/melbourne/art", "/not-a-city", "/melbourne"]);
+    expect(built.slice(-3)).toEqual([
+      { url: "https://sheltuh.test/art" },
+      { url: "https://sheltuh.test/melbourne" },
+      { url: "https://sheltuh.test/melbourne/art" },
+    ]);
+    expect(buildSitemap("https://sheltuh.test", entries, ["/art"], []).map((e) => e.url)).not.toContain("https://sheltuh.test/melbourne");
   });
 
   it("Google's tag loads on each city page exactly, and nowhere under one", () => {
@@ -178,7 +199,7 @@ describe("the city pages' routes", () => {
     expect(existsSync(path.join(process.cwd(), "app", slug, "[category]", "page.tsx"))).toBe(true);
     const { page, category } = ROUTES[slug];
     expect(page.revalidate).toBe(60);
-    expect(page.default().props.city).toBe(c);
+    expect(page.default().props.city).toEqual(c);
     expect(category.revalidate).toBe(60);
     expect(category.dynamicParams).toBe(false);
     expect(category.generateStaticParams()).toEqual(LISTING_PAGES.map((p) => ({ category: p.slug })));

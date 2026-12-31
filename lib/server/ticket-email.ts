@@ -919,7 +919,7 @@ export function ticketDetails(event: EventRecord, siteUrl: string): { rows: KitD
   const eventLink = event.slug ? eventPublicLink(siteUrl, event.slug) : null;
   const calendar = ticketCalendarLinks(event, siteUrl);
   const host = event.organiserId ? subjectLine(event.organiserName ?? "") : "";
-  const hostLink = host ? organiserPageLink(siteUrl, event.organiserId) : null;
+  const hostLink = host ? organiserPageLink(siteUrl, event.organiserId, event.organiserSlug) : null;
   const calendarLinks = [
     calendar.google ? anchor(calendar.google, "Google", ` title="Add to Google Calendar"`) : "",
     calendar.apple ? anchor(calendar.apple, "Apple", ` title="Add to Apple Calendar"`) : "",

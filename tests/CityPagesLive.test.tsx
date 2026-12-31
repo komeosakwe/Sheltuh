@@ -3,10 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ResolvingMetadata } from "next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ListingPage from "@/components/events/ListingPage";
+import sitemap from "@/app/sitemap";
 import { cityBySlug, type City } from "@/lib/cities";
-import { CITY_PAGES, cityPage } from "@/lib/city-pages";
-import { listingPage } from "@/lib/listing-pages";
+import { cityListings, cityPage } from "@/lib/city-pages";
+import { LISTING_PAGE_PATHS, listingPage } from "@/lib/listing-pages";
 import { cityPageMetadata, indexableCityPaths } from "@/lib/server/city-pages";
+import { SITEMAP_STATIC_PATHS } from "@/lib/sitemap";
 
 /**
  * A city page in live mode: its first screen is /events' server read for its filters and city, upcoming only
@@ -26,8 +28,16 @@ const readLiveEventsPage = vi.fn();
 vi.mock("@/lib/server/events-page", () => ({
   readLiveEventsPage: (...args: unknown[]) => readLiveEventsPage(...args),
 }));
+// The sitemap's own database read (tests/server/event-page-render.test.ts covers it): one event and one organiser.
+vi.mock("@/lib/server/sitemap", () => ({
+  readSitemapEntries: async () => ({ events: [{ key: "e1" }], organisers: [{ key: "org-page" }] }),
+}));
+vi.mock("@/lib/server/deps", () => ({ getDeps: () => ({ db: {} }) }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
 
 function item(eventId: string, title: string, extra: Record<string, unknown> = {}) {
   return {
@@ -113,6 +123,17 @@ describe("a city page's indexing (live)", () => {
     expect((await cityPageMetadata(page, parent)).robots).toEqual({ index: false, follow: true });
   });
 
+  it("fewer cards on its first screen but a further page (a city's many recurring dates): indexed, and in the sitemap", async () => {
+    const group = { id: "g1", title: "Run", dates: 30 };
+    const dates = Array.from({ length: 20 }, (_, i) => item(`d${i}`, "Weekly", { group }));
+    readLiveEventsPage.mockResolvedValue(firstPage(dates, "c2"));
+    expect((await cityPageMetadata(page, parent)).robots).toBeUndefined();
+    expect(await indexableCityPaths()).toEqual(cityListings().map((p) => p.path));
+    // The same first screen with nothing after it: one event, noindex.
+    readLiveEventsPage.mockResolvedValue(firstPage(dates));
+    expect((await cityPageMetadata(page, parent)).robots).toEqual({ index: false, follow: true });
+  });
+
   it("a read that fails keeps the page indexable, but out of the sitemap", async () => {
     readLiveEventsPage.mockResolvedValue(null);
     expect((await cityPageMetadata(page, parent)).robots).toBeUndefined();
@@ -123,7 +144,27 @@ describe("a city page's indexing (live)", () => {
     readLiveEventsPage.mockImplementation(async (_category: string, _pricing: string, _upcoming: boolean, city: string) =>
       city === "melbourne" ? firstPage([item("e1", "A"), item("e2", "B"), item("e3", "C")]) : firstPage([item("e9", "Z")]),
     );
-    expect(await indexableCityPaths()).toEqual(CITY_PAGES.filter((p) => p.city.slug === "melbourne").map((p) => p.path));
-    expect(readLiveEventsPage).toHaveBeenCalledTimes(CITY_PAGES.length);
+    expect(await indexableCityPaths()).toEqual(cityListings().filter((p) => p.city.slug === "melbourne").map((p) => p.path));
+    expect(readLiveEventsPage).toHaveBeenCalledTimes(cityListings().length);
+    for (const p of cityListings()) expect(readLiveEventsPage).toHaveBeenCalledWith(p.category, p.pricing, true, p.city.slug);
+  });
+
+  it("/sitemap.xml: the static pages, the Australia pages, the city pages with enough events, then events and organisers", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://sheltuh.test");
+    // Australia's reads (no city) have one event each; Melbourne's every-event page and Perth's Free three; the
+    // other city pages one.
+    readLiveEventsPage.mockImplementation(async (category: string, pricing: string, _upcoming: boolean, city?: string) => {
+      if (!city) return firstPage([item("a1", "A")]);
+      const three = firstPage([item("e1", "A"), item("e2", "B"), item("e3", "C")]);
+      if (city === "melbourne" && category === "all" && pricing === "all") return three;
+      if (city === "perth" && pricing === "free") return three;
+      return firstPage([item("e9", "Z")]);
+    });
+    const urls = (await sitemap()).map((entry) => entry.url);
+    expect(urls).toEqual(
+      [...SITEMAP_STATIC_PATHS, ...LISTING_PAGE_PATHS, "/melbourne", "/perth/free", "/events/e1", "/organisers/org-page"].map(
+        (path) => `https://sheltuh.test${path}`,
+      ),
+    );
   });
 });

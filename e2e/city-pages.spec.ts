@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { PublicEvent } from "@/lib/api/public-events";
 import { CITIES, cityAt } from "@/lib/cities";
-import { CITY_PAGES } from "@/lib/city-pages";
+import { cityPages } from "@/lib/city-pages";
 import { sampleEvents } from "@/lib/sample-events";
 
 /**
@@ -130,7 +130,7 @@ test.describe("the city pages", () => {
   });
 
   test("every city page answers 200; anything else under a city, or another city, is a 404", async ({ page }) => {
-    for (const p of CITY_PAGES.filter((c) => c.city.slug === "brisbane")) {
+    for (const p of cityPages().filter((c) => c.city.slug === "brisbane")) {
       const response = await page.request.get(p.path);
       expect(response.status(), p.path).toBe(200);
     }

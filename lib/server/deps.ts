@@ -3,7 +3,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { after } from "next/server";
 import Stripe from "stripe";
 import { SUPPORT_EMAIL } from "@/lib/contact";
-import { CITY_ROUTES } from "@/lib/city-pages";
+import { CITY_ROUTES } from "@/lib/city-paths";
 import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
 import { parseAdminNotifyEmails } from "./admin-review-email";
 import { tokenChecks, type VerifyAccessToken } from "./auth";

@@ -3,7 +3,7 @@ import { tagsForEventCategories } from "@/lib/api/organiser-tags";
 import type { OrganiserSocialLinks } from "@/lib/api/types";
 import { isUpcomingEvent } from "@/lib/data";
 import { toMelbourneDateTimeInputParts } from "@/lib/format";
-import { PROFILE_PAST_EVENT_LIMIT, type OrganiserProfileDetails } from "@/lib/organiser-profile";
+import { organiserProfilePath, PROFILE_PAST_EVENT_LIMIT, type OrganiserProfileDetails } from "@/lib/organiser-profile";
 import { sampleEvents } from "@/lib/sample-events";
 import type { SheltuhEvent } from "@/lib/types";
 
@@ -169,8 +169,8 @@ export function getSampleOrganiser(organiserId: string, now: Date = new Date()):
  * or (demo only) the profile of the sample organiser with that name. Null
  * when there's no profile to show, so the name stays plain text.
  */
-export function organiserProfileHref(event: Pick<SheltuhEvent, "organiserId" | "organiserName">): string | null {
-  if (event.organiserId) return `/organisers/${encodeURIComponent(event.organiserId)}`;
+export function organiserProfileHref(event: Pick<SheltuhEvent, "organiserId" | "organiserName" | "organiserSlug">): string | null {
+  if (event.organiserId) return organiserProfilePath(event.organiserId, event.organiserSlug);
   if (isApiConfigured) return null;
   const id = sampleOrganiserId(event.organiserName);
   return isSampleOrganiserId(id) ? `/organisers/${encodeURIComponent(id)}` : null;

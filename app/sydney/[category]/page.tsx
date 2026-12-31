@@ -1,7 +1,8 @@
 import type { Metadata, ResolvingMetadata } from "next";
 import { notFound } from "next/navigation";
 import ListingPage from "@/components/events/ListingPage";
-import { CITY_CATEGORY_PARAMS, findCityPage } from "@/lib/city-pages";
+import { CITY_CATEGORY_PARAMS } from "@/lib/city-paths";
+import { findCityPage } from "@/lib/city-pages";
 import { cityPageMetadata } from "@/lib/server/city-pages";
 
 /** An Australia page's Sydney version (/sydney/art, /sydney/free: lib/city-pages.ts). */

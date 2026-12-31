@@ -8,7 +8,18 @@ import GoingRow from "@/components/ui/GoingRow";
 import { goingFillerSource } from "@/lib/going-display";
 import SoonTag from "@/components/ui/SoonTag";
 import { isApiConfigured } from "@/lib/api/client";
-import { cardGoingFaces, cardHasGoingRow, cardRowGoing, cardState, cardWhenParts, cardWhereLabel, categoryLabel, signalLabel } from "@/lib/event-card";
+import {
+  cardGoingFaces,
+  cardHasGoingRow,
+  cardPlaceLine,
+  cardPosterAlt,
+  cardRowGoing,
+  cardState,
+  cardWhen,
+  categoryLabel,
+  signalLabel,
+  type CardWhen,
+} from "@/lib/event-card";
 import { cardTitle, datesLabel } from "@/lib/event-group";
 import { soonFields } from "@/lib/soon";
 import type { TrendingSignal } from "@/lib/home-sections";
@@ -23,22 +34,23 @@ const META = "card-meta line-clamp-3 break-words text-balance text-foreground";
 
 /**
  * The card's two meta lines (Round 2 §1.5), as written in Instrument Sans (owner decision, 13 Nov
- * 2026; card-meta is Instrument Sans with tabular figures): when (cardWhenParts: "Sat 14 Nov · 5pm",
- * kept by the owner's amendment) and where (cardWhereLabel: "Northcote, VIC · Northcote Theatre").
+ * 2026; card-meta is Instrument Sans with tabular figures): when (cardWhen: "Sat 14 Nov · 5pm",
+ * kept by the owner's amendment, in a `<time>` with the start's ISO date and time) and where
+ * (cardPlaceLine: "Northcote Theatre, Northcote, VIC", venue then suburb then city: search spec, 31 Dec 2026).
  * 13 on a narrow card and 14 from a 16rem card (the 264px cards at 1280–1439px and the 272px cream
  * cards on /community included); a long word breaks, so a narrow card never scrolls sideways.
  */
-function MetaLines({ when, where }: { when: string[]; where: string }) {
+function MetaLines({ when, where }: { when: CardWhen; where: string }) {
   // One block, the two lines touching (the owner's spacing fix, 21 Dec 2026).
   return (
     <div className="min-w-0">
       <p data-card-meta="" className={META}>
-        {when.join(" · ")}
+        {when.lead}
+        {when.dateTime ? <time dateTime={when.dateTime}>{when.text}</time> : when.text}
       </p>
       {where && (
         <p data-card-where="" className={META}>
-          {/* The dot stays with the place, so a second line never starts with it. */}
-          {where.replaceAll(" · ", "\u00a0· ")}
+          {where}
         </p>
       )}
     </div>
@@ -79,8 +91,8 @@ const SURFACES = {
  * "soon" tag when it's close, "🔥 Tonight" (components/ui/SoonTag.tsx), then
  * any state: "Sold out", "Ended", "Reserved seating", or a trending
  * qualifier, then "5 dates" or "2 cities" for an event with other dates; no "Free" tag, since the price label says it); the title
- * (Bootzy, as entered, at most two lines: owner, 27 Dec 2026); two meta lines, "Sat 14 Nov · 5pm" and
- * "Coburg, VIC · The Depot Theatre" (cardWhenParts and cardWhereLabel, shown
+ * (Bootzy, as entered, at most two lines: owner, 27 Dec 2026); two meta lines, "Sat 14 Nov · 5pm" (a `<time>`)
+ * and "The Depot Theatre, Coburg, VIC" (cardWhen and cardPlaceLine, shown
  * as written, never in capitals, each cut short if it doesn't fit); then the
  * foot, with who's going on the left and the orange price label on the right. No ticket button and no "By
  * {organiser}": the card opens the event, where both are.
@@ -137,6 +149,9 @@ export default function EventCard({
   className?: string;
 }) {
   const look = SURFACES[surface];
+  // The seam for the event's city (search spec: "Venue, Suburb, City" and the poster's alt): pass it here once the
+  // API carries it. Until then the place line ends with the suburb's state.
+  const city: string | null = null;
   const href = `/events/${event.slug}`;
   const external = event.ticketingMode === "external";
   const state = cardState(event, now);
@@ -170,7 +185,8 @@ export default function EventCard({
           imageUrl={event.imageUrl}
           imageFocus={event.imageFocus}
           title={event.title}
-          alt={event.title}
+          // For image search; the box is aria-hidden, so a screen reader hears the title once, from the link.
+          alt={cardPosterAlt(cardTitle(event), event.venueName, city)}
           fit="poster"
           priority={priority}
           sizes={CARD_PHOTO_SIZES}
@@ -200,7 +216,7 @@ export default function EventCard({
             {cardTitle(event)}
           </Link>
         </h3>
-        <MetaLines when={cardWhenParts(event, now)} where={cardWhereLabel(event)} />
+        <MetaLines when={cardWhen(event, now)} where={cardPlaceLine(event, city)} />
       </div>
       {event.clip && (
         // The clip's Play (docs/design/event-clips.md §5.1): after the card's link and before Save in

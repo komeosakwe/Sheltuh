@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { allLocalities } from "@/lib/location";
+import { isoInZone as jsonLdIsoInZone } from "@/lib/event-json-ld";
 import {
   defaultTimeZone,
+  isoInZone,
   localToUtcIso,
   PLATFORM_TIME_ZONE,
   STATE_CODES,
@@ -143,6 +145,24 @@ describe("wallClockParts — the inverse of localToUtcIso", () => {
         }
       }
     }
+  });
+});
+
+describe("isoInZone — local time with the zone's offset (an event card's <time dateTime>)", () => {
+  it.each([
+    ["2026-10-18T08:00:00.000Z", "Australia/Melbourne", "2026-10-18T19:00:00+11:00"],
+    ["2026-06-18T08:00:00.000Z", "Australia/Melbourne", "2026-06-18T18:00:00+10:00"],
+    ["2026-10-18T08:00:00.000Z", "Australia/Brisbane", "2026-10-18T18:00:00+10:00"],
+    ["2026-10-17T15:30:00.000Z", "Australia/Perth", "2026-10-17T23:30:00+08:00"],
+    ["2026-10-18T08:00:00.000Z", "Australia/Adelaide", "2026-10-18T18:30:00+10:30"],
+  ])("%s in %s is %s", (iso, zone, expected) => {
+    expect(isoInZone(iso, zone)).toBe(expected);
+    // The same value as the event page's JSON-LD (lib/event-json-ld.ts), which keeps a copy of its own for now.
+    expect(isoInZone(iso, zone)).toBe(jsonLdIsoInZone(iso, zone));
+  });
+
+  it("is null for an instant that isn't a date", () => {
+    expect(isoInZone("not a date", "Australia/Melbourne")).toBeNull();
   });
 });
 

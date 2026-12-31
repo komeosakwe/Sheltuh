@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CITIES, type CitySlug } from "@/lib/cities";
-import { cityPagePath } from "@/lib/city-pages";
+import { cityPagePath } from "@/lib/city-paths";
 import type { ListingPage } from "@/lib/listing-pages";
 
 /**
