@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { photoMarkClass, photoMarkLabelClass, photoMarkTargetClass } from "@/components/ui/Button";
 import { withNext } from "@/lib/safe-next-path";
 import type { SaveTarget } from "./favourites-store";
@@ -79,19 +79,24 @@ export default function SaveButton({
   onPoster?: boolean;
 }) {
   const favourites = useFavourites();
+  // A saving tap, not saved state loading: only then does the fill settle in (docs/design/motion.md, "Save"), so a
+  // page of saved cards never all move at once. Unsaving is instant, and clears it for the next tap.
+  const [justSaved, setJustSaved] = useState(false);
+  const saved = favourites?.status === "ready" && favourites.isSaved(event.id);
+  if (justSaved && !saved) setJustSaved(false);
   if (!favourites) return null;
 
-  const saved = favourites.status === "ready" && favourites.isSaved(event.id);
   const c = classes(variant, saved, onPoster);
+  const settle = justSaved && saved;
   // The photo's mark carries its word from 640px; "Save" whether or not it's saved (the fixed name, §5.2).
   const content = c.mark ? (
     // Paper and ink in both themes for the white marks (not the glass one, which paints its own dim fill).
     <span className={c.mark} data-surface={variant === "photo" || variant === "overlay" ? "paper" : undefined}>
-      <HeartIcon filled={saved} className={c.icon} />
+      <HeartIcon filled={saved} settle={settle} className={c.icon} />
       {variant === "photo" && <span className={photoMarkLabelClass}>Save</span>}
     </span>
   ) : (
-    <HeartIcon filled={saved} className={c.icon} />
+    <HeartIcon filled={saved} settle={settle} className={c.icon} />
   );
 
   if (favourites.signedOut) {
@@ -116,6 +121,7 @@ export default function SaveButton({
       e.preventDefault();
       return;
     }
+    if (!saved) setJustSaved(true);
     favourites?.toggle(event);
   }
 

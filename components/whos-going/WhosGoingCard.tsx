@@ -3,8 +3,9 @@
 import { useId, type MouseEvent } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import GoingFillerTiles from "@/components/ui/GoingTiles";
-import { GOING_EMPTY_LABEL, GOING_FILLER, GOING_YOU_LABEL, type GoingFiller, type GoingFillerSource } from "@/lib/going-display";
-import GoingFaces, { FACES_MAX, facesShown, facesSummary, othersGoingSummary } from "./GoingFaces";
+import { useJustTurnedOn } from "@/components/ui/useJustTurnedOn";
+import { GOING_EMPTY_LABEL, GOING_FILLER, GOING_TILES, GOING_YOU_LABEL, type GoingFiller, type GoingFillerSource } from "@/lib/going-display";
+import GoingFaces, { FACES_MAX, facesShown, facesSummary, othersGoingSummary, stackGrew } from "./GoingFaces";
 import { COUNT_THRESHOLD, useWhosGoing, type GoingData } from "./WhosGoingProvider";
 
 /** The viewer's own name when they're shown as going (a suspended member never is), as the panel works it out. */
@@ -50,6 +51,8 @@ export default function WhosGoingCard({
   const { mode, state, getToken } = useWhosGoing();
   const labelId = useId();
   const kindId = useId();
+  // The viewer said they're going while this was on screen (not: was going when it loaded): docs/design/motion.md.
+  const arriving = useJustTurnedOn(state.status === "ready" && !state.data.closed ? youNameOf(state.data) !== undefined : null);
   if (state.status !== "ready") return null;
   const data = state.data;
   if (data.closed) return null;
@@ -80,6 +83,7 @@ export default function WhosGoingCard({
           youName={youName}
           getToken={mode === "live" ? getToken : undefined}
           max={FACES_MAX}
+          arriving={arriving}
         />
         <GoingFillerTiles
           filler={filler}
@@ -92,7 +96,8 @@ export default function WhosGoingCard({
           afterYou={you && faces === 1}
         />
       </span>
-      <div className="grow-999">
+      {/* The words move along with the faces when the row got wider (it's filled out to GOING_TILES squares). */}
+      <div className={`grow-999 ${arriving && stackGrew(attendees, GOING_TILES, FACES_MAX) ? "going-shift" : ""}`.trim()}>
         {countShown ? (
           <p data-going-count="" className="body-m font-semibold tabular-nums">
             <span id={labelId}>

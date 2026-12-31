@@ -116,6 +116,21 @@ describe("SaveButton — live", () => {
     expect(bar()).toBeNull(); // a normal tap needs no bar: the fill is the feedback
   });
 
+  // docs/design/motion.md, "Save": the fill settles only on the tap that saves, never as a saved heart loads.
+  it("settles the fill only on the tap that saves", async () => {
+    const fill = () => heart().querySelector("[data-heart-fill]");
+    const button = await readyHeart();
+    expect(fill()).toBeNull();
+    fireEvent.click(button);
+    expect(fill()).toHaveClass("heart-settle");
+    fireEvent.click(button);
+    expect(fill()).toBeNull();
+    cleanup();
+    await readyHeart(["evt-1"]);
+    expect(fill()).not.toBeNull();
+    expect(fill()).not.toHaveClass("heart-settle");
+  });
+
   it("removes with DELETE and announces it", async () => {
     const button = await readyHeart(["evt-1"]);
     fireEvent.click(button);

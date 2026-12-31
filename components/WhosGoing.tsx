@@ -16,13 +16,13 @@ import { saveMyProfile } from "@/lib/api/profiles";
 import type { MyEventInterest, MyGoingStatus } from "@/lib/api/types";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { endSentence } from "@/lib/display-name";
-import { GOING_FILLER, type GoingFillerSource } from "@/lib/going-display";
+import { GOING_FILLER, GOING_TILES, type GoingFillerSource } from "@/lib/going-display";
 import { withNext } from "@/lib/safe-next-path";
 import ActionErrorNotice from "./whos-going/ActionErrorNotice";
 import ConsentCopy from "./whos-going/ConsentCopy";
 import HowItWorks from "./whos-going/HowItWorks";
 import { ImGoingButton, ImGoingSignInLink } from "./whos-going/ImGoingButton";
-import GoingFaces, { facesShown, facesSummary } from "./whos-going/GoingFaces";
+import GoingFaces, { facesShown, facesSummary, stackGrew } from "./whos-going/GoingFaces";
 import NameList from "./whos-going/NameList";
 import OptInForm, { type OptInResult } from "./whos-going/OptInForm";
 import { COUNT_THRESHOLD, splitSelf, useWhosGoing, type GoingData } from "./whos-going/WhosGoingProvider";
@@ -407,6 +407,13 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
     const canMessage = mode === "live" && going && getToken !== undefined;
     const returnTo = `/events/${event.slug}#whos-going`;
     const faces = listShown && others ? facesShown(others, youName) : 0;
+    // Just added themselves (docs/design/motion.md, "I'm going"): their square slides in, and the count moves along
+    // with the faces where the row got wider (below lg the row is filled out to three squares, from lg it isn't).
+    const arriving = youIsNew && going;
+    const countShift =
+      arriving && others
+        ? `${stackGrew(others, source ? GOING_TILES : 0) ? "max-lg:going-shift" : ""} ${stackGrew(others, 0) ? "lg:going-shift" : ""}`.trim()
+        : "";
 
     return (
       <>
@@ -414,7 +421,12 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
           <div className={`flex flex-wrap items-center gap-3 ${countShown || (listShown && others) ? "" : "mb-4 lg:hidden"}`.trim()}>
             <span className={`flex shrink-0 empty:hidden ${faces === 0 ? "lg:hidden" : ""}`.trim()}>
               {listShown && others && (
-                <GoingFaces attendees={others} youName={youName} getToken={mode === "live" ? getToken : undefined} />
+                <GoingFaces
+                  attendees={others}
+                  youName={youName}
+                  getToken={mode === "live" ? getToken : undefined}
+                  arriving={arriving}
+                />
               )}
               {/* Below lg this is the page's one Who's going row, so it's filled out to three squares as the row by
                   the ticket panel is from lg (WhosGoingCard): the event's own squares, never invented people. */}
@@ -434,7 +446,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
             {/* The faces are hidden from screen readers; with no count beside them, say who they are. */}
             {listShown && others && !countShown && <p className="sr-only">{facesSummary(others, youName)}</p>}
             {countShown && (
-              <p className="flex items-baseline gap-2">
+              <p className={`flex items-baseline gap-2 ${countShift}`.trim()}>
                 <span className="font-heading text-2xl leading-none font-bold tabular-nums">{d.count}</span>{" "}
                 <span className="text-sm text-muted">going</span>
               </p>
