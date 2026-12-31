@@ -40,6 +40,7 @@ import type {
 } from "./types";
 import { ORGANISER_BIO_EXCERPT_LENGTH, remainingShownAtMost, type PublicTicketType } from "@/lib/api/public-events";
 import { isAgeRestriction, type AgeRestriction } from "@/lib/age-restriction";
+import { cityBySlug } from "@/lib/cities";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
 import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection } from "@/lib/event-sections";
@@ -376,6 +377,20 @@ export function toPublicOrganiserProfile(
 // Events
 // ---------------------------------------------------------------------------
 
+/**
+ * The event's listing fields (20270105000000_event_listing_fields.sql;
+ * docs/architecture.md, "Event listing fields"): the generated `city` and
+ * the organiser's `summary`, `access_details` and `postcode`, as one JSON
+ * object (`listing`, listingOf maps it). Read through the row's JSON so the
+ * same SQL runs on a database the migration hasn't reached yet (the keys are
+ * then null, and the fields absent), as checkout-attempts.ts reads
+ * free_answer. One to_jsonb of the row per event, in a scalar subquery.
+ * Once every database has the migration, this can be the plain columns.
+ */
+export const LISTING_COLUMN = `(select jsonb_build_object('city', x.j -> 'city', 'summary', x.j -> 'summary',
+                                   'accessDetails', x.j -> 'access_details', 'postcode', x.j -> 'postcode')
+            from (select to_jsonb(e) as j) x) as listing`;
+
 const EVENT_COLUMNS = `
          e.id, e.organiser_id, e.slug, e.title, e.description, e.category::text as category,
          e.venue_name, e.venue_address, e.suburb, e.state, e.time_zone, e.starts_at, e.ends_at,
@@ -383,6 +398,7 @@ const EVENT_COLUMNS = `
          e.ticketing_mode, e.external_ticket_url, e.external_free, e.external_price_from_cents, e.refund_policy, e.refund_days,
          e.location_source, e.venue_place_id, e.venue_lat, e.venue_lng, e.before_you_go,
          e.ticket_note, e.last_entry_at, e.age_restriction, e.whos_going_enabled, e.whos_going_locked,
+         ${LISTING_COLUMN},
          o.display_name as organiser_name,
          -- Only while the organiser is approved: the logo route is a 404 otherwise.
          case when o.status = 'approved' then ${organiserLogoVersionOf("e.organiser_id")} end as organiser_logo_version,
@@ -631,6 +647,9 @@ const LOG_CHANGE_FIELDS = [
   "lastEntryAt",
   "ageRestriction",
   "sections",
+  "summary",
+  "accessDetails",
+  "postcode",
   "whosGoing",
 ] as const satisfies readonly (keyof NonNullable<ModerationLogEntry["changes"]>)[];
 
@@ -924,6 +943,31 @@ function sectionsOf(row: Row): { sections?: EventSection[] } {
   return sections.length > 0 ? { sections } : {};
 }
 
+/** The listing fields as EventRecord and PublicEvent carry them: each only when set. */
+type ListingFields = Pick<EventRecord, "city" | "summary" | "accessDetails" | "postcode">;
+
+/**
+ * `city`, `summary`, `accessDetails` and `postcode` from LISTING_COLUMN's
+ * `listing`: each absent when there is none (and all of them before the
+ * migration), so those payloads are unchanged. A city that isn't one of
+ * lib/cities.ts CITIES is left out.
+ */
+function listingOf(row: Row): ListingFields {
+  const stored = row.listing as Record<string, unknown> | null | undefined;
+  if (!stored) return {};
+  const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
+  const city = typeof stored.city === "string" ? cityBySlug(stored.city)?.slug : undefined;
+  const summary = text(stored.summary);
+  const accessDetails = text(stored.accessDetails);
+  const postcode = text(stored.postcode);
+  return {
+    ...(city ? { city } : {}),
+    ...(summary ? { summary } : {}),
+    ...(accessDetails ? { accessDetails } : {}),
+    ...(postcode ? { postcode } : {}),
+  };
+}
+
 /** The `lastEntryAt` field from `last_entry_at`, an ISO instant; absent when there is none. */
 function lastEntryOf(row: Row): { lastEntryAt?: string } {
   return row.last_entry_at ? { lastEntryAt: iso(row.last_entry_at) } : {};
@@ -994,6 +1038,7 @@ function mapEvent(row: Row, audience: LogAudience): EventRecord {
     ...lastEntryOf(row),
     ...ageRestrictionOf(row),
     ...sectionsOf(row),
+    ...listingOf(row),
     // A row from before the columns reads as shown. toPublicEvent copies whosGoingShown (cards leave their going row
     // out when it's off), never whosGoingLocked (organiser and admin only).
     whosGoingShown: row.whos_going_enabled !== false,
@@ -1167,6 +1212,12 @@ export function toPublicEvent(
     ...(event.ageRestriction ? { ageRestriction: event.ageRestriction } : {}),
     // Only when the record has them (single-event reads; a list's records never do), public like the description.
     ...(event.sections ? { sections: event.sections.map(copySection) } : {}),
+    // Each only when set (all absent before 20270105000000_event_listing_fields.sql): the city the venue pin is in,
+    // and the organiser's summary, access details and postcode, public like the description and the address.
+    ...(event.city ? { city: event.city } : {}),
+    ...(event.summary ? { summary: event.summary } : {}),
+    ...(event.accessDetails ? { accessDetails: event.accessDetails } : {}),
+    ...(event.postcode ? { postcode: event.postcode } : {}),
     // Seated events only: a general admission event's payload is unchanged.
     ...(event.seating ? { seating: { version: event.seating.version } } : {}),
     // The organiser's Who's Going switch (events.whos_going_enabled; Sheltüh's lock only ever holds it off): a card

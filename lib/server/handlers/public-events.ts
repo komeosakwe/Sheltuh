@@ -1,3 +1,4 @@
+import { CITIES, cityBySlug } from "@/lib/cities";
 import { rateLimitSecret, takeClientLimit, type KeyedLimit } from "../client-limits";
 import type { Deps } from "../deps";
 import { queryWithExtraPhotos } from "../event-extra-photos";
@@ -6,6 +7,7 @@ import { HttpError, okPrivate, okPublic, tooManyRequests, windowSeconds } from "
 import { decodeCursor, parseLimit, toPage } from "../pagination";
 import { EVENT_DETAIL_SELECT, eventSelectWith, TICKET_LEFT_COLUMN, toPublicEventDetailFromRow, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
+import { listingFieldsReady } from "../listing-fields";
 import { queryWithTicketsLeft } from "../ticket-holds";
 import { EVENT_CATEGORIES, type EventCategory, type PublicEvent } from "../types";
 import { upcomingPageQuery } from "../upcoming-page";
@@ -90,7 +92,8 @@ function isCalendarDate(text: string): boolean {
  * Nothing reads the caller: 200s are shared at the CDN
  * (PUBLIC_EVENTS_CACHE_CONTROL), except a search (`q`), which is
  * `private, no-store` and limited per visitor (SEARCH_RATE_LIMIT: 429);
- * errors are `private, no-store`.
+ * errors are `private, no-store`. Filters: `category`, `pricing`,
+ * `onOrAfter`, `city` (a lib/cities.ts slug), `upcoming`, `recent`, `q`.
  */
 export const listPublicEvents: Handler = async (req, _params, deps) => {
   const { db } = deps;
@@ -107,6 +110,18 @@ export const listPublicEvents: Handler = async (req, _params, deps) => {
     // Compared as text, so a value the database's enum doesn't have yet (a
     // category whose migration hasn't run) matches nothing instead of failing the cast.
     where.push(`e.category::text = $${params.length}`);
+  }
+
+  // One of the city pages' cities (lib/cities.ts), exactly as its slug; anything else is a 400. events.city is
+  // generated from the venue pin (20270105000000_event_listing_fields.sql), and events_city_starts_idx (city,
+  // starts_at, id) where published serves this filter in the feed's order. Before that migration no event is in
+  // a city: the page is empty (checked below, after the other parameters).
+  const cityParam = qs.get("city");
+  if (cityParam !== null && cityParam !== "") {
+    const city = cityBySlug(cityParam);
+    if (!city) throw new HttpError(400, `city must be one of: ${CITIES.map((c) => c.slug).join(", ")}`);
+    params.push(city.slug);
+    where.push(`e.city = $${params.length}`);
   }
 
   const pricing = qs.get("pricing");
@@ -189,6 +204,11 @@ export const listPublicEvents: Handler = async (req, _params, deps) => {
     if (!(await takeClientLimit(req, deps, secret, SEARCH_RATE_LIMIT, null))) {
       throw tooManyRequests("That's a lot of searches. Wait a minute, then try again.", windowSeconds(SEARCH_RATE_LIMIT.window));
     }
+  }
+
+  if (cityParam && !(await listingFieldsReady(db))) {
+    const empty = { items: [] as PublicEvent[] };
+    return qs.get("q") ? okPrivate(empty) : okPublic(empty, PUBLIC_EVENTS_CACHE_CONTROL);
   }
 
   const limitParam = `$${params.length - 1}`;

@@ -11,6 +11,7 @@ import * as signupRoute from "@/app/signup/page";
 import * as swipeRoute from "@/app/swipe/page";
 import * as verifyRoute from "@/app/verify/page";
 import sitemap, { revalidate } from "@/app/sitemap";
+import { CITY_PAGE_PATHS } from "@/lib/city-paths";
 import { LISTING_PAGE_PATHS, LISTING_PAGES } from "@/lib/listing-pages";
 import { getUpcomingEvents, isFreeEvent } from "@/lib/data";
 import { buildRobots, ROBOTS_ALLOW_API, ROBOTS_DISALLOW } from "@/lib/robots";
@@ -181,7 +182,7 @@ describe("sitemap.xml", () => {
     const built = buildSitemap(ORIGIN, {
       events: [{ key: "neon-static", lastModified: "2027-01-02T03:04:05.000Z" }, { key: "open-studio" }],
       organisers: [{ key: "8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", lastModified: "2026-12-01T00:00:00.000Z" }],
-    }, LISTING_PAGE_PATHS);
+    }, LISTING_PAGE_PATHS, []);
     expect(built).toEqual([
       ...SITEMAP_STATIC_PATHS.map((page) => ({ url: `https://sheltuh.test${page}` })),
       ...["fashion", "art", "live-music", "pop-ups", "third-spaces", "free"].map((slug) => ({ url: `https://sheltuh.test/${slug}` })),
@@ -192,9 +193,9 @@ describe("sitemap.xml", () => {
   });
 
   it("lists only the Australia pages it's given (those with upcoming events), in their own order", () => {
-    const urls = buildSitemap(ORIGIN, { events: [], organisers: [] }, ["/free", "/fashion", "/not-a-listing"]).map((entry) => entry.url);
+    const urls = buildSitemap(ORIGIN, { events: [], organisers: [] }, ["/free", "/fashion", "/not-a-listing"], []).map((entry) => entry.url);
     expect(urls.slice(SITEMAP_STATIC_PATHS.length)).toEqual(["https://sheltuh.test/fashion", "https://sheltuh.test/free"]);
-    expect(buildSitemap(ORIGIN, { events: [], organisers: [] }, []).map((entry) => entry.url)).toEqual(
+    expect(buildSitemap(ORIGIN, { events: [], organisers: [] }, [], []).map((entry) => entry.url)).toEqual(
       SITEMAP_STATIC_PATHS.map((page) => `https://sheltuh.test${page}`),
     );
   });
@@ -225,8 +226,12 @@ describe("sitemap.xml", () => {
     }
   });
 
+  it("every city page is crawlable (lib/city-pages.ts; one with too few events is noindex, follow, never disallowed)", () => {
+    for (const page of CITY_PAGE_PATHS) expect(allowed(page), page).toBe(true);
+  });
+
   it("is empty without a configured origin: a sitemap can't hold relative addresses", () => {
-    expect(buildSitemap(undefined, { events: [{ key: "neon-static" }], organisers: [] }, LISTING_PAGE_PATHS)).toEqual([]);
+    expect(buildSitemap(undefined, { events: [{ key: "neon-static" }], organisers: [] }, LISTING_PAGE_PATHS, CITY_PAGE_PATHS)).toEqual([]);
   });
 
   it("is rebuilt at most every 10 minutes", () => {

@@ -1630,9 +1630,9 @@ migration `20261219000100_event_age_sections.sql`).
 ## Event listing fields
 
 `20270105000000_event_listing_fields.sql` adds what the search pages and the
-event page need from each event. The API, the editor and the pages that use
-them come in later changes: until then nothing reads or sends them, and the
-app works the same with or without the migration.
+event page need from each event. The API reads and writes them (below); the
+editor and the pages that use them come in later changes. The app works
+with or without the migration.
 
 - **City** (`events.city`): a stored generated column over
   `private.event_city(venue_lat, venue_lng)`: the slug of the nearest of
@@ -1662,6 +1662,33 @@ app works the same with or without the migration.
   (`organiser_edit_live_event`) may change `summary` and `accessDetails`,
   logged and limited like its other fields; the postcode is part of the
   address, which is never changed live.
+
+**The API** (`lib/listing-fields.ts`, shared with the editor;
+`lib/server/event-input.ts` `parseSummary`, `parseAccessDetails`,
+`parsePostcode`): POST and PATCH `/events`, the admin's POST and PATCH
+`/admin/events` and (summary and access details only) the live edit take
+`summary`, `accessDetails` and `postcode`: absent kept, null or blank cleared.
+The summary is cleaned like the line on the ticket (every whitespace run, line
+breaks included, to one space: always one line), the access details like a
+custom section's body (lines kept); both 400 with web or email addresses, past
+100 / 300 characters, or with control or invisible characters (text-direction
+controls are removed first). The postcode is four digits once trimmed; a
+number is refused. Every event record and public event (`EventRecord`,
+`AdminEventRecord`, `PublicEvent` on every list and the single event) carries
+`city`, `summary`, `accessDetails` and `postcode`, each only when set.
+`records.ts` reads them as one `listing` object from the row's JSON
+(`LISTING_COLUMN`, `to_jsonb(e)`), so the same SQL runs before the migration
+(the fields are then absent); once every database has it, that can be the
+plain columns. The admin's log shows `changes.summary`, `changes.accessDetails`
+and `changes.postcode`. The feed's `city` filter: see `GET /events`.
+
+Before the migration (`lib/server/listing-fields.ts`, a catalogue check
+remembered per database only once the columns are there): the fields are
+absent everywhere, `city` matches nothing (an empty page), and a write that
+sends a non-empty one is a 503 `code: "listing_fields_unavailable"` with
+fieldErrors on each, nothing saved (the database's earlier functions would
+drop the keys, and its live edit refuses them); one that only clears them
+saves without them. `tests/server/event-listing-fields-before-migration.test.ts`.
 
 ## Event categories
 
@@ -1696,19 +1723,76 @@ Music and Pop Ups kept their old values, so stored events and
   longer filter the home, whose own filters are All events' Price and Date.
   The search suggestions' categories open them too. **A page with no
   upcoming events** ("No events yet") is `noindex, follow` and left out of
-  the sitemap; with one it's indexed and listed
-  (`lib/server/listing-pages.ts`). The decision is made on the page's own
-  read (the cached first page above; demo: the sample events that haven't
-  ended, narrowed to the page's), shared with the metadata by React `cache`
-  and with the sitemap by `unstable_cache`, so it costs no read of its own
-  and matches what's shown. A read that fails keeps the page indexed and
-  listed. `/events` is always indexed. In the sitemap, in the
+  the sitemap; with one it's indexed and listed (see "Listing pages: the
+  read and indexing" below). `/events` is always indexed. In the sitemap, in the
   Google tag's allowlist (exact paths only), and dropped from the cache with
   the event pages (`Deps.revalidateEventPages`, one `revalidatePath` per
   literal path). The old `/whats-on/{slug}` pages (PR 226) redirect for good
   (308, `next.config.ts`): `music` to `/live-music`, the others to the same
   slug, and `/whats-on` to `/events`; any other `/whats-on` address is a
   404. `/events?category=` still works.
+
+- **City pages**: each Australia page again for each city with pages
+  (`lib/cities.ts`), plus the city's every-event page: `/melbourne`,
+  `/melbourne/art` … `/melbourne/free`, and the same for Sydney, Brisbane
+  and Perth (`lib/city-pages.ts`; 28 pages; the addresses alone, from the
+  slugs, are `lib/city-paths.ts`, which the header, the Google tag's
+  allowlist and every API route's `Deps` use without loading the cities'
+  centres or the pages' words). Static folders
+  `app/{city}/page.tsx` and `app/{city}/[category]/page.tsx`
+  (`dynamicParams = false`, `generateStaticParams` the Australia pages'
+  slugs, so any other address under a city is a 404), `revalidate = 60`,
+  rendering `ListingPage` with `city`. Their words are worked out from the
+  Australia page's (or `/events`'): "Australia" swapped for the city in the
+  title and h1, "across Australia" for "in Melbourne" in the description,
+  and the intro after the city's line (`City.line`); a copy change there
+  carries over. The words are worked out only when a page is
+  (`cityPage`), never at import: copy without those words throws for that
+  page, and `tests/CityPages.test.tsx` works out every page, so CI fails
+  first. The listing is
+  upcoming only and in the city (`events.city`, the API's `city` filter) on
+  the first screen (the cached `/events` read, the city part of the
+  `unstable_cache` key) and on "Load more"; demo mode works the city out from
+  the sample events' pins (`cityAt`). Rows of links: the city's own category
+  pages (`CategoryLinks` with `city`), and "By city" (`CityLinks`: the same
+  page for Australia and each city, the current one `aria-current`), which
+  `/events` and the Australia pages show too, so every city page is linked
+  from a crawlable page. **Indexing**: a city page with fewer than 3 upcoming
+  events is `noindex, follow` and left out of the sitemap (see "Listing
+  pages: the read and indexing"). Before
+  `20270105000000_event_listing_fields.sql` the city filter matches nothing,
+  so every city page is noindex and unlisted. In the Google tag's allowlist
+  (exact paths) and dropped from the cache with the event pages
+  (`revalidatePath` on `/{city}` and `/{city}/[category]`).
+
+- **Listing pages: the read and indexing.** The Australia pages
+  (`lib/server/listing-pages.ts`) and the city pages
+  (`lib/server/city-pages.ts`) work the same way, apart from their threshold
+  and what a failed read does:
+
+  | | Australia page (`/art`) | City page (`/melbourne/art`) |
+  | --- | --- | --- |
+  | Indexed when | at least 1 upcoming event | at least 3 upcoming events (cards: one event's dates count once) |
+  | Further page | a live first screen with a `nextCursor` counts as having events | the same: counts as enough, whatever its cards (a page of one city's recurring dates can show fewer than 3 cards with more after; indexing a page of one event's many dates is the lesser mistake) |
+  | Below it | `noindex, follow` (`NOINDEX_FOLLOW`), out of the sitemap | the same |
+  | **Read fails** | indexed **and kept in the sitemap** | indexable but **left out of the sitemap** until a read says it has enough |
+
+  The read is the page's own first screen: the cached `/events` first page
+  for its filters, upcoming only, and its city for a city page
+  (`readLiveEventsPage`, `unstable_cache` keyed by category, pricing,
+  upcoming-only and the city, `""` for Australia's); demo: the sample events
+  that haven't ended, narrowed to the page's (and the city's, from their
+  pins). The page body (`components/events/ListingPage.tsx`) and its
+  `generateMetadata` share one read per render through React `cache`, each
+  module with its own (`readListingFirstScreenOnce` keyed by the listing's
+  slug, `readCityFirstScreenOnce` by the city's and the listing's slugs);
+  the sitemap (`indexableListingPaths`, `indexableCityPaths`, run alongside
+  its database read) reads the same cached copies, so indexing costs no
+  read of its own and always matches what's shown. Why the failure rules
+  differ: an Australia page is almost never empty, so a passing error should
+  never take it out of the index or the sitemap; a city page often is below
+  its threshold, so it's listed only on a read that proves it, and leaving
+  it out of the sitemap takes nothing out of the index.
 
 - **Retired**: `workshop` and `theatre` (`RETIRED_EVENT_CATEGORIES`). Never
   dropped and no event rewritten. Not offered in any picker, filter, chip or
@@ -1740,7 +1824,9 @@ while it's on sale, saved at once with no re-review (owner decision, 19 Dec
 `20261219000300_event_live_edit.sql`).
 
 - **What can change.** `description`, `category`, `beforeYouGo`,
-  `ticketNote`, `ageRestriction` and `sections`, each optional (absent:
+  `ticketNote`, `ageRestriction`, `sections`, `summary` and `accessDetails`
+  (the last two since `20270105000000_event_listing_fields.sql`; never the
+  postcode, part of the address), each optional (absent:
   kept; null clears the optional ones), checked exactly as the editor's save
   (`parseLiveEventEdit`, sections against the event's own ticketing). Never:
   dates, venue and location, ticket types and prices (beyond the existing
@@ -4581,7 +4667,10 @@ and nothing calls the API.
   size` prints on whatever paper its dialog has chosen.
 - **Slugs are permanent**, which is what keeps printed codes working: a slug
   is chosen once, on create (`withUniqueSlug` in
-  `lib/server/handlers/events.ts`), and no edit (the organiser's or an
+  `lib/server/handlers/events.ts`: the first free of `slugCandidates`, the
+  title's, then with the suburb, the start date in the event's zone, then
+  both, "thread-iv-brunswick-23-jan-2027", at most 87 characters; a random
+  6-character ending only when all are taken), and no edit (the organiser's or an
   admin's) writes it; `tests/server/admin-authoring.test.ts` checks an
   admin's retitle keeps it. Changing that would need redirects from old
   slugs first.
@@ -8398,7 +8487,7 @@ already requires its own `expectedUpdatedAt` ("Admin authoring"). Types:
 
 | Method & path | Who |
 |---|---|
-| `GET /events?q&category&pricing&onOrAfter&upcoming&cursor&limit` | public (published only), soonest first. `onOrAfter` (`YYYY-MM-DD`, 400 otherwise): events starting on or after that date in each event's own zone (`(starts_at at time zone time_zone)::date`, with a coarse `starts_at` bound a day earlier for `events_status_starts_idx`). `upcoming=1` (or `true`): only events that haven't ended (`ends_at > now()`, in progress included); the home page and /events always send it. `recent` (`1`/`true`, `only`, `0`/`false`; additive, needs `upcoming=1` else 400; any other value 400): also lists events that ended within the last 14 days (`RECENT_EVENT_DAYS`, `lib/recent-events.ts`), after every upcoming one and most recently ended first (`only`: just those; the app no longer asks for it since the home's "Recently on" was removed in redesign PR 3, and the server still answers it; /events sends `1`, except in near-a-suburb mode). They stay openable by slug but can't be bought (`orders_not_ended`); their cards say "Ended". The map stays upcoming-only. `pricing=free`: has ticket types, all free, or is external with `externalFree`; `paid`: has a paid ticket type (an event with no ticket types is neither, and so is an external event that isn't free: its price isn't known). 400 for an unknown `category`, `pricing` or `upcoming` value. Every item carries `ticketingMode`, `externalFree`, `externalProvider` and, for external events only, `externalTicketUrl` (see "External ticketing"). An item carries `goingCount` (feed only: not the event page or other lists) only when it's at least 3 (`GOING_COUNT_THRESHOLD`): Who's Going's public count while it's open (opt-ins of members who aren't suspended, as `GET /events/{id}/going`), or for an external event that hasn't ended its "I'm going" taps (as `GET /events/{id}/external-going`); absent otherwise, never 0 or a smaller number. Read in the page's one statement (a correlated count per row, as the trending read does; no query per event), and as stale as the feed's CDN window. The web doesn't show it (for the app). 200: `public, max-age=0, s-maxage=60, stale-while-revalidate=120` (shared at the CDN: "CDN windows"), except with a non-empty `q`: `private, no-store` (a search is never shared), at most 120 a minute per visitor (`SEARCH_RATE_LIMIT`, 429). With `upcoming`, the page's ids are selected first (`lib/server/upcoming-page.ts`) |
+| `GET /events?q&category&pricing&onOrAfter&city&upcoming&cursor&limit` | public (published only), soonest first. `city` (a `lib/cities.ts` slug exactly: `melbourne`, `sydney`, `brisbane`, `perth`; 400 otherwise, empty ignored): only events in that city (`events.city`, `events_city_starts_idx`; see "Event listing fields"); before that migration it matches nothing. `onOrAfter` (`YYYY-MM-DD`, 400 otherwise): events starting on or after that date in each event's own zone (`(starts_at at time zone time_zone)::date`, with a coarse `starts_at` bound a day earlier for `events_status_starts_idx`). `upcoming=1` (or `true`): only events that haven't ended (`ends_at > now()`, in progress included); the home page and /events always send it. `recent` (`1`/`true`, `only`, `0`/`false`; additive, needs `upcoming=1` else 400; any other value 400): also lists events that ended within the last 14 days (`RECENT_EVENT_DAYS`, `lib/recent-events.ts`), after every upcoming one and most recently ended first (`only`: just those; the app no longer asks for it since the home's "Recently on" was removed in redesign PR 3, and the server still answers it; /events sends `1`, except in near-a-suburb mode). They stay openable by slug but can't be bought (`orders_not_ended`); their cards say "Ended". The map stays upcoming-only. `pricing=free`: has ticket types, all free, or is external with `externalFree`; `paid`: has a paid ticket type (an event with no ticket types is neither, and so is an external event that isn't free: its price isn't known). 400 for an unknown `category`, `pricing` or `upcoming` value. Every item carries `ticketingMode`, `externalFree`, `externalProvider` and, for external events only, `externalTicketUrl` (see "External ticketing"). An item carries `goingCount` (feed only: not the event page or other lists) only when it's at least 3 (`GOING_COUNT_THRESHOLD`): Who's Going's public count while it's open (opt-ins of members who aren't suspended, as `GET /events/{id}/going`), or for an external event that hasn't ended its "I'm going" taps (as `GET /events/{id}/external-going`); absent otherwise, never 0 or a smaller number. Read in the page's one statement (a correlated count per row, as the trending read does; no query per event), and as stale as the feed's CDN window. The web doesn't show it (for the app). 200: `public, max-age=0, s-maxage=60, stale-while-revalidate=120` (shared at the CDN: "CDN windows"), except with a non-empty `q`: `private, no-store` (a search is never shared), at most 120 a minute per visitor (`SEARCH_RATE_LIMIT`, 429). With `upcoming`, the page's ids are selected first (`lib/server/upcoming-page.ts`) |
 | `GET /events/slug/{slug}` | public (published only); a list item's shape plus, for an approved organiser, the Host card's `organiserWebsiteUrl`, `organiserSocialLinks` and `organiserBio` (see "Organiser profiles"). 200: `public, max-age=0, s-maxage=15, stale-while-revalidate=45` ("CDN windows"). Query parameters are ignored (the seat page's `?seatMapVersion=` only makes a new cache key). Every public event (list, slug, favourites, organiser profile, trending) carries `soldOut`, and per ticket type `soldOut` and `remaining` (only when 10 or fewer are left): see "Waitlist" |
 | `GET /events/{slug}/calendar.ics` (a page route, not under `/api`: `app/events/[slug]/calendar.ics/route.ts`) | public (published only; demo mode: the sample events). The event as an iCalendar file (`lib/calendar.ts` `buildIcs`, its URL from `NEXT_PUBLIC_SITE_URL`), `text/calendar; charset=utf-8`, `Content-Disposition: inline`, `public, max-age=300, s-maxage=300`. 404 (JSON, `private, no-store`) otherwise. No personal data |
 | `GET /events/{slug}/story-card?format=story\|square` (a page route, not under `/api`: `app/events/[slug]/story-card/route.ts`) | public (published and not ended; demo mode: the sample events at the demo clock). The "I’m going." story card as `image/jpeg`, 1080 × 1920 or 1080 × 1080. 200: `public, max-age=0, s-maxage={N}` (N at most an hour and never past the next tag change), ETag and 304. 400 for any other query; 404 (one body) for anything not published or ended; 429 (20 draws per 10 minutes per client), 503 (render slots), all `private, no-store`. No token read, no personal data. See "Story card" |

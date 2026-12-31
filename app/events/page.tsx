@@ -1,5 +1,6 @@
 import type { Metadata, ResolvingMetadata } from "next";
 import EventFeed from "@/components/EventFeed";
+import CityLinks from "@/components/events/CityLinks";
 import GuideCard from "@/components/home/GuideCard";
 import { Page, PageHeader } from "@/components/ui/Section";
 import { isApiConfigured } from "@/lib/api/client";
@@ -39,7 +40,9 @@ export default async function EventsPage({ searchParams }: PageProps<"/events">)
   return (
     <Page>
       {/* The spec's heading and intro, the heading in the brand's display face. */}
-      <PageHeader brand eyebrow="Events · Australia" title={EVENTS_PAGE_COPY.heading} intro={<p>{EVENTS_PAGE_COPY.intro}</p>} />
+      <PageHeader brand eyebrow="Events · Australia" title={EVENTS_PAGE_COPY.heading} intro={<p>{EVENTS_PAGE_COPY.intro}</p>} flush />
+      {/* Each city's own page (/melbourne: lib/city-pages.ts), as plain links a search engine follows. */}
+      <CityLinks listing={null} current={null} className="mt-4 mb-10 sm:mb-14" />
       {/* key: a new ?category=/?pricing= starts a fresh feed with those filters. */}
       <EventFeed key={`${category}|${pricing}`} initialCategory={category} initialPricing={pricing} initial={initial} />
       {/* "After dark", the editorial card, after the listings (moved off the home,

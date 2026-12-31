@@ -180,8 +180,8 @@ describe("Nav — phone menu", () => {
     expect(document.querySelector("a[href*='#find-your-people']")).toBeNull();
   });
 
-  it("marks Discover as the current section on an event's page, /events and the Australia pages", () => {
-    for (const path of ["/events/neon-static", "/events", "/art", "/live-music", "/free"]) {
+  it("marks Discover as the current section on an event's page, /events, the Australia pages and the city pages", () => {
+    for (const path of ["/events/neon-static", "/events", "/art", "/live-music", "/free", "/melbourne", "/perth/free"]) {
       pathname = path;
       const { menu } = renderNav(fakeAuthValue({ status: "signed-out" }));
       expect(within(menu).getByRole("link", { name: "Discover", hidden: true })).toHaveAttribute("aria-current", "true");

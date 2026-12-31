@@ -9,7 +9,7 @@ import { listPublicEvents } from "@/lib/server/handlers/public-events";
 import { EVENTS_FEED_TAG } from "@/lib/server/deps";
 import { FEED_CACHE_SECONDS, FEED_CACHE_VERSION, FEED_MAX_AGE_MS, readEventsFirstPage, readLiveEventsPage } from "@/lib/server/events-page";
 import { SITE_URL, TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, draftEvent, publishedEvent, signUpAdmin, suburbPin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 /**
@@ -20,9 +20,11 @@ import { createTestDb } from "./helpers/test-db";
 
 const mode = vi.hoisted(() => ({ deps: undefined as Deps | undefined }));
 // Next's data cache needs a running server; here each call reads, or (`cachedReadAt`) answers an old copy first.
+// `args`: each cached call's arguments, which Next makes part of the copy's key.
 const cache = vi.hoisted(() => ({
   cachedReadAt: undefined as number | undefined,
   config: [] as { keyParts?: string[]; options?: { revalidate?: number | false; tags?: string[] } }[],
+  args: [] as unknown[][],
 }));
 vi.mock("next/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/cache")>()),
@@ -33,6 +35,7 @@ vi.mock("next/cache", async (importOriginal) => ({
   ) => {
     cache.config.push({ keyParts, options });
     return async (...args: A) => {
+      cache.args.push(args);
       const read = await fn(...args);
       return cache.cachedReadAt === undefined ? read : { ...read, readAt: cache.cachedReadAt };
     };
@@ -72,6 +75,7 @@ beforeEach(async () => {
   api = new TestApi(api.db);
   mode.deps = api.deps;
   cache.cachedReadAt = undefined;
+  cache.args = [];
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", SITE_URL);
   admin = await signUpAdmin(api);
   organiser = await approvedOrganiser(api, admin);
@@ -138,6 +142,47 @@ describe("readEventsFirstPage: the /events page's server-side read", () => {
     const answer = await api.call(listPublicEvents, { query: { upcoming: "1" } });
     expect(read.items).toEqual(JSON.parse(JSON.stringify((answer.body as { items: PublicEvent[] }).items)));
     expect(read.items.map((item) => item.eventId)).toEqual([upcoming.eventId]);
+  });
+
+  it("in one city (a city page): the feed's request with that city, only the city's upcoming events", async () => {
+    const melbourne = await publishedEvent(api, organiser, admin, { title: "In Melbourne", ...inDays(10) });
+    await publishedEvent(api, organiser, admin, {
+      title: "In Sydney",
+      suburb: "Newtown",
+      state: "NSW",
+      timeZone: "Australia/Sydney",
+      location: suburbPin("Newtown", "NSW"),
+      ...inDays(11),
+    });
+    const read = await readEventsFirstPage("all", "all", true, deps, "melbourne");
+    const answer = await api.call(listPublicEvents, { query: { upcoming: "1", city: "melbourne" } });
+    expect(read.items).toEqual(JSON.parse(JSON.stringify((answer.body as { items: PublicEvent[] }).items)));
+    expect(read.items.map((item) => item.eventId)).toEqual([melbourne.eventId]);
+    expect((await readEventsFirstPage("all", "all", true, deps, "perth")).items).toEqual([]);
+    // No city: both.
+    expect((await readEventsFirstPage("all", "all", true, deps)).items).toHaveLength(2);
+  });
+
+  it("a city page's cached read: only that city's events, under a key of its own (\"\" for Australia's)", async () => {
+    const melbourne = await publishedEvent(api, organiser, admin, { title: "In Melbourne", ...inDays(10) });
+    const sydney = await publishedEvent(api, organiser, admin, {
+      title: "In Sydney",
+      suburb: "Newtown",
+      state: "NSW",
+      timeZone: "Australia/Sydney",
+      location: suburbPin("Newtown", "NSW"),
+      ...inDays(11),
+    });
+    expect((await readLiveEventsPage("all", "all", true, "melbourne"))?.items.map((item) => item.eventId)).toEqual([melbourne.eventId]);
+    expect((await readLiveEventsPage("all", "all", true, "sydney"))?.items.map((item) => item.eventId)).toEqual([sydney.eventId]);
+    expect((await readLiveEventsPage("all", "free", true, "perth"))?.items).toEqual([]);
+    expect((await readLiveEventsPage("all", "all", true))?.items.map((item) => item.eventId)).toEqual([melbourne.eventId, sydney.eventId]);
+    expect(cache.args).toEqual([
+      ["all", "all", true, "melbourne"],
+      ["all", "all", true, "sydney"],
+      ["all", "free", true, "perth"],
+      ["all", "all", true, ""],
+    ]);
   });
 
   it("a failed read throws (so it's never cached), and the page's read is then null, logged without details", async () => {
