@@ -2,6 +2,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SceneMapEventCard from "@/components/map/SceneMapEventCard";
+import { pinLanding } from "@/components/SceneMap";
 import { sampleEvents } from "@/lib/sample-events";
 import GoingFaces, { stackGrew } from "@/components/whos-going/GoingFaces";
 import { useJustTurnedOn } from "@/components/ui/useJustTurnedOn";
@@ -78,9 +79,9 @@ describe("Waiting: a flat skeleton", () => {
 
 describe("Empty states: a Bootzy statement", () => {
   it("has no mark and a display title in its voice", () => {
-    const { container, getByText } = render(<EmptyState voice title="No events yet" />);
+    const { container, getByText } = render(<EmptyState voice title="No events yet." />);
     expect(container.querySelector("svg")).toBeNull();
-    expect(getByText("No events yet")).toHaveClass("display-m");
+    expect(getByText("No events yet.")).toHaveClass("display-m");
   });
 
   it("keeps the mark otherwise", () => {
@@ -104,14 +105,10 @@ describe("Map card: grows from the pin", () => {
     return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) };
   }
 
-  it("grows out of the chosen pin's centre, measured once from the card's own box", () => {
-    const pin = document.createElement("button");
-    pin.getBoundingClientRect = () => rect(100, 400, 40, 40);
-    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      return this === pin ? rect(100, 400, 40, 40) : rect(20, 100, 288, 300);
-    });
+  it("grows out of the point it's given, measured once from the card's own box", () => {
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect(20, 100, 288, 300));
     const { container } = render(
-      <SceneMapEventCard event={sampleEvents[0]} detailsHref="/events/x" onDismiss={() => {}} variant="overlay" className="relative" pinFor={() => pin} />,
+      <SceneMapEventCard event={sampleEvents[0]} detailsHref="/events/x" onDismiss={() => {}} variant="overlay" className="relative" growFrom={() => ({ x: 120, y: 420 })} />,
     );
     const card = container.querySelector("section");
     expect(card).toHaveClass("map-card-grow");
@@ -120,10 +117,43 @@ describe("Map card: grows from the pin", () => {
     spy.mockRestore();
   });
 
-  it("no pin showing: the CSS's own origin (its bottom middle)", () => {
+  it("no point: the CSS's own origin (its bottom middle)", () => {
     const { container } = render(
-      <SceneMapEventCard event={sampleEvents[0]} detailsHref="/events/x" onDismiss={() => {}} variant="overlay" className="relative" pinFor={() => undefined} />,
+      <SceneMapEventCard event={sampleEvents[0]} detailsHref="/events/x" onDismiss={() => {}} variant="overlay" className="relative" growFrom={() => undefined} />,
     );
     expect(container.querySelector("section")?.style.getPropertyValue("--grow-origin")).toBe("");
+  });
+
+  describe("where the pin lands", () => {
+    function pane(pinAt: DOMRect | null) {
+      const root = document.createElement("div");
+      const map = document.createElement("div");
+      map.className = "leaflet-container";
+      map.getBoundingClientRect = () => rect(0, 100, 400, 300);
+      root.append(map);
+      if (pinAt) {
+        const pin = document.createElement("button");
+        pin.dataset.eventId = "evt";
+        pin.getBoundingClientRect = () => pinAt;
+        map.append(pin);
+      }
+      document.body.append(root);
+      return root;
+    }
+    afterEach(() => document.body.replaceChildren());
+
+    it("a selection that recentres: the map's middle, where the pin is flown to", () => {
+      expect(pinLanding(pane(rect(10, 120, 20, 20)), "evt", true)).toEqual({ x: 200, y: 250 });
+    });
+
+    it("Near me's (no recentre): the pin where it is, inside the map", () => {
+      expect(pinLanding(pane(rect(10, 120, 20, 20)), "evt", false)).toEqual({ x: 20, y: 130 });
+    });
+
+    it("a pin off the map as shown, or a map not showing: nothing (the card's bottom middle)", () => {
+      expect(pinLanding(pane(rect(500, 120, 20, 20)), "evt", false)).toBeUndefined();
+      expect(pinLanding(pane(null), "evt", false)).toBeUndefined();
+      expect(pinLanding(null, "evt", true)).toBeUndefined();
+    });
   });
 });

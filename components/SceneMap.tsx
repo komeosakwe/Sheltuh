@@ -8,7 +8,7 @@ import SceneEventRow from "@/components/SceneEventRow";
 import SceneMapFilterBar, { NEARBY_DISTANCE_ID, radiusLabel } from "@/components/SceneMapFilterBar";
 import NearMeButton from "@/components/map/NearMeButton";
 import { useMapLocate } from "@/components/map/useMapLocate";
-import SceneMapEventCard from "@/components/map/SceneMapEventCard";
+import SceneMapEventCard, { type ScreenPoint } from "@/components/map/SceneMapEventCard";
 import { Button } from "@/components/ui/Button";
 import { filterChipClass } from "@/components/ui/FilterChip";
 import { useIsDesktop } from "@/components/ui/useIsDesktop";
@@ -95,6 +95,27 @@ function mapFocusTarget(pane: HTMLElement | null, eventId: string): HTMLElement 
     (el.dataset.eventIds ?? "").split(" ").includes(eventId),
   );
   return [marker, cluster].find(isShown);
+}
+
+/**
+ * Where the chosen event's pin is, or is about to be, on the screen: the map card grows out of it
+ * (docs/design/motion.md, "Map card"). A selection that recentres the map (all but the one Near me opened) flies its
+ * pin to the map's middle, so that's where it lands; Near me's keeps the map, so the pin (or its cluster) is where it
+ * is, if it's inside the map as shown. Neither (the map hidden, the pin off it): nothing, and the card grows from its
+ * own bottom middle.
+ */
+export function pinLanding(pane: HTMLElement | null, eventId: string, recentres: boolean): ScreenPoint | undefined {
+  const map = pane?.querySelector<HTMLElement>(".leaflet-container") ?? pane;
+  if (!pane || !map) return undefined;
+  const box = map.getBoundingClientRect();
+  if (box.width === 0 || box.height === 0) return undefined;
+  if (recentres) return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  const pin = mapFocusTarget(pane, eventId)?.getBoundingClientRect();
+  if (!pin || pin.width === 0) return undefined;
+  const x = pin.left + pin.width / 2;
+  const y = pin.top + pin.height / 2;
+  const inside = x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  return inside ? { x, y } : undefined;
 }
 
 /**
@@ -552,14 +573,16 @@ function SceneMapView({
   // The phone's bottom sheet is fixed over the end of the page: globals.css keeps focused things
   // clear of it (scroll-padding) and gives the page's end the same room, by its measured height.
   const sheetShown = Boolean(selectedEvent) && mobileView === "map" && status === "loaded" && !progress.visible;
+  // Each event chosen is a new sheet (keyed, so it grows out of its pin), so this follows the sheet itself.
   useEffect(() => {
     const sheet = sheetRef.current;
     if (!sheetShown || !sheet) return;
     const root = document.documentElement;
     const measure = () => {
-      const rect = sheet.getBoundingClientRect();
-      // From the sheet's top edge to the bottom of the screen: its height, gap and safe area.
-      const covered = rect.height > 0 ? Math.max(Math.ceil(window.innerHeight - rect.top), 0) : 0;
+      // From the sheet's top edge to the bottom of the screen: its height, gap and safe area. Its layout box
+      // (offset*), not its painted one, so a sheet still growing in (scaled) measures at its full size. A fixed
+      // element's offsetTop is from the top of the screen.
+      const covered = sheet.offsetHeight > 0 ? Math.max(Math.ceil(window.innerHeight - sheet.offsetTop), 0) : 0;
       root.style.setProperty("--map-sheet-h", `${covered}px`);
     };
     measure();
@@ -571,7 +594,7 @@ function SceneMapView({
       window.removeEventListener("resize", measure);
       root.style.removeProperty("--map-sheet-h");
     };
-  }, [sheetShown]);
+  }, [sheetShown, selectedEventId]);
 
   const withoutLocationCount =
     radiusKm === null
@@ -816,7 +839,7 @@ function SceneMapView({
           {filtered.length === 0 ? (
             <EmptyState
               voice
-              title="No events match your filters"
+              title="No events match your filters."
               action={<Button onClick={resetFilters}>Broaden search</Button>}
             />
           ) : (
@@ -871,7 +894,7 @@ function SceneMapView({
                       key={selectedEvent.id}
                       variant="overlay"
                       event={selectedEvent}
-                      pinFor={() => mapFocusTarget(mapPaneRef.current, selectedEvent.id)}
+                      growFrom={() => pinLanding(mapPaneRef.current, selectedEvent.id, selectedEvent.id !== nearestOpenedId)}
                       findSuburb={findSuburb}
                       detailsHref={`/events/${selectedEvent.slug}`}
                       onDismiss={handleDismiss}
@@ -997,7 +1020,7 @@ function SceneMapView({
               ref={sheetRef}
               variant="sheet"
               event={selectedEvent}
-              pinFor={() => mapFocusTarget(mapPaneRef.current, selectedEvent.id)}
+              growFrom={() => pinLanding(mapPaneRef.current, selectedEvent.id, selectedEvent.id !== nearestOpenedId)}
               findSuburb={findSuburb}
               detailsHref={`/events/${selectedEvent.slug}`}
               onDismiss={handleDismiss}
