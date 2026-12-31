@@ -265,17 +265,16 @@ describe("Manage event — a live event's Save changes", () => {
     expect(updateLiveEvent.mock.calls[0][1].expectedUpdatedAt).toBe("2026-10-22T00:00:00.000Z");
   });
 
-  it("just published: says what can still change here (its Save changes is there), and what to contact Sheltüh for", async () => {
+  it("just published: no note about what can still change (its Save changes is there)", async () => {
     updateEventDraft.mockResolvedValue(EVENT);
     publishEvent.mockResolvedValue(LIVE);
     renderManage();
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
     fireEvent.click(await screen.findByRole("button", { name: "Publish now" }));
     const outcome = await screen.findByRole("group", { name: "Published" });
-    expect(outcome).toHaveTextContent(
-      "You can still edit the description and a few other details here. To change its name, photo, date, venue, prices or refunds, contact Sheltüh.",
-    );
+    expect(outcome).not.toHaveTextContent("a few other details");
     expect(outcome).not.toHaveTextContent("can’t be edited");
+    expect(within(outcome).queryByRole("link", { name: "contact Sheltüh" })).toBeNull();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
   });
 

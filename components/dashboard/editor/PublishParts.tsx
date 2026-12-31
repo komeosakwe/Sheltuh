@@ -135,15 +135,15 @@ export function PublishOutcomeView({
           <ButtonLink href={`/events/${encodeURIComponent(outcome.slug)}`} variant="solid" className="min-h-11 w-fit">
             View your event page
           </ButtonLink>
-          <p className="text-sm text-muted">
-            {editable
-              ? `You can still edit the description and a few other details here. To change its ${LOCKED_ONCE_LIVE},`
-              : "It can’t be edited here now. To change something,"}{" "}
-            <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent underline underline-offset-2">
-              contact Sheltüh
-            </a>
-            .
-          </p>
+          {!editable && (
+            <p className="text-sm text-muted">
+              It can&rsquo;t be edited here now. To change something,{" "}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className="text-accent underline underline-offset-2">
+                contact Sheltüh
+              </a>
+              .
+            </p>
+          )}
         </>
       ) : (
         <>
