@@ -20,8 +20,11 @@ import { ORGANISER_PAGE_TITLE, ORGANISER_UNAVAILABLE_TITLE, organiserPageTitle }
 export const SITE_NAME = "Sheltüh";
 export const OG_LOCALE = "en_AU";
 
-/** Longest description an excerpt is cut to: most previews show 2 lines, Google about 155 characters. */
-export const SHARE_DESCRIPTION_MAX = 200;
+/**
+ * Longest description an excerpt is cut to (at a word, with an ellipsis): about what Google shows of a meta
+ * description, so a search result isn't cut mid-sentence; link previews show 2 lines, less than this.
+ */
+export const SHARE_DESCRIPTION_MAX = 155;
 
 /** The configured public origin ("https://sheltuh.com.au"), or undefined when unset or not a URL. */
 export function siteOrigin(value: string | undefined = process.env.NEXT_PUBLIC_SITE_URL): string | undefined {
@@ -218,6 +221,13 @@ export function eventMetadata(event: EventShareFields, origin: string | undefine
 
 /** No robots indexing or following, for a page that isn't (or is no longer) public. */
 export const NOINDEX: Metadata["robots"] = { index: false, follow: false };
+
+/**
+ * Kept out of search results, its links still followed: a public page that isn't worth a result of its own (sign
+ * in, sign up, a password reset, the swipe tool, an Australia page with no events yet). Crawlers must still be
+ * allowed to fetch it (never in lib/robots.ts' disallow list), or they can't read this.
+ */
+export const NOINDEX_FOLLOW: Metadata["robots"] = { index: false, follow: true };
 
 /**
  * An unknown slug, or an event that isn't published (draft, in review,

@@ -104,7 +104,7 @@ test.describe("external event (Humanitix) at 1440×900", () => {
     await expect(link).toBeVisible({ timeout: 30_000 });
     await expect(link).toHaveAttribute("href", "https://events.humanitix.com/thornbury-dub-session-demo");
     await expect(link).toHaveAttribute("target", "_blank");
-    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(link).toHaveAttribute("rel", "sponsored noopener noreferrer");
     await expect(link).toHaveText("Buy tickets");
     await expect(page.locator("#tickets")).toHaveCount(0);
     // The ticketing site is never named (owner, 31 Oct 2026): buyers go through our link.

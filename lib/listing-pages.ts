@@ -3,11 +3,12 @@ import { EVENT_CATEGORIES, type EventCategory } from "./types";
 
 /**
  * The Australia pages: one listing per home tab, each at its own root address (app/{slug}/page.tsx), so a search
- * engine finds each one: /art lists the upcoming Art events across Australia. Five are categories, each mapped to
+ * engine finds each one: /art lists the upcoming Art events across Australia (one with none is noindex and out
+ * of the sitemap until it has one: lib/server/listing-pages.ts). Five are categories, each mapped to
  * its stored value (`/live-music` is "Music", stored `live-music`); /free is the Free tab, the `pricing=free`
- * filter rather than a category. Their words are the SEO spec's (31 Dec 2026), with one change: the spec's "book
- * your tickets / spot on Sheltüh" in a description is "get tickets on Sheltüh", since some events sell their
- * tickets elsewhere.
+ * filter rather than a category. Their words are the SEO spec's (31 Dec 2026), with one change: no page promises
+ * booking, so the spec's "book your tickets", "book your spot" and "save your spot" (a description's or an intro's)
+ * are "get tickets", since some events sell their tickets elsewhere.
  *
  * /events is every event's listing, with its own words here too (EVENTS_PAGE_COPY). Retired categories (workshop,
  * theatre) have no page. The old /whats-on addresses redirect here (next.config.ts).
@@ -62,7 +63,7 @@ const COPY: Record<ListingSlug, ListingCopy> = {
     title: "Live Music in Australia: Events & Tickets | Sheltüh",
     description: "Find live music across Australia, from intimate rooms to big nights out. See who’s going and get tickets on Sheltüh.",
     heading: "Live music in Australia",
-    intro: "Small rooms, big nights and artists worth hearing first. See who’s going and book your tickets.",
+    intro: "Small rooms, big nights and artists worth hearing first. See who’s going and get tickets.",
   },
   "pop-ups": {
     title: "Pop-Ups & Markets in Australia | Sheltüh",
@@ -78,9 +79,9 @@ const COPY: Record<ListingSlug, ListingCopy> = {
   },
   free: {
     title: "Free Events in Australia: What’s On | Sheltüh",
-    description: "Find free events across Australia, from art and music to pop-ups and community nights. See who’s going and save your spot on Sheltüh.",
+    description: "Find free events across Australia, from art and music to pop-ups and community nights. See who’s going and get tickets on Sheltüh.",
     heading: "Free events in Australia",
-    intro: "Good nights out that cost nothing to get into. Save your spot and bring someone.",
+    intro: "Good nights out that cost nothing to get into. Get tickets and bring someone.",
   },
 };
 
@@ -89,7 +90,7 @@ export const EVENTS_PAGE_COPY: ListingCopy = {
   title: "Events in Australia: What’s On & Tickets | Sheltüh",
   description: "Find events across Australia, from live music and art to fashion and pop-ups. See who’s going and get tickets on Sheltüh.",
   heading: "Events in Australia",
-  intro: "Music, art, fashion, pop-ups and the places in between. See who’s going, book your spot and bring your people.",
+  intro: "Music, art, fashion, pop-ups and the places in between. See who’s going, get tickets and bring your people.",
 };
 
 function categoryPage(category: EventCategory, label: string): ListingPage {

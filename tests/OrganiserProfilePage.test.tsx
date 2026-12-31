@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import OrganiserNotFound from "@/app/organisers/[organiserId]/not-found";
+import OrganiserNotFound, { metadata as notFoundMetadata } from "@/app/organisers/[organiserId]/not-found";
 import OrganiserProfilePage, { generateMetadata } from "@/app/organisers/[organiserId]/page";
 import LiveOrganiserProfile from "@/components/organisers/LiveOrganiserProfile";
 import { ApiError } from "@/lib/api/client";
@@ -853,6 +853,10 @@ describe("/organisers/[organiserId] (demo)", () => {
     expect(screen.getByRole("note")).toHaveTextContent("This demo only has the organisers of its sample events.");
     expect(screen.getByRole("link", { name: "Browse all events" })).toHaveAttribute("href", "/events");
     expect(getOrganiserProfile).not.toHaveBeenCalled();
+  });
+
+  it("the 404's own tab title (Next takes a 404's metadata from not-found.tsx, not the page's; it adds noindex itself)", () => {
+    expect(notFoundMetadata).toEqual({ title: "Organiser not available — Sheltüh" });
   });
 });
 

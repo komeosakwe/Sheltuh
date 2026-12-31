@@ -45,6 +45,15 @@ vi.mock("@/lib/server/deps", async (importOriginal) => ({
     return mode.deps;
   },
 }));
+// Next's data cache needs a running server: here the category pages' cached read (lib/server/events-page.ts) reads
+// each time, so the sitemap decides which to list on the database itself.
+vi.mock("next/cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/cache")>()),
+  unstable_cache:
+    <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
+    (...args: A) =>
+      fn(...args),
+}));
 // The pages' client components, rendered outside Next's router.
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
@@ -406,9 +415,10 @@ describe("the sitemap", () => {
     expect(entries.organisers.map((o) => o.key)).toEqual([organiser.organiserId]);
     for (const page of [...entries.events, ...entries.organisers]) expect(page.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
 
+    // Both are paid Music events: of the category pages, only /live-music has upcoming events.
     expect(await urls()).toEqual([
       ...SITEMAP_STATIC_PATHS.map((path) => `${SITE_URL}${path}`),
-      ...LISTING_PAGE_PATHS.map((path) => `${SITE_URL}${path}`),
+      `${SITE_URL}/live-music`,
       `${SITE_URL}/events/${first.slug}`,
       `${SITE_URL}/events/${second.slug}`,
       `${SITE_URL}/organisers/${organiser.organiserId}`,
@@ -467,6 +477,27 @@ describe("the sitemap", () => {
     expect((await readEventPage(ended.slug, deps)).status).toBe("found");
   });
 
+  it("lists a category page only while it has upcoming events, as the page's own read shows them", async () => {
+    const listings = async () => (await urls()).filter((url) => LISTING_PAGE_PATHS.some((path) => url === `${SITE_URL}${path}`));
+    expect(await listings()).toEqual([]);
+
+    const art = await publishedEvent(api, organiser, admin, {
+      title: "Free Opening",
+      category: "art",
+      ticketTypes: [{ id: "ga", name: "Entry", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 10 }],
+    });
+    expect(await listings()).toEqual([`${SITE_URL}/art`, `${SITE_URL}/free`]);
+
+    // Once it has ended, both are empty again (no recently ended events on these pages).
+    await api.db.query(`alter table public.events disable trigger user`);
+    await api.db.query(
+      `update public.events set starts_at = now() - interval '3 days', ends_at = now() - interval '3 days' + interval '3 hours' where id = $1`,
+      [art.eventId],
+    );
+    await api.db.query(`alter table public.events enable trigger user`);
+    expect(await listings()).toEqual([]);
+  });
+
   it("only addresses: no titles, names or contact details", async () => {
     await publishedEvent(api, organiser, admin);
     const text = JSON.stringify(await sitemap());
@@ -475,13 +506,17 @@ describe("the sitemap", () => {
 
   it("while the site is running a database error fails the rebuild (the last good sitemap stays); a build lists the static and category pages", async () => {
     mode.deps = { ...api.deps, db: failingDb };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(sitemap()).rejects.toThrow("ECONNREFUSED");
 
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    error.mockClear();
     vi.stubEnv("NEXT_PHASE", "phase-production-build");
+    // A category page whose read failed is kept (as its page stays indexed then).
     expect((await sitemap()).map((entry) => entry.url)).toEqual([...SITEMAP_STATIC_PATHS, ...LISTING_PAGE_PATHS].map((path) => `${SITE_URL}${path}`));
-    expect(error.mock.calls[0][0]).toBe("Sitemap built without events:");
-    expect(String(error.mock.calls[0][1])).not.toContain("someone@example.com");
+    const built = error.mock.calls.find((call) => call[0] === "Sitemap built without events:");
+    expect(built).toBeDefined();
+    expect(String(built?.[1])).not.toContain("someone@example.com");
+    for (const call of error.mock.calls) expect(String(call[1]), String(call[0])).not.toContain("someone@example.com");
     error.mockRestore();
     vi.unstubAllEnvs();
   });

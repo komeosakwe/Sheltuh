@@ -162,11 +162,11 @@ describe("live event metadata (generateMetadata on /events/[slug])", () => {
     }
   });
 
-  it("a long description is cut at a word, with the whole description at most 200 characters", async () => {
+  it("a long description is cut at a word, with the whole description at most 155 characters (what Google shows)", async () => {
     const long = `${"Loud guitars and analog synths. ".repeat(20)}The end.`;
     const event = await publishedEvent(api, organiser, admin, { description: long });
     const { description } = await eventMeta(event.slug);
-    expect(description!.length).toBeLessThanOrEqual(200);
+    expect(description!.length).toBeLessThanOrEqual(155);
     expect(description).toMatch(/^Sat 6 Mar 2027, 8:00 pm · The Tote, Collingwood, VIC\. Loud guitars/);
     expect(description).toMatch(/[a-z]…$/);
   });

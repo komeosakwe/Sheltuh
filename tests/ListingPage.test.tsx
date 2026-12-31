@@ -13,7 +13,7 @@ import * as popUpsRoute from "@/app/pop-ups/page";
 import * as thirdSpacesRoute from "@/app/third-spaces/page";
 import ListingPage from "@/components/events/ListingPage";
 import { isFreeEvent, isUpcomingEvent } from "@/lib/data";
-import { categoryPagePath, LISTING_PAGE_PATHS, LISTING_PAGES, listingPage, type ListingPage as Listing, type ListingSlug } from "@/lib/listing-pages";
+import { categoryPagePath, EVENTS_PAGE_COPY, LISTING_PAGE_PATHS, LISTING_PAGES, listingPage, type ListingPage as Listing, type ListingSlug } from "@/lib/listing-pages";
 import { isRecentlyEnded } from "@/lib/recent-events";
 import { sampleEvents } from "@/lib/sample-events";
 import { EVENT_CATEGORIES, RETIRED_EVENT_CATEGORIES, type SheltuhEvent } from "@/lib/types";
@@ -79,7 +79,7 @@ describe("lib/listing-pages", () => {
     expect(categoryPagePath("pop-up")).toBe("/pop-ups");
   });
 
-  it("has the spec's words, with 'get tickets' where a description said 'book', and ' | Sheltüh' on each title", () => {
+  it("has the spec's words, with 'get tickets' where it said 'book' or 'save your spot', and ' | Sheltüh' on each title", () => {
     expect(Object.fromEntries(LISTING_PAGES.map((p) => [p.slug, [p.title, p.description, p.heading, p.intro]]))).toEqual({
       fashion: [
         "Fashion Events in Australia: Shows & Tickets | Sheltüh",
@@ -97,7 +97,7 @@ describe("lib/listing-pages", () => {
         "Live Music in Australia: Events & Tickets | Sheltüh",
         "Find live music across Australia, from intimate rooms to big nights out. See who’s going and get tickets on Sheltüh.",
         "Live music in Australia",
-        "Small rooms, big nights and artists worth hearing first. See who’s going and book your tickets.",
+        "Small rooms, big nights and artists worth hearing first. See who’s going and get tickets.",
       ],
       "pop-ups": [
         "Pop-Ups & Markets in Australia | Sheltüh",
@@ -113,12 +113,17 @@ describe("lib/listing-pages", () => {
       ],
       free: [
         "Free Events in Australia: What’s On | Sheltüh",
-        "Find free events across Australia, from art and music to pop-ups and community nights. See who’s going and save your spot on Sheltüh.",
+        "Find free events across Australia, from art and music to pop-ups and community nights. See who’s going and get tickets on Sheltüh.",
         "Free events in Australia",
-        "Good nights out that cost nothing to get into. Save your spot and bring someone.",
+        "Good nights out that cost nothing to get into. Get tickets and bring someone.",
       ],
     });
-    for (const page of LISTING_PAGES) expect(page.description, page.slug).not.toMatch(/book your/);
+    for (const page of [...LISTING_PAGES, EVENTS_PAGE_COPY]) {
+      expect(`${page.description} ${page.intro}`, page.title).not.toMatch(/book your|save your spot/i);
+    }
+    expect(EVENTS_PAGE_COPY.intro).toBe(
+      "Music, art, fashion, pop-ups and the places in between. See who’s going, get tickets and bring your people.",
+    );
   });
 });
 
@@ -139,6 +144,27 @@ describe("the Australia pages' routes", () => {
     expect(metadata.description).toBe(page.description);
     expect(metadata.alternates?.canonical).toBe(`https://sheltuh.test${page.path}`);
     expect(metadata.openGraph).toMatchObject({ url: `https://sheltuh.test${page.path}`, title: page.title, description: page.description });
+  });
+
+  it.each(BY_SLUG)("%s: indexed while it has upcoming events, noindex (links followed) while it has none", async (slug, page) => {
+    const metadata = await ROUTES[slug].generateMetadata(props, parent);
+    if (upcoming.some(belongs(page))) expect(metadata.robots, slug).toBeUndefined();
+    else expect(metadata.robots, slug).toEqual({ index: false, follow: true });
+  });
+
+  it("once every sample event has ended, every page is noindex but keeps its words and canonical", async () => {
+    vi.setSystemTime(new Date("2099-01-01T00:00:00.000Z"));
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://sheltuh.test");
+    for (const [slug, page] of BY_SLUG) {
+      const metadata = await ROUTES[slug].generateMetadata(props, parent);
+      expect(metadata.robots, slug).toEqual({ index: false, follow: true });
+      expect(metadata.title, slug).toBe(page.title);
+      expect(metadata.alternates?.canonical, slug).toBe(`https://sheltuh.test${page.path}`);
+    }
+  });
+
+  it("at this clock, some pages have upcoming sample events (indexed)", () => {
+    expect(LISTING_PAGES.filter((page) => upcoming.some(belongs(page))).length).toBeGreaterThan(0);
   });
 
   it("the old /whats-on route is gone (next.config.ts redirects its addresses)", () => {
