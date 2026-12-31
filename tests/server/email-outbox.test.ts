@@ -338,9 +338,10 @@ describe("queueing", () => {
     await api.db.query(`update public.events set refund_policy = 'days_before', refund_days = 10 where id = $1`, [eventId]);
     await paidOrder("fan@example.com", { runDeferred: true });
     const { text } = api.sendEmail.mock.calls[1][0];
-    // Dated from the event's start (Sat 6 Mar 2027, 8:00 pm): until 10 days before, then closed.
+    // Dated from the event's start (Sat 6 Mar 2027, 8:00 pm): until 10 days before, then closed. The year is shown only
+    // when the date isn't in the current year.
     const line = refundTermsLine("days_before", 10, eventStartsAt);
-    expect(line).toMatch(/^Refunds available until Wed 24 Feb 2027, 8:00 pm \(10 days before the event\)\.$|has closed/);
+    expect(line).toMatch(/^Refunds available until Wed 24 Feb( 2027)?, 8:00 pm \(10 days before the event\)\.$|has closed/);
     expect(text).toContain(`${line} ${TICKET_EMAIL_ACL_STATEMENT}`);
   });
 
