@@ -106,6 +106,18 @@ describe("CampaignLinks", () => {
     );
   });
 
+  it("links to an organiser's page at its address (slug) when it has one", async () => {
+    adminListOrganisers.mockResolvedValue({ items: [{ organiserId: "org-1", slug: "tote-presents", displayName: "Tote Presents" }] });
+    renderPage();
+    choose("Where should it go?", "organiser");
+    expect(await screen.findByText("1 organiser found.")).toBeInTheDocument();
+    fireEvent.change(await screen.findByLabelText("Organiser"), { target: { value: "/organisers/tote-presents" } });
+    fillIn();
+    expect(await screen.findByLabelText("Campaign link")).toHaveValue(
+      `${window.location.origin}/organisers/tote-presents?utm_source=instagram&utm_medium=bio&utm_campaign=spring-launch`,
+    );
+  });
+
   it("says when nothing matches and shows a search failure", async () => {
     adminListEvents.mockResolvedValueOnce({ items: [] });
     renderPage();

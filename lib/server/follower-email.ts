@@ -38,22 +38,24 @@ export function buildFollowerNewEventsEmail(input: {
   to: string;
   organiserName: string;
   organiserId: string;
+  /** Their page's address, when they have one (linked over the id). */
+  organiserSlug?: string;
   events: EventRecord[];
   total: number;
   siteUrl: string;
   unsubscribeLink: string;
-  alsoFollowing?: ReadonlyArray<{ id: string; name: string }>;
+  alsoFollowing?: ReadonlyArray<{ id: string; name: string; slug?: string | null }>;
 }): EmailMessage {
   const { to, events, total, siteUrl, unsubscribeLink } = input;
   // Organiser-supplied: kept to one line, so it can't bend the subject header.
   const organiserName = subjectLine(input.organiserName);
-  const organiserLink = organiserPageLink(siteUrl, input.organiserId);
+  const organiserLink = organiserPageLink(siteUrl, input.organiserId, input.organiserSlug);
   const heading = total === 1 ? "A new event from people you follow." : `${total} new events from people you follow.`;
   const lead = `${organiserName} just announced ${total === 1 ? "this" : "these"}. Tickets are on sale now.`;
   const more = total - events.length;
   const also = (input.alsoFollowing ?? [])
     .slice(0, FOLLOWER_EMAIL_MAX_ALSO_FOLLOWING)
-    .map((o) => ({ label: subjectLine(o.name), href: organiserPageLink(siteUrl, o.id) }))
+    .map((o) => ({ label: subjectLine(o.name), href: organiserPageLink(siteUrl, o.id, o.slug ?? undefined) }))
     .filter((o) => o.label !== "");
   // The token turns these emails off (the follow stays): "Unfollow" is the organiser's page, where the follow
   // button is; "Stop these emails" in the footer is the one-click way out.

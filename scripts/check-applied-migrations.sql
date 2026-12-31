@@ -485,6 +485,12 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'add_library_cover')
       and exists (select 1 from fn where proname = 'pick_library_cover')
       and exists (select 1 from fn where proname = 'admin_set_library_cover')
-      and exists (select 1 from fn where proname = 'admin_put_organiser_cover'))
+      and exists (select 1 from fn where proname = 'admin_put_organiser_cover')),
+    ('20270104000000', 'organiser_slugs',
+      exists (select 1 from col where attrelid = to_regclass('public.organisers') and attname = 'slug')
+      and exists (select 1 from fn where proname = 'next_organiser_slug')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.organisers') and tgname = 'organisers_assign_slug')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.organisers') and tgname = 'organisers_slug_stable')
+      and exists (select 1 from pg_constraint where conrelid = to_regclass('public.organisers') and conname = 'organisers_approved_slug'))
   ) as m(version, file, applied)
  order by version;

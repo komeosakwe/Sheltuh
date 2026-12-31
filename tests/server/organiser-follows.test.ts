@@ -234,9 +234,17 @@ describe("GET /me/following and /me/following/events", () => {
     const res = await api.call(listMyFollowing, { token: m.token });
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.body.items).toEqual([
-      { organiserId: second.organiserId, displayName: "Second", notifyNewEvents: true, followedAt: expect.any(String) },
+      {
+        organiserId: second.organiserId,
+        // Their page's address (20270104000000_organiser_slugs.sql).
+        slug: expect.stringMatching(/^second(-\d+)?$/),
+        displayName: "Second",
+        notifyNewEvents: true,
+        followedAt: expect.any(String),
+      },
       {
         organiserId: organiser.organiserId,
+        slug: expect.stringMatching(/^static-collective(-\d+)?$/),
         displayName: "Static Collective",
         notifyNewEvents: false,
         followedAt: expect.any(String),

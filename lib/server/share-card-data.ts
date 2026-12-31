@@ -167,14 +167,18 @@ export async function readEventCardPhoto(slug: string, event: EventShareFields):
   }
 }
 
-/** The organiser a card is for, or null: unknown, not approved, not a uuid, or an error (logged without details). */
-export async function readOrganiserForCard(organiserId: string): Promise<OrganiserShareFields | null> {
+/**
+ * The organiser a card is for (`idOrSlug` from the page's address), or null:
+ * unknown, not approved, neither a uuid nor a slug, or an error (logged
+ * without details).
+ */
+export async function readOrganiserForCard(idOrSlug: string): Promise<OrganiserShareFields | null> {
   try {
     if (!isApiConfigured) {
-      const sample = getSampleOrganiser(organiserId);
-      return sample ? { organiserId, displayName: sample.profile.displayName, description: sample.profile.description } : null;
+      const sample = getSampleOrganiser(idOrSlug);
+      return sample ? { organiserId: idOrSlug, displayName: sample.profile.displayName, description: sample.profile.description } : null;
     }
-    return await findPublicOrganiserShare(getDeps().db, organiserId);
+    return await findPublicOrganiserShare(getDeps().db, idOrSlug);
   } catch (err) {
     logFailure("Organiser", err);
     return null;

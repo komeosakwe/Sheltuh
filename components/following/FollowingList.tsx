@@ -12,6 +12,7 @@ import { ApiError, type GetToken } from "@/lib/api/client";
 import { followOrganiser, listFollowing, unfollowOrganiser } from "@/lib/api/follows";
 import type { FollowedOrganiser } from "@/lib/api/types";
 import { SessionExpiredError, useAuth } from "@/lib/auth/AuthContext";
+import { organiserProfilePath } from "@/lib/organiser-profile";
 import { withNext } from "@/lib/safe-next-path";
 
 const RETURN_TO = "/following";
@@ -238,7 +239,7 @@ function FollowedRow({
       <div className="flex min-w-0 flex-col gap-1">
         <h2 id={rowHeadingId(item.organiserId)} tabIndex={-1} className="text-base font-semibold break-words outline-offset-2">
           <Link
-            href={`/organisers/${encodeURIComponent(item.organiserId)}`}
+            href={organiserProfilePath(item.organiserId, item.slug)}
             className="underline-offset-4 hover:underline"
           >
             {item.displayName}

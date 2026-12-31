@@ -289,6 +289,12 @@ export interface SheltuhEvent {
    */
   organiserLogoThumbUrl?: string;
   /**
+   * The organiser's page address (PublicEvent.organiserSlug): only on a live
+   * event whose organiser is approved and has one. Links use it over
+   * `organiserId` (lib/organiser-profile.ts organiserProfilePath).
+   */
+  organiserSlug?: string;
+  /**
    * How many people are going (PublicEvent.goingCount): only on a live feed
    * event with at least 3 going, absent in the demo and otherwise. On the
    * web, only the card of an event ticketed elsewhere shows it.

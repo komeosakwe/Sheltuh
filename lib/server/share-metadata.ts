@@ -14,7 +14,9 @@ import type { StateCode } from "@/lib/time-zones";
 import type { Db } from "./db";
 import { getDeps, type Deps } from "./deps";
 import { redactForLog } from "./email-address";
+import { organiserKey, queryByOrganiserKey } from "./organiser-slug";
 import { isUuid } from "./pagination";
+import { organiserSlugOf } from "./records";
 
 /**
  * Live mode's server-side reads for link previews (generateMetadata on
@@ -25,8 +27,9 @@ import { isUuid } from "./pagination";
  *   - an event: `slug = $1 and status = 'published'`, as
  *     GET /api/events/slug/{slug} (public-events.ts) and the .ics route
  *     (event-calendar.ts). Served by the unique index on events.slug.
- *   - an organiser: `id = $1 and status = 'approved'`, as
- *     GET /api/organisers/{id}/profile (findPublicOrganiserRow). Primary key.
+ *   - an organiser: `id = $1 and status = 'approved'` (primary key), or
+ *     `slug = $1` (organisers_slug_key) for their page's address, as
+ *     GET /api/organisers/{id or slug}/profile (findPublicOrganiserRow).
  *
  * No ticket, order, buyer or contact data is read. A database error gives
  * generic metadata (logged without details), never a 500.
@@ -123,20 +126,33 @@ export async function findPublicEventCover(db: Db, slug: string): Promise<Public
  */
 export const readPublicEventShare = cache(findPublicEventShare);
 
-/** The share fields of an approved organiser, or null for anything else (unknown, pending, rejected or suspended, not a uuid). */
-export async function findPublicOrganiserShare(db: Db, organiserId: string): Promise<OrganiserShareFields | null> {
-  if (!isUuid(organiserId)) return null;
-  const [row] = await db.query<{ id: string; display_name: string; description: string; logo_version: string | null }>(
-    `select o.id, o.display_name, o.description,
+/**
+ * The share fields of an approved organiser, by their id or their page's
+ * address, or null for anything else (unknown, pending, rejected or
+ * suspended, neither a uuid nor a slug).
+ */
+export async function findPublicOrganiserShare(db: Db, idOrSlug: string): Promise<OrganiserShareFields | null> {
+  const key = organiserKey(idOrSlug);
+  if (!key) return null;
+  const [row] = await queryByOrganiserKey<{
+    id: string;
+    slug: string | null;
+    display_name: string;
+    description: string;
+    logo_version: string | null;
+  }>(
+    db,
+    key,
+    (column) => `select o.id, ${organiserSlugOf("o")} as slug, o.display_name, o.description,
             floor(extract(epoch from l.updated_at) * 1000)::bigint::text as logo_version
        from public.organisers o
        left join private.organiser_logos l on l.organiser_id = o.id
-      where o.id = $1 and o.status = 'approved'`,
-    [organiserId],
+      where ${column} = $1 and o.status = 'approved'`,
   );
   if (!row) return null;
   return {
     organiserId: row.id,
+    ...(row.slug ? { slug: row.slug } : {}),
     displayName: row.display_name,
     description: row.description,
     ...(row.logo_version !== null ? { logoVersion: row.logo_version } : {}),
@@ -182,14 +198,18 @@ export async function liveEventMetadata(
   }
 }
 
-/** A live organiser profile's metadata: full for an approved organiser, "not available" otherwise, generic on an error. */
+/**
+ * A live organiser profile's metadata (`idOrSlug` from the address): full for
+ * an approved organiser, its canonical URL their slug's address; "not
+ * available" otherwise; generic on an error.
+ */
 export async function liveOrganiserMetadata(
-  organiserId: string,
+  idOrSlug: string,
   deps: () => MetadataDeps = getDeps,
 ): Promise<Metadata> {
   try {
     const { db, siteUrl } = deps();
-    const organiser = await findPublicOrganiserShare(db, organiserId);
+    const organiser = await findPublicOrganiserShare(db, idOrSlug);
     if (!organiser) return ORGANISER_NOT_FOUND_METADATA;
     return organiserMetadata(organiser, siteUrl());
   } catch (err) {
