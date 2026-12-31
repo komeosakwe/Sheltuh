@@ -666,7 +666,8 @@ export interface EventRecord {
   /**
    * The event has been approved at least once, so the organiser can no longer
    * change `ticketingMode` or `externalTicketUrl` (a PATCH that tries is a
-   * 409); only an admin can. Always sent.
+   * 409); only an admin can. It also goes back up without the listing
+   * requirements (lib/listing-requirements.ts publishedBefore). Always sent.
    */
   ticketingLocked?: boolean;
   /**
@@ -813,8 +814,9 @@ export type LogoRequiredCode = "logo_required";
  * /submit is refused because the event is missing what a listing needs
  * (lib/listing-requirements.ts): fieldErrors on each of `summary`,
  * `accessDetails`, `description` (About, under 50 words) and
- * `ageRestriction` still missing. Only for a draft or rejected event; admins'
- * routes never refuse it (lib/server/listing-refusal.ts).
+ * `ageRestriction` still missing. Only for a draft or rejected event that
+ * has never been published (`ticketingLocked` false); admins' routes never
+ * refuse it (lib/server/listing-refusal.ts).
  */
 export type ListingIncompleteCode = "listing_incomplete";
 

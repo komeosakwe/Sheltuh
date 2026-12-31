@@ -1191,8 +1191,9 @@ after the fact, and a few kinds go to the review queue first.
     → `published`, or → `pending_review` when an exception below applies
     (the response's `status` says which). It needs a confirmed venue
     location first (409 `location_required`; see "Venue location"), a
-    profile picture (below), and what a listing needs (400
-    `listing_incomplete`; see "Listing requirements").
+    profile picture (below), and, unless it has been published before,
+    what a listing needs (400 `listing_incomplete`; see "Listing
+    requirements").
   - `POST /events/{id}/submit` (always → `pending_review`) is kept for the
     previous editor and the deploy window, unchanged apart from
     `location_required`, the profile picture and what a listing needs (see
@@ -1712,9 +1713,31 @@ All ages included).
   them, and saving a draft never does. **Admins are exempt**: admin
   authoring's create or edit with `publish`, and approving an event already
   waiting for review (sent before the rule).
-- **Words** (`wordCount`): runs of letters or digits, apostrophes and
-  hyphens inside them included, counted on the plain text (bold, italic and
-  underline markers removed). Punctuation and emoji alone aren't words.
+- **Published before: exempt** (decision, 31 Dec 2026). An event with an
+  `approved` entry in its moderation log (published by an admin's approval,
+  the organiser's own publish or admin authoring; `EventRecord.ticketingLocked`,
+  `lib/server/records.ts` `EVER_APPROVED_COLUMN`, which every organiser's
+  and admin's read of the event has) goes back up without them, through
+  publish or submit: after an admin's unpublish, or its organiser's takedown
+  and reinstatement (there's no organiser unpublish). Nothing already live
+  is touched, and a legacy event with orders and no age limit couldn't choose
+  a stricter one (409 `age_restriction_tightened`), so it could only go back
+  up by wrongly saying All ages. `publishedBefore` in
+  `lib/listing-requirements.ts` is the one rule; `listingRequirementErrors`
+  asks nothing then (`publishedBefore: true`), for the API and the editor
+  alike. A rejected event that was never published still needs them. No
+  migration: the log entry is the evidence.
+- **Words** (`wordCount`): what `Intl.Segmenter` (word granularity, the
+  default locale) calls word-like, counted on the plain text (bold, italic
+  and underline markers removed), so Japanese, Chinese and Thai, written
+  without spaces, are counted by their words. Words joined by a hyphen alone
+  ("all-ages") count once; an apostrophe never splits one. Punctuation and
+  emoji alone aren't words. Without `Intl.Segmenter`: runs of letters or
+  digits, apostrophes and hyphens inside them included. The browser's and
+  Node's word breakers can differ on a rare word; the API's count decides.
+- **Blank** is as the API stores the summary and access details
+  (`isBlankShortText`, `lib/before-you-go.ts`): only spaces or invisible
+  characters (a zero-width space, say) is missing, in the editor too.
 - **Before the listing fields' migration** the summary and access details
   can't be stored, so they aren't asked for (the API reads
   `listingFieldsReady`; the editor after a 503
@@ -1728,9 +1751,9 @@ All ages included).
   Manage page has the same fields in its Event page, the age limit in its
   own place. **One order everywhere**: Summary, Description, Access
   details, Age limit (the fields, the error summary, which is focused
-  first, Check it and the Manage Publish panel). Admins, and a live
-  event's edits, see the fields without "Needed to publish." and are never
-  stopped. Publish now and Submit for review check the same rule first:
+  first, Check it and the Manage Publish panel). Admins, a live
+  event's edits, and an event published before, see the fields without
+  "Needed to publish." (nor About's "/50" count) and are never stopped. Publish now and Submit for review check the same rule first:
   each missing field says so, in the error summary too, the first is
   focused, nothing is sent, and the line by the buttons says "Not
   published yet. Fix the N things below." ("Not sent yet. …" when it was

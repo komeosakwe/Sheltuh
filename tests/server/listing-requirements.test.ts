@@ -1,9 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { adminApproveEvent } from "@/lib/server/handlers/admin";
+import { adminApproveEvent, adminApproveOrganiser, adminRejectEvent, adminSuspendOrganiser, adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import { adminCreateEvent, adminUpdateEvent } from "@/lib/server/handlers/admin-authoring";
 import { publishEvent } from "@/lib/server/handlers/event-publish";
 import { submitEventForReview, updateEventDraft } from "@/lib/server/handlers/events";
 import { updateLiveEvent } from "@/lib/server/handlers/live-edit";
+import { resubmitOrganiser } from "@/lib/server/handlers/organisers";
 import {
   ABOUT_MIN_WORDS,
   aboutTooShortMessage,
@@ -16,7 +17,16 @@ import {
 import { LISTING_INCOMPLETE_ERROR_CODE } from "@/lib/server/listing-refusal";
 import type { EventRecord } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, eventInput, LISTING_DESCRIPTION, selfPublishedEvent, signUpAdmin } from "./helpers/fixtures";
+import {
+  application,
+  approvedOrganiser,
+  draftEvent,
+  eventInput,
+  LISTING_DESCRIPTION,
+  publishedEvent,
+  selfPublishedEvent,
+  signUpAdmin,
+} from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 /**
@@ -174,5 +184,76 @@ describe("never stops what's already live, or an admin", () => {
     const approved = await api.call(adminApproveEvent, { token: admin.token, params: { eventId: draft.eventId }, method: "POST" });
     expect(approved.status).toBe(200);
     expect(approved.body.status).toBe("published");
+  });
+});
+
+describe("an event published before goes back up without them; one never published doesn't", () => {
+  /** As an event listed before the rule (or since cleared): none of the listing fields, and a four-word About. */
+  async function clearListing(eventId: string) {
+    await api.db.query(
+      `update public.events set summary = null, access_details = null, age_restriction = null, description = 'Four bands, one warehouse.' where id = $1`,
+      [eventId],
+    );
+  }
+
+  const unpublish = (eventId: string) =>
+    api.call(adminUnpublishEvent, { token: admin.token, params: { eventId }, method: "POST", body: { reason: "Wrong date." } });
+
+  it("unpublished by an admin: the organiser republishes it (to review, as after any unpublish), and submits it", async () => {
+    const live = await selfPublishedEvent(api, organiser, { ...FREE, title: "Listed before" });
+    await clearListing(live.eventId);
+    expect((await unpublish(live.eventId)).status).toBe(200);
+    expect((await stored(live.eventId)).status).toBe("draft");
+
+    const again = await publish(live.eventId);
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    // An admin unpublished it last, so it goes to review (private.publish_event), not refused for its listing.
+    expect(again.body.status).toBe("pending_review");
+    const approved = await api.call(adminApproveEvent, { token: admin.token, params: { eventId: live.eventId }, method: "POST" });
+    expect(approved.body.status).toBe("published");
+
+    // And through the older submit route.
+    expect((await unpublish(live.eventId)).status).toBe(200);
+    const submitted = await submit(live.eventId);
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
+    expect((await stored(live.eventId)).status).toBe("pending_review");
+  });
+
+  it("taken down with its organiser: once they're approved again it goes back up without them", async () => {
+    const live = await publishedEvent(api, organiser, admin, { ...FREE, title: "Before the takedown" });
+    await clearListing(live.eventId);
+    const suspended = await api.call(adminSuspendOrganiser, {
+      token: admin.token,
+      params: { organiserId: organiser.organiserId },
+      method: "POST",
+      body: { reason: "Fake venue." },
+    });
+    expect(suspended.status, JSON.stringify(suspended.body)).toBe(200);
+    expect((await stored(live.eventId)).status).toBe("draft");
+    expect((await api.call(resubmitOrganiser, { token: organiser.token, body: application, method: "PATCH" })).status).toBe(200);
+    const reinstated = await api.call(adminApproveOrganiser, { token: admin.token, params: { organiserId: organiser.organiserId }, method: "POST" });
+    expect(reinstated.status, JSON.stringify(reinstated.body)).toBe(200);
+
+    const submitted = await submit(live.eventId);
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
+  });
+
+  it("rejected without ever being published: resubmitting still needs them, through publish and submit", async () => {
+    const draft = await draftEvent(api, organiser, FREE);
+    expect((await submit(draft.eventId)).status).toBe(200);
+    const rejected = await api.call(adminRejectEvent, {
+      token: admin.token,
+      params: { eventId: draft.eventId },
+      method: "POST",
+      body: { reason: "Add a photo of the venue." },
+    });
+    expect(rejected.status, JSON.stringify(rejected.body)).toBe(200);
+    expect((await stored(draft.eventId)).status).toBe("rejected");
+    await clearListing(draft.eventId);
+
+    expectIncomplete(await publish(draft.eventId), ALL_MISSING);
+    expectIncomplete(await submit(draft.eventId), ALL_MISSING);
+    expect((await stored(draft.eventId)).status).toBe("rejected");
+    expect(await moderationActions(draft.eventId)).toEqual(["submitted", "rejected"]);
   });
 });

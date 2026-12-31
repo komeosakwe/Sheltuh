@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ABOUT_MIN_WORDS,
   aboutTooShortMessage,
   ACCESS_DETAILS_REQUIRED,
   AGE_LIMIT_REQUIRED,
   listingRequirementErrors,
+  publishedBefore,
   SUMMARY_REQUIRED,
   wordCount,
 } from "@/lib/listing-requirements";
@@ -35,6 +36,54 @@ describe("wordCount", () => {
 
   it("counts the test About as long enough", () => {
     expect(wordCount(ABOUT_ENOUGH_WORDS)).toBeGreaterThanOrEqual(ABOUT_MIN_WORDS);
+  });
+
+  it("counts the words of text written without spaces (Japanese, Chinese, Thai), not one per run", () => {
+    // Intl.Segmenter's word breaker: 東京 / で / 音楽 / の / イベント / を / 開き / ます.
+    expect(wordCount("東京で音楽のイベントを開きます。")).toBeGreaterThanOrEqual(5);
+    // 我们 / 今晚 / 在 / 仓库 / 里 / 有 / 四支 / 乐队 / 演出.
+    expect(wordCount("我们今晚在仓库里有四支乐队演出。")).toBeGreaterThanOrEqual(6);
+    // คืน / นี้ / มี / ดนตรี / สด / สี่ / วง.
+    expect(wordCount("คืนนี้มีดนตรีสดสี่วง")).toBeGreaterThanOrEqual(4);
+    // Mixed with English, each counted.
+    expect(wordCount("Live at 東京 tonight")).toBe(4);
+  });
+
+  it("counts natural English the same at the 49/50 edge (hyphens, apostrophes, punctuation, markers)", () => {
+    // 10 words a sentence: Don’t / miss / the / all-ages / show, / 18 / bands / at / **9pm** / sharp.
+    const sentence = "Don’t miss the all-ages show — 18 bands at **9pm** sharp! 🎉";
+    expect(wordCount(sentence)).toBe(10);
+    const five = Array.from({ length: 5 }, () => sentence).join(" ");
+    expect(wordCount(five)).toBe(50);
+    expect(wordCount(`${five.replace(/ sharp! 🎉$/, " 🎉")}`)).toBe(49);
+  });
+});
+
+describe("wordCount without Intl.Segmenter", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("falls back to runs of letters and digits, the same on English", async () => {
+    vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
+    vi.resetModules();
+    const fallback = await import("@/lib/listing-requirements");
+    expect(fallback.wordCount("Don’t miss it: all-ages, 18 and over after 9pm")).toBe(9);
+    expect(fallback.wordCount("— ! 🎉 & * …")).toBe(0);
+    expect(fallback.wordCount(words(49))).toBe(49);
+    expect(fallback.wordCount(words(50))).toBe(50);
+    // A run without spaces is one word here.
+    expect(fallback.wordCount("東京で音楽のイベントを開きます")).toBe(1);
+  });
+});
+
+describe("publishedBefore", () => {
+  it("is an approval in the event's log (ticketingLocked), and not without one", () => {
+    expect(publishedBefore({ ticketingLocked: true })).toBe(true);
+    expect(publishedBefore({ ticketingLocked: false })).toBe(false);
+    expect(publishedBefore({})).toBe(false);
+    expect(publishedBefore(undefined)).toBe(false);
   });
 });
 
@@ -67,6 +116,23 @@ describe("listingRequirementErrors", () => {
       accessDetails: ACCESS_DETAILS_REQUIRED,
       ageRestriction: AGE_LIMIT_REQUIRED,
     });
+  });
+
+  it("treats invisible-only text as missing, as the API stores it (zero-width and other format characters)", () => {
+    expect(
+      listingRequirementErrors({ ...complete, summary: "\u200B", accessDetails: "\u200B \u2060\uFEFF", ageRestriction: "\u200B" }),
+    ).toEqual({
+      summary: SUMMARY_REQUIRED,
+      accessDetails: ACCESS_DETAILS_REQUIRED,
+      ageRestriction: AGE_LIMIT_REQUIRED,
+    });
+    // Visible text around one is given.
+    expect(listingRequirementErrors({ ...complete, summary: "\u200BTonight\u200B" })).toEqual({});
+  });
+
+  it("asks nothing of an event published before, however incomplete", () => {
+    expect(listingRequirementErrors({ description: "Short." }, { publishedBefore: true })).toEqual({});
+    expect(listingRequirementErrors({ description: "Short." }, { publishedBefore: false })).not.toEqual({});
   });
 
   it("needs exactly 50 words, not 49", () => {

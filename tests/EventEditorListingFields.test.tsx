@@ -302,6 +302,64 @@ describe("publishing needs them (an organiser's)", () => {
   });
 });
 
+describe("an event published before (an approval in its log: ticketingLocked)", () => {
+  /** Unpublished by an admin, listed before the rule: none of the listing fields, a three-word About. */
+  const UNPUBLISHED: EventRecord = {
+    ...DRAFT,
+    ticketingLocked: true,
+    rejectionReason: "Wrong date.",
+    moderationLog: [
+      { action: "approved", by: "organiser", at: "2026-10-21T00:00:00.000Z" },
+      { action: "unpublished", by: "admin-1", at: "2026-10-22T00:00:00.000Z", reason: "Wrong date." },
+    ],
+  };
+
+  it("goes back up without them: nothing asked, no hint says they're needed, and Send for review sends it", async () => {
+    updateEventDraft.mockResolvedValue(UNPUBLISHED);
+    publishEvent.mockResolvedValue({ ...UNPUBLISHED, status: "pending_review" });
+    renderEditor(UNPUBLISHED);
+    expect(summary()).toHaveAccessibleDescription("One line that sums up your event. No links.");
+    expect(accessDetails()).not.toHaveAccessibleDescription(/Needed to publish/);
+    expect(ageLimit()).not.toHaveAccessibleDescription(/Needed to publish/);
+    expect(screen.getByLabelText("Description")).not.toHaveAccessibleDescription(/to publish|of 50 words/);
+    showStep(3);
+    expect(document.querySelector("[data-check='good-to-know']")).toHaveAttribute("data-state", "done");
+    fireEvent.click(screen.getByRole("button", { name: "Send for review" }));
+    await waitFor(() => expect(publishEvent).toHaveBeenCalledTimes(1));
+    expect(errorSummary()).toBeNull();
+    expect(screen.queryByText(/Fix the \d+ things below|Fix the thing below/)).toBeNull();
+  });
+
+  it("the Manage page's Publish panel doesn't list them", () => {
+    renderEditor(UNPUBLISHED, "manage");
+    fireEvent.click(screen.getByRole("button", { name: "Resubmit for review" }));
+    const keys = [...document.querySelectorAll("[data-publish-checklist] [data-check]")].map((row) => row.getAttribute("data-check"));
+    for (const key of ["summary", "description", "access", "age"]) expect(keys).not.toContain(key);
+    expect(screen.queryByText(/50 words to publish/)).toBeNull();
+  });
+
+  it("one never published (rejected) still needs them", async () => {
+    renderEditor({ ...DRAFT, status: "rejected", rejectionReason: "Add more detail.", ticketingLocked: false });
+    showStep(3);
+    fireEvent.click(screen.getByRole("button", { name: "Send for review" }));
+    await waitFor(() => expect(summary()).toHaveFocus());
+    expect(publishEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("invisible text", () => {
+  it("a summary or access details of only invisible characters is missing, as the API stores it", async () => {
+    renderEditor({ ...DRAFT, ...LISTING_READY, description: ABOUT_ENOUGH_WORDS, summary: "\u200B", accessDetails: "\u200B\u2060" });
+    showStep(3);
+    fireEvent.click(screen.getByRole("button", { name: "Publish…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    await waitFor(() => expect(summary()).toHaveFocus());
+    const listed = within(errorSummary()!).getAllByRole("button").map((b) => b.textContent);
+    expect(listed).toEqual([`Summary: ${SUMMARY_REQUIRED}`, `Access details: ${ACCESS_DETAILS_REQUIRED}`]);
+    expect(publishEvent).not.toHaveBeenCalled();
+  });
+});
+
 describe("before the database can store them (503 listing_fields_unavailable)", () => {
   it("says nothing was saved, keeps what was typed, and the next save leaves them out", async () => {
     updateEventDraft.mockRejectedValueOnce(

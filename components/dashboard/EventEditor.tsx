@@ -245,7 +245,14 @@ import { LAST_ENTRY_DATE_MESSAGE, lastEntryDate, lastEntryNeedsDate, resolveLast
 import { assignPoster } from "@/lib/live/assign-poster";
 import { normaliseTicketNote, TICKET_NOTE_LABEL, TICKET_NOTE_MAX_LENGTH, ticketNoteLength } from "@/lib/ticket-note";
 import { normaliseAccessDetails, normaliseSummary, validateAccessDetails, validateSummary } from "@/lib/listing-fields";
-import { ABOUT_MIN_WORDS, AGE_LIMIT_REQUIRED, listingRequirementErrors, MIN_POSTER_WIDTH, wordCount } from "@/lib/listing-requirements";
+import {
+  ABOUT_MIN_WORDS,
+  AGE_LIMIT_REQUIRED,
+  listingRequirementErrors,
+  MIN_POSTER_WIDTH,
+  publishedBefore,
+  wordCount,
+} from "@/lib/listing-requirements";
 import {
   apiReviewReason,
   organiserEventStatus,
@@ -774,13 +781,6 @@ export default function EventEditor(props: Props) {
   const [ageRestriction, setAgeRestriction] = useState<AgeRestriction | null>(initial?.ageRestriction ?? null);
   const [sections, setSections] = useState<SectionDraft[]>(() => sectionDrafts(initial?.sections));
   const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
-  // What an organiser's publish or submit still needs (lib/listing-requirements.ts, the API's own rule): by field key,
-  // with the message for each. Admins are never asked; neither are the summary and access details while the
-  // database can't store them.
-  const requirementProblems: Record<string, string> =
-    props.mode === "admin"
-      ? {}
-      : listingRequirementErrors({ summary: summaryText, accessDetails, description, ageRestriction }, { listingFields: !listingFieldsLater });
   // About's words, for its counter.
   const descriptionWords = wordCount(description);
 
@@ -863,6 +863,18 @@ export default function EventEditor(props: Props) {
   // Organisers: the event as last saved here (or published from here, which the page may not have
   // passed back yet), else as loaded.
   const current = savedRecord ?? initial;
+  // Published before (an approval in its log): it goes back up without what a listing needs, as the API lets it.
+  const listedBefore = publishedBefore(current);
+  // What an organiser's publish or submit still needs (lib/listing-requirements.ts, the API's own rule): by field key,
+  // with the message for each. Admins are never asked, nor is an event published before; nor are the summary and
+  // access details while the database can't store them.
+  const requirementProblems: Record<string, string> =
+    props.mode === "admin"
+      ? {}
+      : listingRequirementErrors(
+          { summary: summaryText, accessDetails, description, ageRestriction },
+          { listingFields: !listingFieldsLater, publishedBefore: listedBefore },
+        );
   const locked = !isAdmin && current ? current.status === "pending_review" || current.status === "published" : false;
   // Organisers: publishing it goes to review (and the button says "Send for review", with no
   // question first) when Sheltüh rejected or unpublished it last; for the other known reasons the
@@ -2180,10 +2192,13 @@ export default function EventEditor(props: Props) {
   // go, the line on the ticket, the age restriction and the sections can change, saved at once with Save changes (PATCH
   // /events/{id}/live, no new review). Not once it's ended, nor for an organiser whose events Sheltüh checks first.
   const liveEdit = manage && published && !eventReviewRequired && !(endIso && Date.parse(endIso) <= openedAt);
+  // Whether the fields say what publishing needs (lib/listing-requirements.ts): an organiser's event going up for the
+  // first time. Never for an admin, a live event's edits, or an event published before (it goes back up as it was).
+  const listingAsked = !isAdmin && !liveEdit && !listedBefore;
   // The age limit's hint (the steps' field and the Manage page's): an organiser's draft needs one to publish (a live
-  // event's edits never do), and once tickets have sold it can only be relaxed.
+  // event's edits, and an event published before, never do), and once tickets have sold it can only be relaxed.
   const ageHints = [
-    !isAdmin && !liveEdit ? AGE_LIMIT_HINT : "",
+    listingAsked ? AGE_LIMIT_HINT : "",
     places.sold > 0 ? "Tickets have sold, so it can only be relaxed." : "",
   ].filter(Boolean);
   const ageHint =
@@ -3499,10 +3514,10 @@ export default function EventEditor(props: Props) {
         <div className="flex items-start justify-between gap-3">
           <p id="description-hint" className={FORM_HINT}>
             What happens, who it&rsquo;s for and what to expect, in your own words.
-            {isAdmin ? "" : ` At least ${ABOUT_MIN_WORDS} words to publish.`}{" "}
+            {listingAsked ? ` At least ${ABOUT_MIN_WORDS} words to publish.` : ""}{" "}
             <span className="sr-only">{formattingHint(descriptionFormatting.apple)}</span>
           </p>
-          <WordCount words={descriptionWords} required={!isAdmin} className="shrink-0 text-xs leading-4 tabular-nums text-muted" />
+          <WordCount words={descriptionWords} required={listingAsked} className="shrink-0 text-xs leading-4 tabular-nums text-muted" />
         </div>
         {fieldError("description")}
       </div>
@@ -3517,8 +3532,8 @@ export default function EventEditor(props: Props) {
         clearErrors("summary");
       }}
       error={errors.summary}
-      // A live event's edits never need it (they aren't a publish).
-      required={!isAdmin && !liveEdit}
+      // A live event's edits never need it (they aren't a publish), nor does an event published before.
+      required={listingAsked}
       later={listingFieldsLater}
     />
   );
@@ -3530,7 +3545,7 @@ export default function EventEditor(props: Props) {
         clearErrors("accessDetails");
       }}
       error={errors.accessDetails}
-      required={!isAdmin && !liveEdit}
+      required={listingAsked}
       later={listingFieldsLater}
     />
   );
@@ -4462,7 +4477,7 @@ export default function EventEditor(props: Props) {
                   {...invalidProps("description")}
                   aria-describedby={[
                     "description-hint",
-                    liveEdit ? "" : DESCRIPTION_COUNT_ID,
+                    listingAsked ? DESCRIPTION_COUNT_ID : "",
                     errors.description ? errorId("description") : "",
                   ]
                     .filter(Boolean)
@@ -4475,11 +4490,11 @@ export default function EventEditor(props: Props) {
                   className={`${FORM_INPUT} field-sizing-content min-h-36 resize-none`}
                 />
                 <p id="description-hint" className="sr-only">
-                  Shown in About this event.{liveEdit ? "" : ` At least ${ABOUT_MIN_WORDS} words to publish.`}{" "}
+                  Shown in About this event.{listingAsked ? ` At least ${ABOUT_MIN_WORDS} words to publish.` : ""}{" "}
                   {formattingHint(descriptionFormatting.apple)}
                 </p>
-                {/* Publishing needs ABOUT_MIN_WORDS words (a live event's edits never do): said in the hint above. */}
-                {!liveEdit && (
+                {/* Publishing needs ABOUT_MIN_WORDS words (a live event's edits, and one published before, never do): said in the hint above. */}
+                {listingAsked && (
                   <WordCount
                     words={descriptionWords}
                     required
