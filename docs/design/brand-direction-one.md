@@ -691,8 +691,8 @@ The helpers already compute buyer totals: `getTicketBuyerTotalCents`, `getMinBuy
 - **Inline success:** `Notice` plus `DotsMark xs joined`.
 
 **States:**
-- **`EmptyState`:** `border-t border-foreground py-12`, `DotsMark lg`, `mt-6` title `display-md`, body 14/20 muted `max-w-md`, action `mt-6`.
-- **Loading:** `DotsLoader` (§5 #4). Skeletons are `bg-surface` blocks of the final shape, never shimmering.
+- **`EmptyState`:** `border-t border-foreground py-12`, `DotsMark lg`, `mt-6` title `display-md`, body 14/20 muted `max-w-md`, action `mt-6`. The empty lists (no events, no results, nothing saved, no tickets) use its `voice`: the title a Bootzy statement (`display-m`) and no mark (owner's pick, 31 Dec 2026: `motion.md`, "Empty states").
+- **Loading:** `DotsLoader` (§5 #4). Skeletons are `bg-surface` blocks of the final shape, never shimmering. The event feeds and /saved show the skeleton alone, with no loader (owner's pick: `motion.md`, "Waiting").
 - **Error:** `Notice tone="danger" role="alert"` plus a `btn-outline` "Try again".
 
 ### 6.15 Map (`SceneMap*`, `components/map/*`)
