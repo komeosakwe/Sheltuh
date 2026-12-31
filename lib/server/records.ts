@@ -2002,7 +2002,7 @@ export const adminReportSelect = (extras: boolean) => `
     left join public.events e on e.id = r.event_id`;
 
 export function toAdminReport(row: Row): AdminReport {
-  const context = row.context as { from: "reporter" | "reported"; body: string; sentAt: string }[];
+  const context = row.context as AdminReport["context"];
   return {
     reportId: row.id as string,
     status: row.status as AdminReport["status"],
@@ -2013,9 +2013,10 @@ export function toAdminReport(row: Row): AdminReport {
     reportedAccountExists: row.reported_account_exists === true,
     reportedSuspended: row.reported_suspended === true,
     eventTitle: opt(row.reported_event_title) ?? opt(row.event_title),
-    ...(row.target_type === "event" && row.event_id ? { eventId: row.event_id as string } : {}),
+    ...((row.target_type === "event" || row.target_type === "event_message") && row.event_id ? { eventId: row.event_id as string } : {}),
     messageBody: opt(row.message_body),
-    context: context.map((m) => ({ from: m.from, body: m.body, sentAt: iso(m.sentAt) })),
+    // An event chat's context names each sender (`name`); a conversation's has only the two members.
+    context: context.map((m) => ({ from: m.from, ...(m.name ? { name: m.name } : {}), body: m.body, sentAt: iso(m.sentAt) })),
     resolvedAt: row.resolved_at ? iso(row.resolved_at) : undefined,
     resolutionNote: opt(row.resolution_note),
     targetType: row.target_type as AdminReport["targetType"],

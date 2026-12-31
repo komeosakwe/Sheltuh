@@ -1,6 +1,7 @@
 import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
 import type { EventExtraPhoto } from "@/lib/event-extra-photos";
+import type { EventChatPhase } from "@/lib/event-chat-rules";
 import type { EventSection, EventSectionInput } from "@/lib/event-sections";
 import { CHECKOUT_HOLD_MINUTES, CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 import type { DoorScans } from "@/lib/door-scans";
@@ -19,6 +20,7 @@ export type { OrganiserTag } from "./organiser-tags";
 export type { BannerFit, EventClip, ImageFocus } from "@/lib/types";
 
 export type { TicketingMode } from "@/lib/ticketing";
+export type { EventChatPhase } from "@/lib/event-chat-rules";
 export type { RefundPolicy } from "@/lib/refund-policy";
 export type { SeatKind, SeatMapTemplate, TicketSeat } from "@/lib/seating/template";
 export type { AustralianTimeZone, StateCode } from "@/lib/time-zones";
@@ -2872,8 +2874,12 @@ export interface UnreadCount {
   count: number;
 }
 
-/** POST /api/blocks: exactly one of these. */
-export type BlockInput = { conversationId: string } | { attendeeId: string } | { profileId: string };
+/**
+ * POST /api/blocks: exactly one of these. `chatMemberId`: a sender in an event
+ * chat both are in (EventChatSender.chatMemberId; 503 `event_chat_unavailable`
+ * on a server without event chat).
+ */
+export type BlockInput = { conversationId: string } | { attendeeId: string } | { profileId: string } | { chatMemberId: string };
 
 /** GET/POST /api/blocks. */
 export interface BlockRecord {
@@ -2952,16 +2958,25 @@ export interface AdminReport {
   reportedSuspended: boolean;
   /** Where they met; for an event report, the reported event (its title when reported). */
   eventTitle?: string;
-  /** Event reports: the event, while it exists. */
+  /** Event and event chat message reports: the event, while it exists. */
   eventId?: string;
   /** Copy of the reported message, kept even after it's deleted. */
   messageBody?: string;
-  /** Copies of the last messages in the conversation up to the report (oldest first). */
-  context: { from: "reporter" | "reported"; body: string; sentAt: string }[];
+  /**
+   * Copies of the last messages in the conversation up to the report (oldest
+   * first). An event chat message report: up to 5 messages either side of
+   * it, from anyone in the chat (`other`), each with the sender's display
+   * name then (`name`).
+   */
+  context: { from: "reporter" | "reported" | "other"; name?: string; body: string; sentAt: string }[];
   resolvedAt?: string;
   resolutionNote?: string;
-  /** What was reported. Always sent; optional so older fixtures stay valid. */
-  targetType?: "conversation" | "attendee" | "profile" | "event";
+  /**
+   * What was reported. Always sent; optional so older fixtures stay valid.
+   * `event_message`: a message in an event's chat (`eventId` and `eventTitle`
+   * are its event; `messageBody` and `context` the copies).
+   */
+  targetType?: "conversation" | "attendee" | "profile" | "event" | "event_message";
   /** The reported member's current profile, if they still have one (for GET/remove-content). */
   reportedProfileId?: string;
   /** Profile reports: copies of the bio, Instagram handle and username (without "@") when reported. */
@@ -2993,6 +3008,171 @@ export interface ResolveReportInput {
   note?: string;
   /** How many `additions` the admin is looking at (0 for none). Left out: not checked. */
   additionsSeen?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Event chat (docs/architecture.md, "Event chat")
+// ---------------------------------------------------------------------------
+
+/** Why the caller can't join an event's chat now (EventChatMe.joinBlocked). */
+export type EventChatJoinBlocked =
+  | "chat_off"
+  | "not_open"
+  | "ended"
+  | "suspended"
+  | "no_profile"
+  | "no_ticket";
+
+/** The caller in an event's chat (EventChatState.me). */
+export interface EventChatMe {
+  /** In the chat now (joined and not left). */
+  member: boolean;
+  /** The event's host (its organiser's account): no ticket or profile needed; can hide and time out. */
+  isHost: boolean;
+  /** Their own opaque id in this chat, once they've joined (kept if they leave). */
+  chatMemberId?: string;
+  /** PUT …/chat/me would let them in now (always false while `member`). */
+  canJoin: boolean;
+  /** Why not, when they aren't in it and can't join. */
+  joinBlocked?: EventChatJoinBlocked;
+  /** A member who can post now (in, on, open, not timed out). */
+  canPost: boolean;
+  /** Timed out by the host or Sheltüh until then (while it's in the future). */
+  mutedUntil?: string;
+  /** The highest seq they've marked read (0: none). */
+  lastReadSeq: number;
+  /** Messages after `lastReadSeq` from others that they can see, up to EVENT_CHAT_UNREAD_CAP (shown as "99+" at the cap). 0 when not a member. */
+  unreadCount: number;
+}
+
+/** GET /api/events/{eventId}/chat (and PUT …/chat/me's answer). */
+export interface EventChatState {
+  eventId: string;
+  /** The host's switch (or an admin's): off means no joining or posting; members can still read. */
+  enabled: boolean;
+  /** Sheltüh locked it (always off while locked; the host can't turn it on). */
+  locked: boolean;
+  /** By the clock: `not_open` (before `opensAt`), `open`, `read_only` (after `postingClosesAt`), `deleted` (after `deletesAt`). */
+  phase: EventChatPhase;
+  opensAt: string;
+  postingClosesAt: string;
+  /** Everything in the chat is deleted then. */
+  deletesAt: string;
+  /** Members in it, for members and the host only; null below 3 (and for anyone else). */
+  memberCount: number | null;
+  me: EventChatMe;
+}
+
+/** Who sent a chat message. Never a user id or email. */
+export interface EventChatSender {
+  /** Opaque, per event: POST /api/blocks {chatMemberId}; the host's …/chat/members/{chatMemberId}/mute. */
+  chatMemberId: string;
+  /** The member's display name now; the host's is their organiser name. */
+  displayName: string;
+  isHost: boolean;
+}
+
+export interface EventChatMessage {
+  /** Opaque. Report with POST /api/reports {chatMessageId}. */
+  messageId: string;
+  /** The event's message number: 1, 2, 3, … in the order they were saved. Pass as `after` / `before`. */
+  seq: number;
+  /** Plain text: render as text, never as HTML. */
+  body: string;
+  sentAt: string;
+  sender: EventChatSender;
+  fromYou: boolean;
+  /** Hidden from members (shown to the host and admins only). */
+  hidden?: true;
+}
+
+/** GET /api/events/{eventId}/chat/messages. `items` oldest first. */
+export interface EventChatMessagePage {
+  items: EventChatMessage[];
+  /**
+   * The newest page and `after` pages: pass as `after` on the next poll (it
+   * moves past messages the caller can't see too). Absent on a `before` page.
+   */
+  nextAfter?: number;
+  /** More beyond this page: newer ones on an `after` page (poll again now), older ones otherwise. */
+  hasMore: boolean;
+  /** Messages hidden or deleted since `since` (a little before it, to be safe): drop them. */
+  removedSince: string[];
+  /** The server's time for this answer: send it as `since` next time. */
+  serverTime: string;
+}
+
+/** POST /api/events/{eventId}/chat/messages. */
+export interface EventChatSendInput {
+  /** 1–500 characters, plain text. Links only from the host. */
+  body: string;
+  /** A uuid the client makes once per message and sends again on a retry: the first one comes back (200), nothing twice. */
+  clientId: string;
+}
+
+/** PUT /api/events/{eventId}/chat/me. */
+export interface EventChatJoinInput {
+  /** Must be true: joining is accepting the community rules (EVENT_CHAT_RULES). */
+  acceptRules: true;
+}
+
+/** PUT /api/events/{eventId}/chat/settings (host or admin) and PUT /api/admin/events/{eventId}/chat/lock. */
+export interface EventChatSettings {
+  eventId: string;
+  enabled: boolean;
+  locked: boolean;
+}
+
+/** POST /api/events/{eventId}/chat/members/{chatMemberId}/mute (host or admin). */
+export interface EventChatMuteInput {
+  /** 1 to EVENT_CHAT_MAX_MUTE_MINUTES; null lets them post again. */
+  minutes: number | null;
+  /** Optional, up to 500 characters; kept in the moderation log, never shown to the member. */
+  reason?: string;
+}
+
+export interface EventChatMuteResult {
+  chatMemberId: string;
+  mutedUntil?: string;
+}
+
+/** POST /api/events/{eventId}/chat/messages/{messageId}/hide and /unhide (host or admin). */
+export interface EventChatHideInput {
+  /** Optional, up to 500 characters; kept in the moderation log. */
+  reason?: string;
+}
+
+/** POST /api/reports about a message in an event chat the caller is (or was) in. */
+export interface EventChatReportInput {
+  chatMessageId: string;
+  reason: ReportReason;
+  /** Up to 1000 characters, plain text. */
+  details?: string;
+}
+
+/** An admin's view of a chat message: hidden ones too, with who hid them. */
+export interface AdminEventChatMessage extends Omit<EventChatMessage, "hidden" | "fromYou"> {
+  hiddenBy?: "host" | "admin" | "reports";
+}
+
+/** GET /api/admin/events/{eventId}/chat?before= (each read logged). Newest 50 first page; `before` pages back. */
+export interface AdminEventChatPage {
+  eventId: string;
+  eventTitle: string;
+  enabled: boolean;
+  locked: boolean;
+  lockedReason?: string;
+  /** Oldest first. */
+  items: AdminEventChatMessage[];
+  /** Older messages exist. */
+  hasMore: boolean;
+}
+
+/** PUT /api/admin/events/{eventId}/chat/lock. */
+export interface EventChatLockInput {
+  locked: boolean;
+  /** Optional, up to 500 characters; kept with the lock and in the log. */
+  reason?: string;
 }
 
 // ---------------------------------------------------------------------------

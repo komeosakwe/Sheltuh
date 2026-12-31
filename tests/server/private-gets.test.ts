@@ -258,6 +258,9 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   getEventInsights: "insights.test.ts (a host with Pro)",
   compareEvents: "insights.test.ts (a host with Pro; needs ?events)",
   getMyPayoutStatement: "order-transfers.test.ts (needs ?year; a `private, no-store` CSV attachment)",
+  getEventChat: "event-chat.test.ts (needs NEXT_PUBLIC_EVENT_CHAT)",
+  getEventChatMessages: "event-chat.test.ts (needs NEXT_PUBLIC_EVENT_CHAT and a member of the chat)",
+  adminGetEventChat: "event-chat.test.ts (an event's chat)",
 };
 
 describe("authenticated GETs are private", () => {

@@ -1,4 +1,5 @@
 import { requireCaller } from "../auth";
+import { isChatMemberBlock, parseChatMemberBlock, requireEventChatTables } from "../event-chat";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { parseTarget } from "../message-input";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
@@ -38,7 +39,7 @@ export const listBlocks: Handler = async (req, _params, { db, verifyAccessToken 
 };
 
 /**
- * POST /api/blocks {conversationId} | {attendeeId} | {profileId} — blocks the
+ * POST /api/blocks {conversationId} | {attendeeId} | {profileId} | {chatMemberId} — blocks the
  * other member of a conversation the caller can currently see (or a request
  * they declined), the member behind an attendeeId on a Who's Going list they
  * may currently view, or the member behind a profile they may currently see
@@ -49,14 +50,14 @@ export const listBlocks: Handler = async (req, _params, { db, verifyAccessToken 
  * succeeds, including when the caller already had it (e.g. a double submit).
  * Rate-limited (429). Signed in is enough: protecting yourself is never gated
  * on verification (except by profileId, which only verified members see).
- * Atomic in private.create_block / private.create_block_by_profile.
+ * By chatMemberId: a sender in an event chat both are (or were) in; the same
+ * 404 rules; 503 `event_chat_unavailable` before its migration.
+ * Atomic in private.create_block / private.create_block_by_profile /
+ * private.create_block_by_chat_member.
  */
 export const createBlock: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
-  const errors: Record<string, string> = {};
-  const target = parseTarget(await readJson(req), NOT_FOUND, errors);
-  if (Object.keys(errors).length > 0) fail(errors);
-
+  const body = await readJson(req);
   type BlockRow = {
     result: string;
     block_id: string | null;
@@ -64,23 +65,38 @@ export const createBlock: Handler = async (req, _params, { db, verifyAccessToken
     block_created_at: string | Date | null;
   };
   let row: BlockRow;
-  if (target.profileId) {
-    // Only a verified member can see profiles; anyone else can't block from one.
-    if (!caller.emailVerified) throw new HttpError(404, NOT_FOUND);
-    [row] = await db.query<BlockRow>(`select * from private.create_block_by_profile($1, $2, $3, $4::interval)`, [
+  if (isChatMemberBlock(body)) {
+    // From an event chat both are in (docs/architecture.md, "Event chat").
+    const chatMemberId = parseChatMemberBlock(body, NOT_FOUND);
+    await requireEventChatTables(db);
+    [row] = await db.query<BlockRow>(`select * from private.create_block_by_chat_member($1, $2, $3, $4::interval)`, [
       caller.userId,
-      target.profileId,
+      chatMemberId,
       BLOCK_RATE_LIMIT.hits,
       BLOCK_RATE_LIMIT.window,
     ]);
   } else {
-    [row] = await db.query<BlockRow>(`select * from private.create_block($1, $2, $3, $4, $5::interval)`, [
-      caller.userId,
-      target.conversationId ?? null,
-      target.attendeeId ?? null,
-      BLOCK_RATE_LIMIT.hits,
-      BLOCK_RATE_LIMIT.window,
-    ]);
+    const errors: Record<string, string> = {};
+    const target = parseTarget(body, NOT_FOUND, errors);
+    if (Object.keys(errors).length > 0) fail(errors);
+    if (target.profileId) {
+      // Only a verified member can see profiles; anyone else can't block from one.
+      if (!caller.emailVerified) throw new HttpError(404, NOT_FOUND);
+      [row] = await db.query<BlockRow>(`select * from private.create_block_by_profile($1, $2, $3, $4::interval)`, [
+        caller.userId,
+        target.profileId,
+        BLOCK_RATE_LIMIT.hits,
+        BLOCK_RATE_LIMIT.window,
+      ]);
+    } else {
+      [row] = await db.query<BlockRow>(`select * from private.create_block($1, $2, $3, $4, $5::interval)`, [
+        caller.userId,
+        target.conversationId ?? null,
+        target.attendeeId ?? null,
+        BLOCK_RATE_LIMIT.hits,
+        BLOCK_RATE_LIMIT.window,
+      ]);
+    }
   }
   switch (row.result) {
     case "blocked":

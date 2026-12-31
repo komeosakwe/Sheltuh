@@ -1,7 +1,9 @@
 import { requireAdmin, requireCaller, type Caller } from "../auth";
 import type { Db } from "../db";
 import { createdPrivate, HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
-import { isEventReport, parseEventReport, parseReport, parseResolveReport } from "../message-input";
+import { EVENT_CHAT_AUTO_HIDE_REPORTERS, EVENT_CHAT_REPORT_CONTEXT } from "@/lib/event-chat-rules";
+import { isEventChatReport, requireEventChatTables } from "../event-chat";
+import { isEventReport, parseEventChatReport, parseEventReport, parseReport, parseResolveReport } from "../message-input";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import { profileExtrasReady, requireProfileExtras } from "../profile-extras";
 import { adminReportSelect, toAdminReport } from "../records";
@@ -24,6 +26,7 @@ export const REPORT_RATE_LIMIT = { hits: 20, window: "24 hours" } as const;
 
 const NOT_FOUND = "We couldn't find that conversation, message, member or profile.";
 const EVENT_NOT_FOUND = "We couldn't find that event.";
+const CHAT_MESSAGE_NOT_FOUND = "We couldn't find that message.";
 const REPORT_NOT_FOUND = "Report not found.";
 const REPORT_STATUSES: ReportStatus[] = ["open", "actioned", "dismissed"];
 
@@ -44,6 +47,22 @@ async function fileEventReport(db: Db, caller: Caller, body: Record<string, unkn
     input.details ?? null,
     REPORT_RATE_LIMIT.hits,
     REPORT_RATE_LIMIT.window,
+  ]);
+  return row;
+}
+
+async function fileEventChatReport(db: Db, caller: Caller, body: Record<string, unknown>): Promise<ReportRow> {
+  const input = parseEventChatReport(body, CHAT_MESSAGE_NOT_FOUND);
+  await requireEventChatTables(db);
+  const [row] = await db.query<ReportRow>(`select * from private.file_event_chat_report($1, $2, $3, $4, $5, $6::interval, $7, $8)`, [
+    caller.userId,
+    input.chatMessageId,
+    input.reason,
+    input.details ?? null,
+    REPORT_RATE_LIMIT.hits,
+    REPORT_RATE_LIMIT.window,
+    EVENT_CHAT_AUTO_HIDE_REPORTERS,
+    EVENT_CHAT_REPORT_CONTEXT,
   ]);
   return row;
 }
@@ -91,20 +110,36 @@ async function fileMemberReport(db: Db, caller: Caller, body: Record<string, unk
  * refunded order for (404 otherwise); not their own (400). Likewise one open
  * report per reporter and event. Only admins ever see it: no organiser route
  * reads reports, and the queue doesn't say who made it.
+ *
+ * Or {chatMessageId, reason, details?}: a message in an event chat the caller
+ * is (or was) in, with the member reasons (docs/architecture.md, "Event
+ * chat"). Copies the message, up to 5 messages either side and the sender's
+ * display name; one open report per reporter and message (another adds to
+ * it); EVENT_CHAT_AUTO_HIDE_REPORTERS different members hide it until an admin
+ * looks. 404 for a message they can't have seen, 400 their own; 503
+ * `event_chat_unavailable` before the migration.
  */
 export const createReport: Handler = async (req, _params, { db, verifyAccessToken }) => {
   const caller = await requireCaller(req, verifyAccessToken);
   const body = await readJson(req);
-  const event = isEventReport(body);
-  const row = event ? await fileEventReport(db, caller, body) : await fileMemberReport(db, caller, body);
+  const chat = isEventChatReport(body);
+  const event = !chat && isEventReport(body);
+  const row = chat
+    ? await fileEventChatReport(db, caller, body)
+    : event
+      ? await fileEventReport(db, caller, body)
+      : await fileMemberReport(db, caller, body);
   switch (row.result) {
     case "filed":
     case "already_open":
       break;
     case "not_found":
-      throw new HttpError(404, event ? EVENT_NOT_FOUND : NOT_FOUND);
+      throw new HttpError(404, chat ? CHAT_MESSAGE_NOT_FOUND : event ? EVENT_NOT_FOUND : NOT_FOUND);
     case "self":
-      throw new HttpError(400, event ? "You can't report your own event." : "You can't report yourself.");
+      throw new HttpError(
+        400,
+        chat ? "You can't report your own message." : event ? "You can't report your own event." : "You can't report yourself.",
+      );
     case "rate_limited":
       throw tooManyRequests(
         "You've sent a lot of reports today. Email support@sheltuh.com.au if it's urgent.",

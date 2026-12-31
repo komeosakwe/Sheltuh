@@ -174,6 +174,23 @@ function parseReportDetails(value: unknown, errors: Record<string, string>): str
 /** Whether a POST /api/reports body is about an event (parseEventReport), not a member (parseReport). */
 export const isEventReport = (body: Record<string, unknown>) => given(body.eventId);
 
+/**
+ * POST /api/reports body about an event chat message: {chatMessageId, reason, details?}, with the member
+ * reasons, and no other target (so never `eventId`: that's an event report).
+ */
+export function parseEventChatReport(body: Record<string, unknown>, notFound: string) {
+  const errors: Record<string, string> = {};
+  if ([body.eventId, body.conversationId, body.attendeeId, body.profileId, body.messageId].some(given)) {
+    errors.chatMessageId = "Report a chat message on its own.";
+  }
+  const chatMessageId = optionalId(body.chatMessageId, "chatMessageId", errors, notFound);
+  const reason = body.reason;
+  if (typeof reason !== "string" || !REPORT_REASONS.includes(reason as ReportReason)) errors.reason = "Choose a reason.";
+  const details = parseReportDetails(body.details, errors);
+  if (Object.keys(errors).length > 0) fail(errors);
+  return { chatMessageId: chatMessageId as string, reason: reason as ReportReason, details };
+}
+
 /** POST /api/reports body about an event: {eventId, reason, details?}, and no other target. */
 export function parseEventReport(body: Record<string, unknown>, notFound: string) {
   const errors: Record<string, string> = {};
