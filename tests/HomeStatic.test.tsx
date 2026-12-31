@@ -315,7 +315,7 @@ describe("GuideCard and CreatorsCard", () => {
     expect(img).toHaveAttribute("sizes", "(min-width: 1024px) 400px, 100vw");
     expect(img).toHaveStyle({ objectPosition: "50% 20%" });
     const cta = screen.getByRole("link", { name: "List your event" });
-    expect(cta).toHaveAttribute("href", "/organisers/apply");
+    expect(cta).toHaveAttribute("href", "/organisers");
     expect(cta).toHaveClass("btn-outline");
     expect(container.querySelector("[data-surface='ink']")).not.toBeNull();
     expect(container.querySelector(".btn-signal")).toBeNull();

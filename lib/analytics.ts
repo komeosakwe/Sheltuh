@@ -58,7 +58,14 @@ export interface AnalyticsEvents {
   search_performed: { has_query: boolean; has_location: boolean };
   organiser_event_created: Record<string, never>;
   organiser_event_published: { event_slug: string };
+  /** A "Create your event" button on the For organisers page (/organisers) was pressed: which one, never who. */
+  organiser_cta_click: { cta_location: OrganiserCtaLocation };
+  /** An organiser application was accepted by the API: a new one, or a rejected one sent again. Nothing about the applicant. */
+  organiser_application_submitted: { resubmitted: boolean };
 }
+
+/** Where a "Create your event" button sits on the For organisers page: the hero, or the panel at the end. */
+export type OrganiserCtaLocation = "hero" | "end";
 
 export type AnalyticsEventName = keyof AnalyticsEvents;
 

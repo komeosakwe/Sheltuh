@@ -14,10 +14,16 @@ vi.mock("@/lib/api/organisers", () => ({
   resubmitOrganiser: (...args: unknown[]) => resubmitOrganiser(...args),
 }));
 
+const reportOrganiserApplicationSubmitted = vi.fn();
+vi.mock("@/lib/organiser-tracking", () => ({
+  reportOrganiserApplicationSubmitted: (...args: unknown[]) => reportOrganiserApplicationSubmitted(...args),
+}));
+
 afterEach(cleanup);
 beforeEach(() => {
   applyAsOrganiser.mockReset();
   resubmitOrganiser.mockReset();
+  reportOrganiserApplicationSubmitted.mockReset();
 });
 
 const APPROVED_RECORD: OrganiserRecord = {
@@ -455,5 +461,52 @@ describe("ApplicationForm: the browser's saved details", () => {
     expect(website).toHaveAttribute("autocomplete", "url");
     expect(website).toHaveAttribute("type", "url");
     expect(screen.getByLabelText("Short description")).not.toHaveAttribute("autocomplete");
+  });
+});
+
+describe("ApplicationForm — organiser_application_submitted (lib/organiser-tracking.ts)", () => {
+  it("reports a new application once the API accepts it, with nothing about who", async () => {
+    applyAsOrganiser.mockResolvedValue({ ...APPROVED_RECORD, status: "pending" });
+    const onSuccess = vi.fn();
+    render(
+      <FakeAuthProvider value={fakeAuthValue()}>
+        <ApplicationForm mode="apply" onSuccess={onSuccess} />
+      </FakeAuthProvider>,
+    );
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(reportOrganiserApplicationSubmitted).toHaveBeenCalledTimes(1);
+    expect(reportOrganiserApplicationSubmitted).toHaveBeenCalledWith(false);
+  });
+
+  it("reports a rejected application sent again as resubmitted", async () => {
+    resubmitOrganiser.mockResolvedValue({ ...APPROVED_RECORD, status: "pending" });
+    render(
+      <FakeAuthProvider value={fakeAuthValue()}>
+        <ApplicationForm mode="resubmit" initial={{ ...APPROVED_RECORD, status: "rejected" }} onSuccess={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Resubmit application" }));
+    await waitFor(() => expect(reportOrganiserApplicationSubmitted).toHaveBeenCalledWith(true));
+    expect(reportOrganiserApplicationSubmitted).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports nothing when the form isn't sent, or the API refuses it", async () => {
+    render(
+      <FakeAuthProvider value={fakeAuthValue()}>
+        <ApplicationForm mode="apply" onSuccess={vi.fn()} />
+      </FakeAuthProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(applyAsOrganiser).not.toHaveBeenCalled();
+
+    applyAsOrganiser.mockRejectedValue(new ApiError(500, "Couldn't submit your application."));
+    fillRequiredFields();
+    fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
+    await waitFor(() => expect(applyAsOrganiser).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Couldn't submit your application."));
+    expect(reportOrganiserApplicationSubmitted).not.toHaveBeenCalled();
   });
 });
