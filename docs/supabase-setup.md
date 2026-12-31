@@ -422,7 +422,8 @@ build on production:
 3. Sign out and back in. The Admin link appears in the nav.
 
 `--revoke` removes admin access (or the sales role, whichever the account
-has). Supabase Auth merges what the script sends into the account's
+has), also from an account that hasn't verified its email (granting needs a
+verified one). Supabase Auth merges what the script sends into the account's
 `app_metadata`, so leaving `role` out would keep it: the script sends
 `role: null`, which removes it, then reads the account back and fails if a
 role is still there. This script is the only way anyone becomes

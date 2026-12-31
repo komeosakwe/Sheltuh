@@ -27,6 +27,7 @@ import {
 } from "@/lib/sales";
 import { eventCategoryChoices, eventCategoryLabel } from "@/lib/types";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
+import { useMayRemove } from "../sales-access";
 import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesEmails from "./SalesEmails";
 import SalesField, { fieldProps } from "./SalesField";
@@ -332,7 +333,9 @@ function DetailsForm({ person, today, admins, names, startAt, save, onUnsaved, o
   const now = (field: Field) => asTyped(person, field, names);
   const typed = (field: Field) => touched[field]?.typed ?? now(field);
   const track = typed("track") as SalesTrack;
-  const shown = FIELDS.filter((field) => ONLY_FOR[field]?.includes(track) ?? true);
+  // The sales role unmarks do not contact, and deletes, only people it added (the API refuses the rest); anyone marks anyone.
+  const mayRemove = useMayRemove(person);
+  const shown = FIELDS.filter((field) => (ONLY_FOR[field]?.includes(track) ?? true) && (field !== "doNotContact" || mayRemove || !person.doNotContact));
   const changed = shown.filter((field) => touched[field] !== undefined && typed(field).trim() !== now(field));
   /** Changed by someone else since they were touched here. */
   const clashes = changed.filter((field) => touched[field]?.was !== now(field));
@@ -546,9 +549,11 @@ function DetailsForm({ person, today, admins, names, startAt, save, onUnsaved, o
           Cancel
         </button>
       </div>
-      <button type="button" aria-disabled={busy || undefined} className={`${adminTextButtonClass} -ml-1 self-start text-left !text-danger aria-disabled:opacity-50`} onClick={remove}>
-        {sureDelete ? "Press again to delete them and their history" : "Delete"}
-      </button>
+      {mayRemove && (
+        <button type="button" aria-disabled={busy || undefined} className={`${adminTextButtonClass} -ml-1 self-start text-left !text-danger aria-disabled:opacity-50`} onClick={remove}>
+          {sureDelete ? "Press again to delete them and their history" : "Delete"}
+        </button>
+      )}
     </form>
   );
 }

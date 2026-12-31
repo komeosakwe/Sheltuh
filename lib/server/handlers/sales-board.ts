@@ -109,7 +109,7 @@ const counts = (stage: string, step: string) => `(${stage} <> 'closed' and (v.by
 
 /** The board's everyone, or the whole of who `where` finds. */
 const cardSql = (where: string | undefined, events: string, named: string) => `
-  with p as (select ${personColumns(where ? "notes" : boardNotes, events, named)} from private.sales_people ${where ?? ""})
+  with p as (select ${personColumns(where ? "notes" : boardNotes, events, named)}, created_by as "createdBy" from private.sales_people ${where ?? ""})
   select p.*, a.*, l.kind as latest_kind,
          ${where ? "l.note" : `case when char_length(l.note) > ${BOARD_LATEST} then left(l.note, ${BOARD_LATEST}) || '…' else l.note end`} as latest_note, l.created_at as latest_at, m.*,
          o.display_name as account_name, o.status = 'approved' as account_approved, e.live_events, e.tickets_sold, e.next_event_on, e.last_event_on

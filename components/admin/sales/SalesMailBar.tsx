@@ -259,6 +259,11 @@ function FoundList({ mail, onChanged, onNoneLeft }: { mail: SalesMailStatus; onC
                     <EmailText>{found.email}</EmailText>
                   </p>
                 )}
+                {found.foundIn && (
+                  <p className={`break-words ${T.bodyS} text-muted`}>
+                    Found in <EmailText>{found.foundIn}</EmailText>
+                  </p>
+                )}
                 {found.summary && <p className={`break-words ${T.bodyS}`}>{found.summary}</p>}
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
