@@ -16,8 +16,12 @@ import { createTestDb } from "./helpers/test-db";
  * stands a `cron` schema in for it, with the columns and the
  * cron.schedule(name, schedule, command) upsert the real one has.
  */
-// The second adds the account deletion log's purge to the first's list, and schedules it the same way.
-const MIGRATIONS = ["20261231000100_retention_jobs.sql", "20270101000200_retention_jobs_account_deletions.sql"];
+// The later ones add the account deletion log's and the event chats' purges to the first's list, and schedule them the same way.
+const MIGRATIONS = [
+  "20261231000100_retention_jobs.sql",
+  "20270101000200_retention_jobs_account_deletions.sql",
+  "20270107000100_retention_jobs_event_media.sql",
+];
 const MIGRATION_SQL = MIGRATIONS.map((file) => readFileSync(path.resolve(import.meta.dirname, "../../supabase/migrations", file), "utf8")).join("\n");
 
 const cronHeaders = { authorization: `Bearer ${CRON_SECRET}` };
@@ -187,7 +191,8 @@ describe("with pg_cron", () => {
 
   const jobs = () =>
     db.query<{ jobid: string; name: string; schedule: string; command: string; active: boolean }>(
-      `select jobid::text as jobid, jobname as name, schedule, command, active from cron.job order by jobid`,
+      // By the number, not the text the id is read as (each upsert uses up an id: "12" sorts before "2").
+      `select j.jobid::text as jobid, j.jobname as name, j.schedule, j.command, j.active from cron.job j order by j.jobid`,
     );
 
   /** A run of `name` that ended `hoursAgo` hours ago. */
@@ -280,6 +285,7 @@ describe("with pg_cron", () => {
       await ran("purge-analytics", "failed", 2);
       await ran("purge-operational-data", "succeeded", 5);
       await ran("purge-account-deletions", "succeeded", 5);
+      await ran("purge-event-media", "succeeded", 5);
       expect(await checkRetentionJobs(db)).toEqual({ available: true, problems: [{ name: "purge-analytics", problem: "overdue" }] });
     });
 
@@ -297,6 +303,7 @@ describe("with pg_cron", () => {
         { name: "purge-analytics", problem: "overdue" },
         { name: "purge-operational-data", problem: "overdue" },
         { name: "purge-account-deletions", problem: "overdue" },
+        { name: "purge-event-media", problem: "overdue" },
       ]);
     });
 
@@ -337,6 +344,7 @@ describe("with pg_cron", () => {
         { name: "purge-analytics", problem: "overdue" },
         { name: "purge-operational-data", problem: "overdue" },
         { name: "purge-account-deletions", problem: "overdue" },
+        { name: "purge-event-media", problem: "overdue" },
       ]);
     });
   });

@@ -554,6 +554,23 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from col where attrelid = to_regclass('private.email_outbox')
                      and attname = 'account_deletion_request_id')
       and exists (select 1 from outbox_check where conname = 'email_outbox_kind_check'
-                     and def like '%account_deletion_request%'))
+                     and def like '%account_deletion_request%')),
+    ('20270107000000', 'event_chat',
+      to_regclass('private.event_chats') is not null
+      and to_regclass('private.event_chat_members') is not null
+      and to_regclass('private.event_chat_messages') is not null
+      and to_regclass('private.event_chat_removals') is not null
+      and to_regclass('private.event_chat_moderation_log') is not null
+      and to_regclass('private.user_reports_open_chat_message_key') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.user_reports') and attname = 'chat_message_id')
+      and exists (select 1 from fn where proname = 'send_event_chat_message')
+      and exists (select 1 from fn where proname = 'file_event_chat_report')
+      and exists (select 1 from fn where proname = 'create_block_by_chat_member')
+      and exists (select 1 from fn where proname = 'purge_event_media')
+      and exists (select 1 from fn where proname = 'account_closed_by_support' and prosrc like '%event_chat_moderation_log%')
+      and exists (select 1 from pg_trigger where tgname = 'event_chat_messages_removed' and not tgisinternal)
+      and exists (select 1 from pg_trigger where tgname = 'profiles_end_event_chats' and not tgisinternal)),
+    ('20270107000100', 'retention_jobs_event_media',
+      exists (select 1 from fn where proname = 'retention_jobs' and prosrc like '%purge-event-media%'))
   ) as m(version, file, applied)
  order by version;

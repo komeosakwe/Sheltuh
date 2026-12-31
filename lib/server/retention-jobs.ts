@@ -41,6 +41,8 @@ export const RETENTION_JOBS: readonly RetentionJob[] = [
   { name: "purge-operational-data", schedule: "37 3 * * *", command: "select private.purge_operational_data()", intervalHours: 24 },
   // Added to the list by supabase/migrations/20270101000200_retention_jobs_account_deletions.sql.
   { name: "purge-account-deletions", schedule: "47 3 * * *", command: "select private.purge_account_deletions()", intervalHours: 24 },
+  // Event chats 90 days after their event (EVENT_MEDIA_KEEP_DAYS): supabase/migrations/20270107000100_retention_jobs_event_media.sql.
+  { name: "purge-event-media", schedule: "57 3 * * *", command: "select private.purge_event_media()", intervalHours: 24 },
 ];
 
 /** A job is overdue when it hasn't succeeded within this many of its intervals. */

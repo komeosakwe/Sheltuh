@@ -574,6 +574,7 @@ describe("closed by support", () => {
     "private.account_invites.invited_by",
     "private.account_invites.last_sent_by",
     "private.account_invites.revoked_by",
+    "private.event_chat_moderation_log.admin_id",
     "private.event_curation.updated_by",
     "private.holder_messages.cancelled_by",
     "private.host_plan_comps.ended_by",
@@ -602,6 +603,8 @@ describe("closed by support", () => {
     // The member's own request to support (20270101000300_account_deletion_requests.sql): completed by the deletion.
     "private.account_deletion_requests.user_id",
     "private.account_invites.accepted_by",
+    // An event's host hiding or pausing in their own event's chat (20270107000000_event_chat.sql).
+    "private.event_chat_moderation_log.host_user_id",
     "private.holder_messages.sender_id",
     "private.member_usernames.user_id",
     "private.organiser_invite_links.used_by",
@@ -668,6 +671,10 @@ describe("closed by support", () => {
           ]),
       ],
       ["event_curation.updated_by", (id) => api.db.query(`insert into private.event_curation (event_id, updated_by) values ($1, $2)`, [world.eventId, id])],
+      [
+        "event_chat_moderation_log.admin_id",
+        (id) => api.db.query(`insert into private.event_chat_moderation_log (event_id, admin_id, action) values ($1, $2, 'admin_read')`, [world.eventId, id]),
+      ],
     ];
     for (const [name, record] of cases) {
       const m = await member(api);

@@ -9,10 +9,12 @@ import { createTestDb } from "./helpers/test-db";
 // The app deployed before either of its two migrations (20270101000000_account_deletion.sql, then
 // 20270101000100_account_deletion_email.sql): deletion is refused as if switched off, the rest of the account works,
 // and it's picked up once the missing one is applied, with no restart. The host requests' migration
-// (20270101000300_account_deletion_requests.sql) needs both, so it's left out with either.
+// (20270101000300_account_deletion_requests.sql) needs both, so it's left out with either, and so are the files
+// after it (event chat's redefines account_closed_by_support).
 
 const MIGRATIONS = ["20270101000000_account_deletion.sql", "20270101000100_account_deletion_email.sql"];
 const REQUESTS = "20270101000300_account_deletion_requests.sql";
+const LATER = ["20270107000000_event_chat.sql", "20270107000100_retention_jobs_event_media.sql"];
 
 beforeEach(() => {
   vi.stubEnv("ACCOUNT_DELETION", "1");
@@ -27,7 +29,7 @@ describe.each(MIGRATIONS)("account deletion before %s", (migration) => {
   let applyMissing: () => Promise<void>;
 
   beforeAll(async () => {
-    const testDb = await createTestDb({ without: [migration, REQUESTS] });
+    const testDb = await createTestDb({ without: [migration, REQUESTS, ...LATER] });
     applyMissing = testDb.applyMissing;
     api = new TestApi(testDb.db);
   }, 120_000);

@@ -152,6 +152,11 @@ describe("Data API lock-out", () => {
       { table_name: "early_charge_refunds", rls: true },
       { table_name: "email_job_recipients", rls: true },
       { table_name: "email_outbox", rls: true },
+      { table_name: "event_chat_members", rls: true },
+      { table_name: "event_chat_messages", rls: true },
+      { table_name: "event_chat_moderation_log", rls: true },
+      { table_name: "event_chat_removals", rls: true },
+      { table_name: "event_chats", rls: true },
       { table_name: "event_clip_uploads", rls: true },
       { table_name: "event_clips", rls: true },
       { table_name: "event_curation", rls: true },
@@ -1221,6 +1226,46 @@ describe("Data API lock-out", () => {
          from information_schema.columns where table_schema = 'private' and table_name = 'account_deletion_requests'`,
     );
     expect(columns.columns).toEqual(["id", "user_id", "status", "requested_at", "resolved_at"]);
+  });
+
+  it("the event chat functions and triggers exist, pin search_path, aren't security definer or client-executable; the tables have RLS, no policies and no grants", async () => {
+    const names = [
+      "create_block_by_chat_member",
+      "event_chat_display_name",
+      "event_chat_messages_removed",
+      "file_event_chat_report",
+      "is_event_chat_host",
+      "join_event_chat",
+      "leave_event_chat",
+      "mute_event_chat_member",
+      "profiles_end_event_chats",
+      "purge_event_media",
+      "send_event_chat_message",
+      "set_event_chat_lock",
+      "set_event_chat_message_hidden",
+      "set_event_chat_settings",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const tables = ["event_chat_members", "event_chat_messages", "event_chat_moderation_log", "event_chat_removals", "event_chats"];
+    const rows = await db.query<{ table_name: string; rls: boolean; policies: number; grants: number }>(
+      `select c.relname as table_name, c.relrowsecurity as rls,
+              (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies,
+              (select count(*)::int from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                where a.grantee = 0 or a.grantee in ('anon'::regrole, 'authenticated'::regrole)) as grants
+         from pg_class c where c.relnamespace = to_regnamespace('private') and c.relname = any($1::text[]) order by 1`,
+      [tables],
+    );
+    expect(rows).toEqual(tables.map((table_name) => ({ table_name, rls: true, policies: 0, grants: 0 })));
+    const [triggers] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_trigger
+        where tgname in ('event_chat_messages_removed', 'profiles_end_event_chats') and not tgisinternal`,
+    );
+    expect(triggers.n).toBe(2);
   });
 
   it("every `public` and `private` function pins its search_path", async () => {

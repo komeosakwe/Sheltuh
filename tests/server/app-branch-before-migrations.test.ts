@@ -36,6 +36,8 @@ const MISSING = [
   "20270101000100_account_deletion_email.sql",
   "20270101000200_retention_jobs_account_deletions.sql",
   "20270101000300_account_deletion_requests.sql",
+  "20270107000000_event_chat.sql",
+  "20270107000100_retention_jobs_event_media.sql",
 ];
 
 let api: TestApi;
