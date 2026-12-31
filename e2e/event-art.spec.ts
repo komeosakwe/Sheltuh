@@ -19,6 +19,9 @@ test.beforeAll(async () => {
   photo = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#2f6f5e" } }).webp().toBuffer();
 });
 
+/** An event card's poster art, in place of a photo: its scene word, or a pattern. */
+const POSTER_ART = "svg[data-art-scene], svg[viewBox='0 0 100 100']";
+
 function fixtures(): PublicEvent[] {
   return Array.from({ length: 6 }, (_, i) => ({
     organiserId: "org-demo",
@@ -84,7 +87,7 @@ for (const viewport of [
       await page.setViewportSize(viewport);
 
       await expect(media).toBeVisible();
-      await expect(media.locator("svg[viewBox='0 0 100 100']")).toHaveCount(0);
+      await expect(media.locator(POSTER_ART)).toHaveCount(0);
       await expect.poll(async () => (await photoState(img)).width, { timeout: 15_000 }).toBeGreaterThan(0);
       await expect(img).toBeVisible();
     });
@@ -100,7 +103,7 @@ for (const viewport of [
       expect((await photoState(img)).width).toBe(0);
       arrive();
       await expect.poll(async () => (await photoState(img)).width, { timeout: 15_000 }).toBeGreaterThan(0);
-      await expect(media.locator("svg[viewBox='0 0 100 100']")).toHaveCount(0);
+      await expect(media.locator(POSTER_ART)).toHaveCount(0);
     });
 
     test("a photo that fails falls back to the poster art", async ({ page }) => {
@@ -108,7 +111,8 @@ for (const viewport of [
       await page.goto("/");
       const media = firstCard(page);
       await media.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 30_000 });
-      await expect(media.locator("svg[viewBox='0 0 100 100']")).toBeVisible({ timeout: 15_000 });
+      // An event card's poster art is its scene word (docs/design/motion.md, "Poster fallback").
+      await expect(media.locator("svg[data-art-scene]")).toBeVisible({ timeout: 15_000 });
       await expect(media.locator("img")).toHaveCount(0);
     });
 

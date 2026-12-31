@@ -389,6 +389,7 @@ export default function EventDetailsView({
               imageUrl={event.imageUrl}
               imageFocus={event.imageFocus}
               title={event.title}
+              scene={eventCategoryLabel(event.category)}
               alt={event.title}
               priority
               fit="auto"

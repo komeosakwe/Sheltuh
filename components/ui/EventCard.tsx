@@ -26,6 +26,9 @@ import type { TrendingSignal } from "@/lib/home-sections";
 import type { SheltuhEvent } from "@/lib/types";
 import { CARD_PHOTO_SIZES } from "@/lib/responsive-image";
 
+/** The view transition type of a card's link: the event page slides in (docs/design/motion.md, "Card to page"). */
+const PUSH = ["push"];
+
 /** The image box: 2:1 at every width (Round 2 §1.5), radius 16 (the rules' card anatomy). */
 const MEDIA = "aspect-[2/1]";
 
@@ -185,6 +188,7 @@ export default function EventCard({
           imageUrl={event.imageUrl}
           imageFocus={event.imageFocus}
           title={event.title}
+          scene={categoryLabel(event)}
           // For image search; the box is aria-hidden, so a screen reader hears the title once, from the link.
           alt={cardPosterAlt(cardTitle(event), event.venueName, city)}
           fit="poster"
@@ -210,6 +214,8 @@ export default function EventCard({
         <h3 className="event-title-display line-clamp-2 break-words">
           <Link
             href={href}
+            // The event page is pushed in from the right (components/events/EventPageTransition.tsx).
+            transitionTypes={PUSH}
             data-card-link=""
             className={`underline decoration-transparent underline-offset-4 group-hover/card:decoration-current focus-visible:decoration-current after:absolute after:z-0 ${look.link} after:content-[''] motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out`}
           >

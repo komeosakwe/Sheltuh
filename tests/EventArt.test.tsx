@@ -16,6 +16,30 @@ describe("EventArt", () => {
     expect(container.querySelector("svg")).not.toBeNull();
   });
 
+  // docs/design/motion.md, "Poster fallback": the scene word repeated in Bootzy, in the poster's colour.
+  it("repeats the scene word in place of the pattern when it's given one and there's no photo", () => {
+    const { container, rerender } = render(<EventArt poster={poster} title="Neon Static" scene="Music" />);
+    const scene = container.querySelector("[data-art-scene]");
+    expect(scene).not.toBeNull();
+    expect(scene?.textContent).toMatch(/MUSIC MUSIC/);
+    expect(scene?.querySelector("text")).toHaveAttribute("fill", "#f00");
+    rerender(<EventArt poster={poster} title="Neon Static" scene="Music" imageUrl="/events/x.jpg" />);
+    expect(container.querySelector("[data-art-scene]")).toBeNull();
+  });
+
+  // docs/design/motion.md, "Late photo": waits over the grey and fades in on load; never the priority image.
+  it("fades a late photo in once it loads, and never holds a priority one", () => {
+    const { container } = render(<EventArt poster={poster} title="x" imageUrl="/events/x.jpg" />);
+    const img = () => container.querySelector("img") as HTMLImageElement;
+    expect(img()).toHaveAttribute("data-art-wait");
+    fireEvent.load(img());
+    expect(img()).not.toHaveAttribute("data-art-wait");
+    expect(img()).toHaveAttribute("data-art-fade");
+    cleanup();
+    const lead = render(<EventArt poster={poster} title="x" imageUrl="/events/y.jpg" priority />);
+    expect(lead.container.querySelector("img")).not.toHaveAttribute("data-art-wait");
+  });
+
   it("shows the photo when there is one, and falls back to the poster art if it fails to load", () => {
     const { container } = render(<EventArt poster={poster} title="Neon Static" imageUrl="/events/x.jpg" />);
     const img = container.querySelector("img");
