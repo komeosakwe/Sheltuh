@@ -102,7 +102,7 @@ describe("external event: the ticket link", () => {
     expect(link).toHaveTextContent(/^Buy tickets$/);
     expect(link).toHaveAttribute("href", "https://events.humanitix.com/thornbury-dub-session-demo");
     expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).toHaveAttribute("rel", "sponsored noopener noreferrer");
     // The panel's one orange action.
     expect(link).toHaveClass("btn-signal", "btn-lg");
   });
@@ -227,7 +227,7 @@ describe("external event: the phone buy bar", () => {
     expect(cta).toHaveTextContent(/^Buy tickets$/);
     expect(cta).toHaveAttribute("href", HUMANITIX.externalTicketUrl);
     expect(cta).toHaveAttribute("target", "_blank");
-    expect(cta).toHaveAttribute("rel", "noopener noreferrer");
+    expect(cta).toHaveAttribute("rel", "sponsored noopener noreferrer");
     expect(cta).toHaveClass("btn-signal");
     fireEvent.click(cta);
     expect(recordOutboundClick).toHaveBeenCalledWith(HUMANITIX.id);
