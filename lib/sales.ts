@@ -252,6 +252,8 @@ export interface SalesMailbox {
   checkedAt: string | null;
   /** The last good check is over an hour old. */
   stale: boolean;
+  /** Who linked it (their user id); null once their account is gone. Someone with only the sales role can disconnect only their own. */
+  connectedBy: string | null;
 }
 
 /** Someone we emailed about sales who isn't in the tracker. */

@@ -235,6 +235,7 @@ export default function AccountMenu({ account }: { account: NavAccount }) {
             )}
             {showEvents && row("/dashboard", "Your events", undefined, current("/dashboard"))}
             {auth.isAdmin && row("/admin", "Admin", undefined, current("/admin"))}
+            {auth.isSales && row("/admin/sales", "Sales", undefined, current("/admin/sales"))}
             {row("/account", "Settings", undefined, current("/account"))}
           </ul>
           <div aria-hidden="true" className={`my-2 ${dividerClass}`} />

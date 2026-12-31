@@ -79,6 +79,11 @@ interface AuthState {
   /** UI hint only (e.g. showing the admin nav link) — the API re-checks it on every request. */
   isAdmin: boolean;
   /**
+   * app_metadata role `sales`: the sales tracker (/admin/sales) and no other admin page. UI hint
+   * only, like isAdmin (the API's requireSalesOrAdmin). Absent means no.
+   */
+  isSales?: boolean;
+  /**
    * How this account can sign in ("email", "google", "apple"), from
    * Supabase's `app_metadata.providers`. Display only; absent when signed out.
    */
@@ -261,6 +266,7 @@ function sessionToState(session: Session | null, signedOutBy: SignedOutBy = "ses
     lastSignInAt: session.user.last_sign_in_at,
     accessToken: session.access_token,
     isAdmin: session.user.app_metadata?.role === "admin",
+    isSales: session.user.app_metadata?.role === "sales",
     providers: providersOf(session),
   };
 }

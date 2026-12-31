@@ -16,7 +16,7 @@ import {
   type SalesRecord,
   type SalesTargets,
 } from "@/lib/sales";
-import { requireAdmin } from "../auth";
+import { requireSalesOrAdmin } from "../auth";
 import type { Db } from "../db";
 import { HttpError, okPrivate } from "../http";
 import { isUuid } from "../pagination";
@@ -27,7 +27,7 @@ import { salesMailStatus } from "./sales-mail";
 
 /**
  * What the sales views read (docs/architecture.md, "Sales tracker"): everyone
- * as a card, and one person with their history. Admins only. Someone's account
+ * as a card, and one person with their history. Admins and the sales role only. Someone's account
  * on Sheltüh is totals from `organisers`, `events` and `ticket_types`, and the
  * days of their next and last published events: orders and buyers are never
  * read here.
@@ -68,8 +68,12 @@ const nameOf = (id: string) => `(select ${NAME} from auth.users u left join publ
 
 export const LOG_COLUMNS = `id, person_id as "personId", kind, note, created_at as "createdAt", left(mail_key, 16) as "emailKey", ${nameOf("sales_log.created_by")} as by`;
 
-/** Admin accounts that can sign in, as adminReviewRecipients (../email-outbox.ts) finds them. */
-const ADMINS = `u.raw_app_meta_data ->> 'role' = 'admin' and u.email is not null and u.email_confirmed_at is not null
+/**
+ * The sales team: admin and sales accounts (app_metadata role, ../auth.ts) that
+ * can sign in, as adminReviewRecipients (../email-outbox.ts) finds admins. Who
+ * can own someone, and who the board lists as owners.
+ */
+const SALES_TEAM = `u.raw_app_meta_data ->> 'role' in ('admin', 'sales') and u.email is not null and u.email_confirmed_at is not null
   and (u.banned_until is null or u.banned_until <= now()) and u.deleted_at is null`;
 
 export const toIso = <T extends { createdAt: string | Date }>(row: T) => ({ ...row, createdAt: iso(row.createdAt) });
@@ -210,18 +214,18 @@ export async function salesTargets(db: Db): Promise<SalesTargets> {
   return { host: 0, venue: 0, sponsor: 0, funding: 0, ...Object.fromEntries(rows.map((row) => [row.track, row.per_day])) };
 }
 
-export async function isSalesAdmin(db: Db, userId: string): Promise<boolean> {
-  return (await db.query(`select 1 from auth.users u where u.id = $1 and ${ADMINS}`, [userId])).length > 0;
+export async function isSalesTeam(db: Db, userId: string): Promise<boolean> {
+  return (await db.query(`select 1 from auth.users u where u.id = $1 and ${SALES_TEAM}`, [userId])).length > 0;
 }
 
-/** GET /api/admin/sales/board — what the four views share: everyone without their history, the admins, targets, the week's emails, and the Gmail link when it's on. */
+/** GET /api/admin/sales/board — what the four views share: everyone without their history, the team (`admins`: admin and sales accounts), targets, the week's emails, and the Gmail link when it's on. */
 export const adminGetSalesCrm: Handler = withSalesPipeline(async (req, _params, deps) => {
   const { db } = deps;
-  const admin = await requireAdmin(req, deps.verifyAccessToken);
+  const admin = await requireSalesOrAdmin(req, deps.verifyAccessToken);
   const [people, admins, targets, [emails], mail] = await Promise.all([
     salesCards(db),
     db.query<SalesAdmin>(
-      `select u.id, ${NAME} as name from auth.users u left join public.profiles pr on pr.user_id = u.id where ${ADMINS} order by name, u.id`,
+      `select u.id, ${NAME} as name from auth.users u left join public.profiles pr on pr.user_id = u.id where ${SALES_TEAM} order by name, u.id`,
     ),
     salesTargets(db),
     // An email to several people is an entry for each, with one key.
@@ -238,7 +242,7 @@ export const adminGetSalesCrm: Handler = withSalesPipeline(async (req, _params, 
 
 /** GET /api/admin/sales/people/[personId] — one person, everything logged about them, every move and every do-not-contact mark, oldest first. 404. */
 export const adminGetSalesPerson: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
-  await requireAdmin(req, verifyAccessToken);
+  await requireSalesOrAdmin(req, verifyAccessToken);
   const person = await salesCard(db, personId);
   const [log, moves, marks] = await Promise.all([
     db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log where person_id = $1 and not removed order by created_at, id`, [person.id]),

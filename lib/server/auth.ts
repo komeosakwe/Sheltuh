@@ -9,6 +9,12 @@ export interface Caller {
   emailVerified: boolean;
   /** From the user's app_metadata (only settable server-side — see scripts/promote-admin.ts). */
   isAdmin: boolean;
+  /**
+   * app_metadata role `sales`: the sales tracker and nothing else of the admin's
+   * (requireSalesOrAdmin; docs/supabase-setup.md grants it). Never set with
+   * `isAdmin`; absent means no.
+   */
+  isSales?: boolean;
 }
 
 /** A caller whose email address Supabase Auth has confirmed. */
@@ -43,6 +49,7 @@ export function tokenChecks(auth: AuthUserLookup): { verifyAccessToken: VerifyAc
     email: user.email,
     emailVerified: Boolean(user.email_confirmed_at),
     isAdmin: user.app_metadata?.role === "admin",
+    isSales: user.app_metadata?.role === "sales",
   });
   return {
     async verifyAccessToken(token) {
@@ -91,5 +98,15 @@ export async function requireVerifiedCaller(req: Request, verify: VerifyAccessTo
 export async function requireAdmin(req: Request, verify: VerifyAccessToken): Promise<Caller> {
   const caller = await requireCaller(req, verify);
   if (!caller.isAdmin) throw new HttpError(403, "Admin access required.");
+  return caller;
+}
+
+/**
+ * The sales tracker's routes (/api/admin/sales/*) only: an admin, or the sales
+ * role. Every other admin route keeps requireAdmin, which a sales caller fails.
+ */
+export async function requireSalesOrAdmin(req: Request, verify: VerifyAccessToken): Promise<Caller> {
+  const caller = await requireCaller(req, verify);
+  if (!caller.isAdmin && !caller.isSales) throw new HttpError(403, "Sales access required.");
   return caller;
 }

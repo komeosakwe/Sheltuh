@@ -220,6 +220,42 @@ describe("linking a mailbox", () => {
     expect(google.calls.at(-1)).toMatchObject({ method: "POST", body: "token=refresh-secret" });
     expect(await board()).toMatchObject({ mail: { mailboxes: [] }, log: [{ personId: person.id, kind: "email" }] });
   });
+
+  it("the sales role links its own mailbox and disconnects only that one; an admin disconnects any", async () => {
+    const sales = await api.signUp({ sales: true });
+    const salesBoard = async (): Promise<SalesBoard> => (await api.call(adminGetSales, { token: sales.token })).body;
+    // The admin's mailbox, then the sales role's own, each through Google's page as whoever started it.
+    await connect();
+    google.address = "dana@sheltuh.test";
+    const started = new URL((await api.call(adminStartSalesMailbox, { token: sales.token, method: "POST" })).body.url);
+    expect((await finish(started.searchParams.get("state")!, sales.token)).status).toBe(201);
+    api.deferred.length = 0;
+    const boxes = (await salesBoard()).mail!.mailboxes;
+    const theirs = boxes.find(({ email }) => email === US)!;
+    const own = boxes.find(({ email }) => email === "dana@sheltuh.test")!;
+    expect([theirs.connectedBy, own.connectedBy]).toEqual([admin.userId, sales.userId]);
+
+    const disconnect = (mailboxId: string, token: string) => api.call(adminDisconnectSalesMailbox, { token, method: "DELETE", params: { mailboxId } });
+    const revokes = () => google.calls.filter(({ url }) => url.includes("/revoke")).length;
+    const before = revokes();
+    expect((await disconnect(theirs.id, sales.token)).status).toBe(404);
+    expect(revokes()).toBe(before);
+    expect((await salesBoard()).mail!.mailboxes.map(({ email }) => email)).toEqual(["dana@sheltuh.test", US].sort());
+
+    expect((await disconnect(own.id, sales.token)).body).toEqual({ revoked: true });
+    // Already gone is fine, for either.
+    expect((await disconnect(own.id, sales.token)).body).toEqual({ revoked: true });
+    expect((await salesBoard()).mail!.mailboxes.map(({ email }) => email)).toEqual([US]);
+
+    // An admin disconnects the sales role's too.
+    google.address = "dana@sheltuh.test";
+    expect((await finish(new URL((await api.call(adminStartSalesMailbox, { token: sales.token, method: "POST" })).body.url).searchParams.get("state")!, sales.token)).status).toBe(201);
+    api.deferred.length = 0;
+    const again = (await board()).mail!.mailboxes.find(({ email }) => email === "dana@sheltuh.test")!;
+    expect((await disconnect(again.id, admin.token)).body).toEqual({ revoked: true });
+    expect((await disconnect(theirs.id, admin.token)).body).toEqual({ revoked: true });
+    expect((await board()).mail!.mailboxes).toEqual([]);
+  });
 });
 
 describe("reading emails", () => {

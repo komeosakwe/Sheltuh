@@ -68,7 +68,7 @@ describe("who can use it", () => {
     expect(board).toMatchObject({ me: admin.userId, admins: [{ id: admin.userId, name: "Alex Kim" }, { id: sam.userId, name: "Sam" }] });
     expect(JSON.stringify(board)).not.toContain("sheltuh.test");
     const person = await addOne();
-    for (const ownerId of [gone.userId, NOBODY, "me"]) expect((await update(person.id, { ownerId })).body.fieldErrors).toEqual({ ownerId: "Choose an admin." });
+    for (const ownerId of [gone.userId, NOBODY, "me"]) expect((await update(person.id, { ownerId })).body.fieldErrors).toEqual({ ownerId: "Choose someone on the sales team." });
     expect((await update(person.id, { ownerId: sam.userId })).body.ownerId).toBe(sam.userId);
     expect((await update(person.id, { ownerId: null })).body.ownerId).toBeNull();
   });
@@ -198,7 +198,7 @@ describe("an owner who isn't an admin any more", () => {
     expect([same.status, same.body.ownerId, same.body.notes]).toEqual([200, sam.userId, "Rang"]);
     expect((await update(id, { stage: "contacted" })).body.ownerId).toBe(sam.userId);
     expect((await update(id, { ownerId: admin.userId })).body.ownerId).toBe(admin.userId);
-    expect((await update(id, { ownerId: sam.userId })).body.fieldErrors).toEqual({ ownerId: "Choose an admin." });
+    expect((await update(id, { ownerId: sam.userId })).body.fieldErrors).toEqual({ ownerId: "Choose someone on the sales team." });
   });
 });
 

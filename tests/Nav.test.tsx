@@ -136,9 +136,19 @@ describe("Nav — phone menu", () => {
     expect(within(menu).getByRole("link", { name: "For organisers", hidden: true })).toHaveClass("btn", "btn-outline", "btn-lg", "w-full");
   });
 
+  it("the sales role: Sales (the sales tracker) where an admin has Admin, and no Admin", () => {
+    const { menu } = renderNav(fakeAuthValue({ isSales: true }));
+    expect(within(menu).getByRole("link", { name: "Sales", hidden: true })).toHaveAttribute("href", "/admin/sales");
+    expect(within(menu).queryByRole("link", { name: "Admin", hidden: true })).not.toBeInTheDocument();
+    const [desktopNav] = screen.getAllByRole("navigation", { name: "Primary" });
+    expect(within(desktopNav).getByRole("link", { name: "Sales" })).toHaveAttribute("href", "/admin/sales");
+    expect(within(desktopNav).queryByRole("link", { name: "Admin" })).toBeNull();
+  });
+
   it("hides Admin from a signed-in organiser", () => {
     const { menu } = renderNav(fakeAuthValue({ isAdmin: false }));
     expect(within(menu).queryByRole("link", { name: "Admin", hidden: true })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("link", { name: "Sales", hidden: true })).not.toBeInTheDocument();
     expect(within(menu).getByRole("link", { name: "Your events", hidden: true })).toBeInTheDocument();
   });
 

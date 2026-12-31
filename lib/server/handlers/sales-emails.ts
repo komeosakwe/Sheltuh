@@ -1,5 +1,5 @@
 import { MAX_SALES_EMAILS, SALES_EMAIL_LABEL_MAX, type SalesCard, type SalesAddress } from "@/lib/sales";
-import { requireAdmin } from "../auth";
+import { requireSalesOrAdmin } from "../auth";
 import { PG_CHECK_VIOLATION, PG_UNIQUE_VIOLATION, pgConstraint, pgErrorCode } from "../db";
 import { isPlainEmailAddress } from "../email-address";
 import { createdPrivate, HttpError, okPrivate, readJson } from "../http";
@@ -16,7 +16,7 @@ import { DO_NOT_CONTACT, EMAIL_TAKEN } from "./sales";
  * Someone's other addresses (docs/architecture.md, "Sales tracker", "More than
  * one address"): each with a short name for who it reaches and where it was
  * found. Their main one stays `sales_people.email`, changed with the rest of
- * them (./sales.ts). Admins only. Every answer is the person as they are now,
+ * them (./sales.ts). Admins and the sales role. Every answer is the person as they are now,
  * `private, no-store`; addresses are never logged. One address is one
  * person's, main or not, however it's written (409); one that asked us to stop
  * can't be given to anyone who may be contacted (409). 503 until
@@ -75,7 +75,7 @@ async function personFor(db: Parameters<typeof salesCard>[0], personId: string):
 
 /** POST /api/admin/sales/people/[personId]/emails {email, label?, emailSource?} — adds another address, last. 201 with the person. 400 without a main one, or with the most. 404; 409. */
 export const adminAddSalesEmail: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
-  await requireAdmin(req, verifyAccessToken);
+  await requireSalesOrAdmin(req, verifyAccessToken);
   const input = parseEmail(await readJson(req));
   if (!input.email) fail({ email: "Enter a valid email address." });
   const person = await personFor(db, personId);
@@ -95,7 +95,7 @@ export const adminAddSalesEmail: Handler<{ personId: string }> = withSalesPipeli
  * person. 404 when either is gone; 409.
  */
 export const adminUpdateSalesEmail: Handler<{ personId: string; emailId: string }> = withSalesPipeline(async (req, { personId, emailId }, { db, verifyAccessToken }) => {
-  await requireAdmin(req, verifyAccessToken);
+  await requireSalesOrAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   if (body.main !== undefined && body.main !== true) fail({ main: "Send main: true." });
   const input = body.main ? {} : parseEmail(body);
@@ -121,7 +121,7 @@ export const adminUpdateSalesEmail: Handler<{ personId: string; emailId: string 
 
 /** DELETE /api/admin/sales/people/[personId]/emails/[emailId] — removes it. Already gone is fine. With the person; 404 when they're gone. For someone marked do not contact it's remembered as an address that asked us to stop. */
 export const adminDeleteSalesEmail: Handler<{ personId: string; emailId: string }> = withSalesPipeline(async (req, { personId, emailId }, { db, verifyAccessToken }) => {
-  await requireAdmin(req, verifyAccessToken);
+  await requireSalesOrAdmin(req, verifyAccessToken);
   const person = await personFor(db, personId);
   if (isUuid(emailId)) await db.query(`delete from private.sales_person_emails where id = $1 and person_id = $2`, [emailId, person.id]);
   return okPrivate(await salesCard(db, person.id));

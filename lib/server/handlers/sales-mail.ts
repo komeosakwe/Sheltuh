@@ -1,5 +1,5 @@
 import { SALES_TRACKS, type SalesMailStatus } from "@/lib/sales";
-import { requireAdmin } from "../auth";
+import { requireSalesOrAdmin } from "../auth";
 import { requireCronSecret } from "../cron-auth";
 import type { Db } from "../db";
 import type { Deps } from "../deps";
@@ -16,8 +16,8 @@ import { fail } from "../validation";
 
 /**
  * Linking a Gmail mailbox to the sales tracker (docs/architecture.md, "Sales
- * tracker: Gmail"). Admins only; read-only; off (503) until its settings
- * exist. Addresses and tokens are never logged.
+ * tracker: Gmail"). Admins and the sales role; read-only; off (503) until
+ * its settings exist. Addresses and tokens are never logged.
  */
 const redirectUri = (deps: Deps) => `${deps.siteUrl()}/admin/sales/connected`;
 
@@ -44,8 +44,17 @@ async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }): Promise
     ? "and not exists (select 1 from private.sales_person_emails e where private.email_key(e.email) = private.email_key(f.email))"
     : "";
   const [mailboxes, found] = await Promise.all([
-    deps.db.query<{ id: string; email: string; problem: "reconnect" | "failed" | null; checked_at: Date | null; stale: boolean; sorting_down: Date | null }>(
-      `select id, email, problem, checked_at, ${STALE_MAILBOX} as stale, case when ${SORTING_DOWN} then sorting_failed_since end as sorting_down from private.sales_mailboxes order by email`,
+    deps.db.query<{
+      id: string;
+      email: string;
+      problem: "reconnect" | "failed" | null;
+      checked_at: Date | null;
+      stale: boolean;
+      sorting_down: Date | null;
+      connected_by: string | null;
+    }>(
+      `select id, email, problem, checked_at, ${STALE_MAILBOX} as stale, case when ${SORTING_DOWN} then sorting_failed_since end as sorting_down, connected_by
+         from private.sales_mailboxes order by email`,
     ),
     deps.db.query<SalesMailStatus["found"][number]>(
       `select f.address_hash as id, f.email, f.name, f.org, f.track, f.summary from private.sales_found f
@@ -65,6 +74,7 @@ async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }): Promise
       problem: box.problem,
       checkedAt: box.checked_at && new Date(box.checked_at).toISOString(),
       stale: box.stale,
+      connectedBy: box.connected_by,
     })),
     found,
   };
@@ -72,7 +82,7 @@ async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }): Promise
 
 /** POST /api/admin/sales/mailboxes/start — Google's page to allow reading: {url}. */
 export const adminStartSalesMailbox: Handler = async (req, _params, deps) => {
-  const admin = await requireAdmin(req, deps.verifyAccessToken);
+  const admin = await requireSalesOrAdmin(req, deps.verifyAccessToken);
   return okPrivate({ url: salesMailOf(deps).authUrl(admin.userId, redirectUri(deps)) });
 };
 
@@ -83,7 +93,7 @@ export const adminStartSalesMailbox: Handler = async (req, _params, deps) => {
  * Linking one that's already there replaces its token.
  */
 export const adminConnectSalesMailbox: Handler = async (req, _params, deps) => {
-  const admin = await requireAdmin(req, deps.verifyAccessToken);
+  const admin = await requireSalesOrAdmin(req, deps.verifyAccessToken);
   const mail = salesMailOf(deps);
   const { code, state } = await readJson(req);
   if (typeof code !== "string" || !code || code.length > 2000 || typeof state !== "string" || state.length > 500) {
@@ -125,17 +135,25 @@ export const adminConnectSalesMailbox: Handler = async (req, _params, deps) => {
  * DELETE /api/admin/sales/mailboxes/[mailboxId] — stops reading it and takes
  * back Google's permission: {revoked}, false when Google couldn't be told and
  * the admin has to. What was logged stays; people found in it who haven't been
- * added go.
+ * added go. An admin can disconnect any; someone with only the sales role only
+ * one they linked (404 for anyone else's). Already gone is fine.
  */
 export const adminDisconnectSalesMailbox: Handler<{ mailboxId: string }> = async (req, { mailboxId }, deps) => {
-  await requireAdmin(req, deps.verifyAccessToken);
+  const caller = await requireSalesOrAdmin(req, deps.verifyAccessToken);
+  // Null for an admin: any mailbox.
+  const onlyBy = caller.isAdmin ? null : caller.userId;
   const [box] = isUuid(mailboxId)
     ? await deps.db.query<{ email: string; token: string }>(
-        `with offers as (delete from private.sales_found where mailbox_id = $1 and state = 'offered')
-         delete from private.sales_mailboxes where id = $1 returning email, refresh_token_encrypted as token`,
-        [mailboxId],
+        `with mine as (select id from private.sales_mailboxes where id = $1 and ($2::uuid is null or connected_by = $2::uuid)),
+         offers as (delete from private.sales_found where mailbox_id in (select id from mine) and state = 'offered')
+         delete from private.sales_mailboxes where id in (select id from mine) returning email, refresh_token_encrypted as token`,
+        [mailboxId, onlyBy],
       )
     : [];
+  // Someone else's, still there: not theirs to stop.
+  if (!box && onlyBy && isUuid(mailboxId) && (await deps.db.query(`select 1 from private.sales_mailboxes where id = $1`, [mailboxId])).length > 0) {
+    throw new HttpError(404, "That mailbox isn’t one you connected.");
+  }
   if (!box) return okPrivate({ revoked: true });
   const revoked = (await deps.salesMail()?.revoke(box.email, box.token)) ?? false;
   if (!revoked) console.error("Sales mailbox unlinked, but Google couldn’t be told.");
@@ -145,7 +163,7 @@ export const adminDisconnectSalesMailbox: Handler<{ mailboxId: string }> = async
 /** POST /api/admin/sales/found/[foundId] {track} adds them to the tracker; {track: null} says they aren't sales. Either way they aren't offered again. 409 if they've since asked us to stop and been deleted. Someone added has their emails read after the response. */
 export const adminAnswerSalesFound: Handler<{ foundId: string }> = withSalesPipeline(async (req, { foundId }, deps) => {
   const { db, verifyAccessToken } = deps;
-  const admin = await requireAdmin(req, verifyAccessToken);
+  const admin = await requireSalesOrAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const track = body.track === null ? null : SALES_TRACKS.find((value) => value === body.track);
   if (track === undefined) fail({ track: "Choose hosts, venues, sponsors or funding." });

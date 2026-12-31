@@ -19,7 +19,7 @@ import {
   type SalesPersonInput,
 } from "@/lib/sales";
 import { ALL_EVENT_CATEGORIES } from "@/lib/types";
-import { requireAdmin } from "../auth";
+import { requireSalesOrAdmin } from "../auth";
 import { PG_CHECK_VIOLATION, PG_UNIQUE_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import { isPlainEmailAddress } from "../email-address";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from "../http";
@@ -28,7 +28,7 @@ import type { Handler } from "../route";
 import { withSalesPipeline } from "../sales-pipeline";
 import { salesPrivacyMissing, STOPPED, stoppedField } from "../sales-privacy";
 import { fail } from "../validation";
-import { BOARD_NOTES, isSalesAdmin, LOG_COLUMNS, PERSON_COLUMNS, salesCard, salesCards, salesTargets, toIso } from "./sales-board";
+import { BOARD_NOTES, isSalesTeam, LOG_COLUMNS, PERSON_COLUMNS, salesCard, salesCards, salesTargets, toIso } from "./sales-board";
 import { salesMailStatus } from "./sales-mail";
 
 /**
@@ -62,7 +62,7 @@ const NUMBER_FIELDS = {
   ticketPriceCents: [10_000_000, "Enter a price from A$0 to A$100,000."],
   valueCents: [2_000_000_000, "Enter an amount from A$0 to A$20,000,000."],
 } as const;
-const ID_FIELDS = { ownerId: "Choose an admin.", organiserId: "Choose an approved organiser." } as const;
+const ID_FIELDS = { ownerId: "Choose someone on the sales team.", organiserId: "Choose an approved organiser." } as const;
 
 /** Each field's column, and its type when it isn't text. */
 const COLUMNS: Record<keyof SalesPersonInput, readonly [column: string, type?: string]> = {
@@ -203,7 +203,7 @@ async function stoppedAmong(db: Db, emails: (string | undefined)[]): Promise<Rea
  */
 export const adminGetSales: Handler = withSalesPipeline(async (req, _params, deps) => {
   const { db } = deps;
-  await requireAdmin(req, deps.verifyAccessToken);
+  await requireSalesOrAdmin(req, deps.verifyAccessToken);
   const [people, log, targets, mail] = await Promise.all([
     db.query<SalesPerson>(`select ${PERSON_COLUMNS} from private.sales_people order by created_at, id`),
     db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log where not removed order by created_at, id`),
@@ -227,7 +227,7 @@ export const adminGetSales: Handler = withSalesPipeline(async (req, _params, dep
  * list and counted in `stopped`. They belong to whoever adds them.
  */
 export const adminAddSalesPeople: Handler = withSalesPipeline(async (req, _params, { db, verifyAccessToken }) => {
-  const admin = await requireAdmin(req, verifyAccessToken);
+  const admin = await requireSalesOrAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const list = body.people;
   if (!Array.isArray(list) || list.length === 0) fail({ people: "Add at least one person." });
@@ -317,10 +317,10 @@ function completeChanges(before: SalesCard, given: Partial<SalesPersonInput>): P
  * phone is one that asked us to stop and they'd no longer be marked so. The old
  * email and phone of someone marked, before or by this change, are remembered
  * as stopped. The database sees to all of these as it saves. An owner must be
- * an admin and a linked organiser approved.
+ * on the sales team (an admin or the sales role) and a linked organiser approved.
  */
 export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
-  const admin = await requireAdmin(req, verifyAccessToken);
+  const admin = await requireSalesOrAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const given = parsePerson(body);
   const was = parseWas(body.was);
@@ -338,7 +338,7 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
   // Nor long notes replaced by a caller who may only have had the start of them.
   const notesUnseen = changes.notes !== undefined && was.notes === undefined;
   if (notesUnseen && changes.notes !== before.notes && [...before.notes].length > BOARD_NOTES) throw changed();
-  if (changes.ownerId && changes.ownerId !== before.ownerId && !(await isSalesAdmin(db, changes.ownerId))) fail({ ownerId: ID_FIELDS.ownerId });
+  if (changes.ownerId && changes.ownerId !== before.ownerId && !(await isSalesTeam(db, changes.ownerId))) fail({ ownerId: ID_FIELDS.ownerId });
   if (changes.organiserId && changes.organiserId !== before.organiserId) {
     const approved = await db.query(`select 1 from public.organisers where id = $1 and status = 'approved'`, [changes.organiserId]);
     if (approved.length === 0) fail({ organiserId: ID_FIELDS.organiserId });
@@ -386,7 +386,7 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
  * someone who asked us to stop isn't deleted: 409.
  */
 export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
-  await requireAdmin(req, verifyAccessToken);
+  await requireSalesOrAdmin(req, verifyAccessToken);
   if (!isUuid(personId)) return noContentPrivate();
   try {
     await db.query(`select private.delete_sales_person($1)`, [personId]);
@@ -420,7 +420,7 @@ const STAGE_AFTER = `case
  * marked do not contact.
  */
 export const adminLogSales: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
-  const admin = await requireAdmin(req, verifyAccessToken);
+  const admin = await requireSalesOrAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const kind = SALES_LOG_KINDS.find((value): value is SalesLogKind => value === body.kind);
   if (!kind) fail({ kind: "Choose what happened." });
@@ -465,7 +465,7 @@ export const adminLogSales: Handler<{ personId: string }> = withSalesPipeline(as
 
 /** DELETE /api/admin/sales/log/[entryId] — something logged by mistake. The person's stage stays. One read from Gmail is hidden, or it would come back. */
 export const adminDeleteSalesLog: Handler<{ entryId: string }> = async (req, { entryId }, { db, verifyAccessToken }) => {
-  await requireAdmin(req, verifyAccessToken);
+  await requireSalesOrAdmin(req, verifyAccessToken);
   if (isUuid(entryId)) {
     await db.query(
       `with hidden as (update private.sales_log set removed = true, note = '', unsorted = false where id = $1 and mail_key is not null)
@@ -478,7 +478,7 @@ export const adminDeleteSalesLog: Handler<{ entryId: string }> = async (req, { e
 
 /** PATCH /api/admin/sales/targets {host?, venue?, sponsor?, funding?} — new people to contact a day, 0 to 99 each. Tracks left out keep theirs; answers with all of them. */
 export const adminSetSalesTargets: Handler = withSalesPipeline(async (req, _params, { db, verifyAccessToken }) => {
-  await requireAdmin(req, verifyAccessToken);
+  await requireSalesOrAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   const errors: Record<string, string> = {};
   const given = SALES_TRACKS.filter((track) => body[track] !== undefined);

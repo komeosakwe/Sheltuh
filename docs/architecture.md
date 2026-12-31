@@ -6819,10 +6819,25 @@ funding. Four views, kept in the address: Today (the day's targets and one
 queue, most urgent first), Pipeline (a board for each track), List (search and
 filters) and Numbers. Every admin sees the same people.
 
+- **The sales role.** An account with `app_metadata.role = "sales"` (granted
+  in the SQL editor, docs/supabase-setup.md, "Give someone the sales role")
+  uses the tracker as an admin does and nothing else. `requireSalesOrAdmin`
+  (`lib/server/auth.ts`) guards only `/api/admin/sales/*`; every other admin
+  route keeps `requireAdmin` (403 for it), and nothing else reads
+  `Caller.isSales` (tests/server/sales-role.test.ts holds the list). In the
+  browser `AdminShell` frames `/admin/sales` and the pages under it for the
+  role, with Sales as the only place, and refuses every other admin page as
+  it does a member's. What it can't do there: search organisers to link an
+  account, or open one (both the admin's: an admin links them), and
+  disconnect a mailbox someone else linked (404). It counts as the team: it
+  can own people and is listed with the admins as an owner
+  (`SALES_TEAM`, `handlers/sales-board.ts`; the board's field is still
+  `admins`). It gets no review emails (`adminReviewRecipients` is admins only).
 - **Tables** (`20261229000200_sales_crm.sql`): `private.sales_people`,
   `private.sales_log` (what happened, by hand) and `private.sales_targets`.
   RLS on, no grants; read and written only by `/api/admin/sales*`
-  (`lib/server/handlers/sales.ts`), which `requireAdmin` guards.
+  (`lib/server/handlers/sales.ts`), which `requireSalesOrAdmin` guards (an
+  admin or the sales role, above).
 - **What's next** is worked out, not stored (`stepFor`): a date someone set or
   a reply first, then a follow-up on day 4 and day 11, then stop. A day's
   target counts people first contacted that day in Melbourne, once each. An

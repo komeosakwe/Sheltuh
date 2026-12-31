@@ -429,6 +429,52 @@ they sent that are still pending stop working (the page says the invite was
 withdrawn) and can't be resent by another admin; send new ones if those
 people should still join. Deleting the account has the same effect.
 
+### Give someone the sales role
+
+The sales role opens the sales tracker (`/admin/sales`: Today, Pipeline,
+List, Numbers, follow-ups, Open in Gmail, linking their own mailbox) and no
+other admin page or API: no takedowns, refunds, event edits, organisers,
+banners, invites or emails (docs/architecture.md, "Sales tracker"). It's
+`app_metadata.role = "sales"`, which only the service role can write, so the
+person can't give it to themselves.
+
+1. They sign up through the site and verify their email.
+2. In the Supabase dashboard, SQL Editor, with their address in place of
+   `someone@sheltuh.com.au`:
+
+   ```sql
+   -- Grant: only a verified account with no role. An admin (or any other
+   -- role) is never changed: then it says "UPDATE 0".
+   update auth.users
+      set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role": "sales"}'::jsonb
+    where lower(email) = lower('someone@sheltuh.com.au')
+      and email_confirmed_at is not null
+      and raw_app_meta_data ->> 'role' is null
+   returning id, email, raw_app_meta_data ->> 'role' as role;
+   ```
+
+3. They sign out and back in (or wait up to an hour): a Sales link appears in
+   the nav. The API honours it from their next request.
+
+To take it away:
+
+```sql
+-- Revoke: only the sales role is removed; an admin is never touched.
+update auth.users
+   set raw_app_meta_data = raw_app_meta_data - 'role'
+ where lower(email) = lower('someone@sheltuh.com.au')
+   and raw_app_meta_data ->> 'role' = 'sales'
+returning id, email;
+```
+
+The API refuses them from their next request. Before revoking, disconnect
+the mailbox they linked on the sales page (as an admin) if they linked one:
+it's read until it's disconnected. The people they own stay theirs until an
+admin gives them to someone else. To check who has it:
+`select email from auth.users where raw_app_meta_data ->> 'role' = 'sales';`.
+Making them an admin instead (`npm run promote-admin`) replaces the role, and
+`promote-admin --revoke` removes either.
+
 ### Optional: sample data for a dev project
 
 ```bash

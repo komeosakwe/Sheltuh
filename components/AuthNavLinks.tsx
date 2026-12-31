@@ -89,6 +89,12 @@ export function HeaderAccount({ account }: { account: NavAccount }) {
           Admin
         </Link>
       )}
+      {/* The sales role: the sales tracker, the only admin page it opens (AdminShell). */}
+      {auth.isSales && (
+        <Link href="/admin/sales" aria-current={current("/admin/sales")} data-outline-current="" className={headerButtonClass} prefetch={false}>
+          Sales
+        </Link>
+      )}
       {organisers}
       {/* Messages: outlined in grey (Latte's 1201 frames; white in the admin's, 807:10904), 42px like For organisers,
           the count in an orange pill. */}
@@ -197,6 +203,7 @@ export function MenuAccount({ account }: { account: NavAccount }) {
         {row("/messages", "Messages")}
         {showEvents && row("/dashboard", "Your events")}
         {auth.isAdmin && row("/admin", "Admin")}
+        {auth.isSales && row("/admin/sales", "Sales")}
       </ul>
     </div>
   );
