@@ -774,7 +774,8 @@ export class TestApi {
   }
 
   /**
-   * Creates an auth user and returns a bearer token for them. Their email
+   * Creates an auth user and returns a bearer token for them (`admin` or
+   * `sales`: that app_metadata role). Their email
    * counts as verified unless `emailVerified: false`. They count as already
    * welcomed (a record of each onboarding email, no job) unless `welcomed:
    * false`, so the cron runs and organiser applications of tests that aren't
@@ -782,7 +783,7 @@ export class TestApi {
    * queueing are live in every test database); onboarding-emails.test.ts opts out.
    */
   async signUp(
-    options: { admin?: boolean; email?: string; emailVerified?: boolean; welcomed?: boolean } = {},
+    options: { admin?: boolean; sales?: boolean; email?: string; emailVerified?: boolean; welcomed?: boolean } = {},
   ): Promise<{ token: string; userId: string; email: string }> {
     const userId = crypto.randomUUID();
     const email = options.email ?? `${userId.slice(0, 8)}@example.com`;
@@ -791,7 +792,7 @@ export class TestApi {
     await this.db.query(
       `insert into auth.users (id, email, raw_app_meta_data, email_confirmed_at)
        values ($1, $2, $3::text::jsonb, case when $4 then now() end)`,
-      [userId, email, JSON.stringify(options.admin ? { role: "admin" } : {}), options.emailVerified ?? true],
+      [userId, email, JSON.stringify(options.admin ? { role: "admin" } : options.sales ? { role: "sales" } : {}), options.emailVerified ?? true],
     );
     if (options.welcomed ?? true) {
       await this.db.query(
@@ -806,6 +807,8 @@ export class TestApi {
       email,
       emailVerified: options.emailVerified ?? true,
       isAdmin: Boolean(options.admin),
+      // As tokenChecks reads app_metadata (lib/server/auth.ts): one role, admin first.
+      isSales: !options.admin && Boolean(options.sales),
     });
     return { token, userId, email };
   }

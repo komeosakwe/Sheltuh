@@ -273,6 +273,13 @@ describe("avatar menu (from lg)", () => {
     const panel = requirePanel(renderNav(fakeAuthValue({ email: "latte@example.com", isAdmin: true })).panel);
     expect(within(panel).getByRole("link", { name: "Your events", hidden: true })).toHaveAttribute("href", "/dashboard");
     expect(within(panel).getByRole("link", { name: "Admin", hidden: true })).toHaveAttribute("href", "/admin");
+    expect(within(panel).queryByRole("link", { name: "Sales", hidden: true })).toBeNull();
+  });
+
+  it("adds Sales (the sales tracker), not Admin, for the sales role", () => {
+    const panel = requirePanel(renderNav(fakeAuthValue({ email: "latte@example.com", isSales: true })).panel);
+    expect(within(panel).getByRole("link", { name: "Sales", hidden: true })).toHaveAttribute("href", "/admin/sales");
+    expect(within(panel).queryByRole("link", { name: "Admin", hidden: true })).toBeNull();
   });
 
   it("shows who's signed in: the name over the email (no @handle exists); the email alone without a profile", () => {

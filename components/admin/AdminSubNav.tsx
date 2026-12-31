@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { AREA_COUNT_WORD, areaCount, type AdminArea } from "@/lib/admin-summary";
 import { shownCount } from "@/lib/counts";
 import { useAdminSummary } from "./AdminSummaryProvider";
+import { isSalesPath, SALES_HREF, useSalesOnly } from "./sales-access";
 
 interface SubNavLink {
   href: string;
@@ -25,7 +26,7 @@ export const ADMIN_SUB_NAV: SubNavLink[] = [
   { href: "/admin/trending", label: "Trending" },
   { href: "/admin/banners", label: "Banners" },
   { href: "/admin/invites", label: "Invites" },
-  { href: "/admin/sales", label: "Sales" },
+  { href: SALES_HREF, label: "Sales" },
 ];
 
 /** Creating an event for an organiser: Events' "New event" button and the Overview's "Create an event" lead here. */
@@ -75,6 +76,8 @@ export default function AdminSubNav({
   const tabs = variant === "tabs";
   const pathname = usePathname();
   const summary = useAdminSummary()?.summary ?? null;
+  // The sales role has one place: the sales tracker.
+  const places = useSalesOnly() ? ADMIN_SUB_NAV.filter(({ href }) => isSalesPath(href)) : ADMIN_SUB_NAV;
   const section = adminSectionFor(pathname);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -114,7 +117,7 @@ export default function AdminSubNav({
         ref={tabs ? listRef : undefined}
         className={tabs ? "relative flex gap-6 overflow-x-auto px-4 [scrollbar-width:none]" : "flex flex-col gap-2"}
       >
-        {ADMIN_SUB_NAV.map(({ href, label, area }) => {
+        {places.map(({ href, label, area }) => {
           const count = summary && area ? areaCount(summary, area) : 0;
           const current = section === href ? (pathname === href ? "page" : "true") : undefined;
           return (

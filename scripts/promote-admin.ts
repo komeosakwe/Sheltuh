@@ -1,6 +1,7 @@
 /**
  * Grants (or with --revoke, removes) Sheltüh admin access for an existing,
- * already-verified account.
+ * already-verified account. --revoke removes whichever role it has (admin or
+ * sales), and fails unless reading the account back shows none.
  *
  * This is the only way an account becomes an admin: there's no API route or
  * sign-up option for it. It sets `app_metadata.role = "admin"`, which only a
@@ -62,12 +63,19 @@ async function main() {
     process.exit(1);
   }
 
-  const appMetadata = { ...user.app_metadata };
-  if (revoke) delete appMetadata.role;
-  else appMetadata.role = "admin";
-  const { error } = await supabase.auth.admin.updateUserById(user.id, { app_metadata: appMetadata });
+  // Supabase Auth merges app_metadata into what's there: a key left out stays,
+  // and only a null removes it. So revoking sends role: null, and the account
+  // is read back to be sure the role is gone (or set).
+  const { error } = await supabase.auth.admin.updateUserById(user.id, { app_metadata: { role: revoke ? null : "admin" } });
   if (error) throw error;
-  console.log(revoke ? `Removed admin access from ${email}.` : `${email} is now an admin.`);
+  const { data, error: readError } = await supabase.auth.admin.getUserById(user.id);
+  if (readError) throw readError;
+  const role: unknown = data.user?.app_metadata?.role;
+  if (revoke ? role !== undefined && role !== null : role !== "admin") {
+    console.error(revoke ? `${email} still has the role "${String(role)}". Nothing else was changed; remove it in the SQL editor (docs/supabase-setup.md).` : `${email} isn't an admin after the update. Try again.`);
+    process.exit(1);
+  }
+  console.log(revoke ? `Removed ${email}'s role (admin or sales).` : `${email} is now an admin.`);
 }
 
 main().catch((err) => {

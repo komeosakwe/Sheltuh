@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays, salesDay, type SalesBoard, type SalesPerson, type SalesRecord } from "@/lib/sales";
 import { adminAddSalesPeople, adminDeleteSalesLog, adminDeleteSalesPerson, adminGetSales, adminLogSales, adminUpdateSalesPerson } from "@/lib/server/handlers/sales";
-import { adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
+import { adminGetSalesCrm, adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
 import { adminAddSalesEmail } from "@/lib/server/handlers/sales-emails";
 import {
   adminAnswerSalesFound,
@@ -219,6 +219,42 @@ describe("linking a mailbox", () => {
     expect((await api.call(adminDisconnectSalesMailbox, { ...as(), method: "DELETE", params: { mailboxId: box.id } })).body).toEqual({ revoked: true });
     expect(google.calls.at(-1)).toMatchObject({ method: "POST", body: "token=refresh-secret" });
     expect(await board()).toMatchObject({ mail: { mailboxes: [] }, log: [{ personId: person.id, kind: "email" }] });
+  });
+
+  it("the sales role links its own mailbox and disconnects only that one; an admin disconnects any", async () => {
+    const sales = await api.signUp({ sales: true });
+    const salesBoard = async (): Promise<SalesBoard> => (await api.call(adminGetSales, { token: sales.token })).body;
+    // The admin's mailbox, then the sales role's own, each through Google's page as whoever started it.
+    await connect();
+    google.address = "dana@sheltuh.test";
+    const started = new URL((await api.call(adminStartSalesMailbox, { token: sales.token, method: "POST" })).body.url);
+    expect((await finish(started.searchParams.get("state")!, sales.token)).status).toBe(201);
+    api.deferred.length = 0;
+    const boxes = (await salesBoard()).mail!.mailboxes;
+    const theirs = boxes.find(({ email }) => email === US)!;
+    const own = boxes.find(({ email }) => email === "dana@sheltuh.test")!;
+    expect([theirs.connectedBy, own.connectedBy]).toEqual([admin.userId, sales.userId]);
+
+    const disconnect = (mailboxId: string, token: string) => api.call(adminDisconnectSalesMailbox, { token, method: "DELETE", params: { mailboxId } });
+    const revokes = () => google.calls.filter(({ url }) => url.includes("/revoke")).length;
+    const before = revokes();
+    expect((await disconnect(theirs.id, sales.token)).status).toBe(404);
+    expect(revokes()).toBe(before);
+    expect((await salesBoard()).mail!.mailboxes.map(({ email }) => email)).toEqual(["dana@sheltuh.test", US].sort());
+
+    expect((await disconnect(own.id, sales.token)).body).toEqual({ revoked: true });
+    // Already gone is fine, for either.
+    expect((await disconnect(own.id, sales.token)).body).toEqual({ revoked: true });
+    expect((await salesBoard()).mail!.mailboxes.map(({ email }) => email)).toEqual([US]);
+
+    // An admin disconnects the sales role's too.
+    google.address = "dana@sheltuh.test";
+    expect((await finish(new URL((await api.call(adminStartSalesMailbox, { token: sales.token, method: "POST" })).body.url).searchParams.get("state")!, sales.token)).status).toBe(201);
+    api.deferred.length = 0;
+    const again = (await board()).mail!.mailboxes.find(({ email }) => email === "dana@sheltuh.test")!;
+    expect((await disconnect(again.id, admin.token)).body).toEqual({ revoked: true });
+    expect((await disconnect(theirs.id, admin.token)).body).toEqual({ revoked: true });
+    expect((await board()).mail!.mailboxes).toEqual([]);
   });
 });
 
@@ -1410,5 +1446,167 @@ describe("adding and deleting people", () => {
     await connect();
     expect(await run()).toMatchObject({ logged: 0, sorted: 1 });
     expect((await board()).log).toMatchObject([{ note: "Has a question: Asked how fast payouts are" }]);
+  });
+});
+
+describe("whose emails each mailbox is searched for: by who added them (searchedIn)", () => {
+  const SALES_BOX = "dana@sheltuh.test";
+  let sales: { token: string; userId: string };
+  beforeEach(async () => {
+    sales = await api.signUp({ sales: true });
+  });
+
+  const addAs = async (token: string, email: string): Promise<SalesPerson> => {
+    const res = await api.call(adminAddSalesPeople, { token, method: "POST", body: { people: [{ track: "host", org: "Night Market", email }] } });
+    expect(res.status).toBe(201);
+    return res.body.people[0];
+  };
+  const connectAs = async (token: string, address: string) => {
+    google.address = address;
+    const url = new URL((await api.call(adminStartSalesMailbox, { token, method: "POST" })).body.url);
+    expect((await finish(url.searchParams.get("state")!, token)).status).toBe(201);
+    api.deferred.length = 0;
+  };
+  const pairs = async (sql: string) => (await api.db.query<{ pair: string }>(sql)).map(({ pair }) => pair);
+  /** Each mailbox and whom it was searched for. */
+  const searched = () =>
+    pairs(`select b.email || ' ' || p.email as pair from private.sales_mail_checks c
+             join private.sales_mailboxes b on b.id = c.mailbox_id join private.sales_people p on p.id = c.person_id order by 1`);
+  /** What each mailbox logged, for whom. */
+  const logged = () =>
+    pairs(`select b.email || ' ' || p.email || ' ' || l.kind as pair from private.sales_log l
+             join private.sales_mailboxes b on b.id = l.mailbox_id join private.sales_people p on p.id = l.person_id order by 1`);
+  /** Whether Gmail was ever asked about this address. */
+  const askedAbout = (address: string) => google.calls.some(({ url }) => (new URL(url).searchParams.get("q") ?? "").includes(address));
+  const mailWith = (...addresses: string[]) => [...wroteTo(...addresses), ...addresses.map((address) => theirs(address, Date.now() - HOUR))];
+
+  it("someone the sales role added is never looked for in an admin's mailbox, only in its own; an admin's only in the admin's", async () => {
+    await connect();
+    await addAs(sales.token, "friend@outside.test");
+    await addAs(admin.token, "hi@night.test");
+    google.mails = mailWith("friend@outside.test", "hi@night.test");
+    // Their reply: what we wrote is from before the first year read.
+    expect(await run()).toMatchObject({ mailboxes: 1, logged: 1, failed: 0 });
+    expect(askedAbout("friend@outside.test")).toBe(false);
+    expect(await searched()).toEqual([`${US} hi@night.test`]);
+    expect((await api.call(adminGetSales, { token: sales.token })).body.log).toHaveLength(1);
+
+    await connectAs(sales.token, SALES_BOX);
+    expect(await run()).toMatchObject({ mailboxes: 2, failed: 0 });
+    expect(await searched()).toEqual([`${SALES_BOX} friend@outside.test`, `${US} hi@night.test`]);
+    expect(await logged()).toEqual([`${SALES_BOX} friend@outside.test reply`, `${US} hi@night.test reply`]);
+  });
+
+  it("an admin's mailbox is searched for anyone an admin added; a sales account's only for whom it added itself", async () => {
+    const otherAdmin = await signUpAdmin(api);
+    const otherSales = await api.signUp({ sales: true });
+    await addAs(admin.token, "a@night.test");
+    await addAs(otherAdmin.token, "b@night.test");
+    await addAs(sales.token, "c@night.test");
+    await addAs(otherSales.token, "d@night.test");
+    google.mails = mailWith("a@night.test", "b@night.test", "c@night.test", "d@night.test");
+    await connectAs(admin.token, US);
+    await connectAs(sales.token, SALES_BOX);
+    expect(await run()).toMatchObject({ mailboxes: 2, failed: 0 });
+    expect(await searched()).toEqual([`${SALES_BOX} c@night.test`, `${US} a@night.test`, `${US} b@night.test`]);
+    expect(askedAbout("d@night.test")).toBe(false);
+  });
+
+  it("bounces and replies are only those of people the mailbox is searched for", async () => {
+    await connect();
+    await addAs(sales.token, "friend@outside.test");
+    await addAs(admin.token, "hi@night.test");
+    const bounce = (address: string) =>
+      theirs("Mail Delivery Subsystem <mailer-daemon@googlemail.com>", Date.now() - HOUR, { headers: { "X-Failed-Recipients": address } });
+    google.mails = [...wroteTo("friend@outside.test", "hi@night.test"), theirs("friend@outside.test", Date.now() - 2 * HOUR), bounce("friend@outside.test"), bounce("hi@night.test")];
+    expect(await run()).toMatchObject({ logged: 1, sorted: 0 });
+    // A bounce is logged as a note.
+    expect(await logged()).toEqual([`${US} hi@night.test note`]);
+    expect(claude.sortReply).not.toHaveBeenCalled();
+  });
+
+  it("a mailbox whose linker has left the team, is banned or deleted isn't read; nor anyone added by someone who has left", async () => {
+    const otherAdmin = await signUpAdmin(api);
+    await connectAs(sales.token, SALES_BOX);
+    await connectAs(admin.token, US);
+    await addAs(sales.token, "c@night.test");
+    await addAs(otherAdmin.token, "b@night.test");
+    google.mails = mailWith("b@night.test", "c@night.test");
+    const set = (userId: string, change: string) => api.db.query(`update auth.users set ${change} where id = $1`, [userId]);
+    const tokenCalls = () => google.calls.filter(({ url }) => new URL(url).pathname === "/token").length;
+
+    // The sales account loses its role; the other admin becomes a sales account.
+    await set(sales.userId, `raw_app_meta_data = raw_app_meta_data - 'role'`);
+    await set(otherAdmin.userId, `raw_app_meta_data = '{"role": "sales"}'::jsonb`);
+    const before = tokenCalls();
+    expect(await run()).toMatchObject({ mailboxes: 1, logged: 0, failed: 0 });
+    // Only the admin's own mailbox was opened.
+    expect(tokenCalls() - before).toBe(1);
+    expect(await searched()).toEqual([]);
+
+    await set(sales.userId, `raw_app_meta_data = '{"role": "sales"}'::jsonb`);
+    for (const change of ["banned_until = now() + interval '1 day'", "deleted_at = now()"]) {
+      await set(sales.userId, change);
+      expect(await run()).toMatchObject({ mailboxes: 1, logged: 0 });
+      await set(sales.userId, "banned_until = null, deleted_at = null");
+    }
+    expect(await searched()).toEqual([]);
+
+    // Back on the team, both are read again.
+    await set(otherAdmin.userId, `raw_app_meta_data = '{"role": "admin"}'::jsonb`);
+    expect(await run()).toMatchObject({ mailboxes: 2, failed: 0 });
+    expect(await searched()).toEqual([`${SALES_BOX} c@night.test`, `${US} b@night.test`]);
+  });
+
+  it("a reply waiting to be sorted isn't sorted once who added them has left the team", async () => {
+    const otherAdmin = await signUpAdmin(api);
+    await addAs(otherAdmin.token, "b@night.test");
+    google.mails = mailWith("b@night.test");
+    claude.sortReply.mockRejectedValue(new SalesClaudeError("unavailable", "http_401"));
+    await connect();
+    expect(await run()).toMatchObject({ logged: 1, sorted: 0 });
+    await api.db.query(`update auth.users set raw_app_meta_data = raw_app_meta_data - 'role' where id = $1`, [otherAdmin.userId]);
+    claude.sortReply.mockResolvedValue({ label: "question", summary: "Asked how fast payouts are" });
+    expect(await run()).toMatchObject({ sorted: 0 });
+    expect(claude.sortReply).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sales account sees and answers only offers found in a mailbox it linked; an admin sees and answers all", async () => {
+    claude.findSales.mockImplementation(async (mails) => mails.map(() => ({ track: "sponsor", org: "Brew Co", summary: "Asked them" })));
+    google.mails = [ours("Kim <kim@brew.test>", Date.now() - HOUR)];
+    await connectAs(admin.token, US);
+    await run();
+    // Sent before the admin's mailbox was last searched, so only the sales account's, read 90 days back, finds it.
+    google.mails.push(ours("Lee <lee@cafe.test>", Date.now() - 3 * HOUR));
+    await connectAs(sales.token, SALES_BOX);
+    await run();
+    const offers = async (token: string) => {
+      const crm = (await api.call(adminGetSalesCrm, { token })).body;
+      const old = (await api.call(adminGetSales, { token })).body;
+      // The page before the pipeline's answer has the same.
+      expect(old.mail.found).toEqual(crm.mail.found);
+      return new Map<string, string>(crm.mail.found.map(({ id, email }: { id: string; email: string }) => [email, id]));
+    };
+    const all = await offers(admin.token);
+    expect([...all.keys()].sort()).toEqual(["kim@brew.test", "lee@cafe.test"]);
+    expect([...(await offers(sales.token)).keys()]).toEqual(["lee@cafe.test"]);
+
+    const answer = (token: string, foundId: string, track: string | null) =>
+      api.call(adminAnswerSalesFound, { token, method: "POST", params: { foundId }, body: { track } });
+    for (const track of ["sponsor", null]) {
+      const refused = await answer(sales.token, all.get("kim@brew.test")!, track);
+      expect([refused.status, refused.body.error]).toEqual([404, "That one’s already done."]);
+    }
+    expect([...(await offers(admin.token)).keys()].sort()).toEqual(["kim@brew.test", "lee@cafe.test"]);
+    expect(await api.db.query(`select 1 from private.sales_people`)).toEqual([]);
+
+    api.deferred.length = 0;
+    expect((await answer(sales.token, all.get("lee@cafe.test")!, "sponsor")).status).toBe(204);
+    // Added by it from its own mailbox: read there straight away, and not in the admin's.
+    await api.runDeferred();
+    expect(await searched()).toEqual([`${SALES_BOX} lee@cafe.test`]);
+    expect((await offers(sales.token)).size).toBe(0);
+    expect((await answer(admin.token, all.get("kim@brew.test")!, null)).status).toBe(204);
+    expect((await offers(admin.token)).size).toBe(0);
   });
 });

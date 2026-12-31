@@ -18,7 +18,7 @@ let admin: { token: string };
 
 beforeAll(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  const testDb = await createTestDb({ without: "20261231000060_sales_named_emails.sql" });
+  const testDb = await createTestDb({ without: ["20261231000060_sales_named_emails.sql", "20270106000000_sales_people_history.sql"] });
   applyMissing = testDb.applyMissing;
   api = new TestApi(testDb.db);
   admin = await signUpAdmin(api);

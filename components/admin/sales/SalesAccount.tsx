@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import type { SalesCard } from "@/lib/sales";
 import { adminListHref } from "../admin-list-url";
 import { adminTextButtonClass, T } from "../admin-ui";
+import { useSalesOnly } from "../sales-access";
 import SalesSearch from "./SalesSearch";
 import { EmailText } from "./sales-parts";
 import { datedText, salesErrorText } from "./sales-text";
@@ -32,6 +33,8 @@ export default function SalesAccount({ person, today, onLink }: { person: SalesC
     if (cancelled > 0) linkRef.current?.focus();
   }, [cancelled]);
   const { account } = person;
+  // The sales role can't search organisers or open their admin page (both the admin's): an admin links them.
+  const salesOnly = useSalesOnly();
 
   async function link(organiserId: string | null) {
     if (busy) return;
@@ -69,9 +72,11 @@ export default function SalesAccount({ person, today, onLink }: { person: SalesC
             </p>
             <p className={T.monoS}>{account.nextEventOn ? `Next event ${datedText(account.nextEventOn, today)}` : "No event coming up"}</p>
             <div className="-ml-1 flex flex-wrap gap-x-4">
-              <Link href={adminListHref("/admin/organisers", { status: "approved", q: account.name })} target="_blank" rel="noopener noreferrer" className={adminTextButtonClass}>
-                Open organiser <span className="sr-only">(opens in a new tab)</span>
-              </Link>
+              {!salesOnly && (
+                <Link href={adminListHref("/admin/organisers", { status: "approved", q: account.name })} target="_blank" rel="noopener noreferrer" className={adminTextButtonClass}>
+                  Open organiser <span className="sr-only">(opens in a new tab)</span>
+                </Link>
+              )}
               {unlink}
             </div>
           </>
@@ -83,6 +88,8 @@ export default function SalesAccount({ person, today, onLink }: { person: SalesC
         )
       ) : linking ? (
         <FindOrganiser start={person.org || person.name || person.email} busy={busy} onChoose={link} onCancel={cancel} />
+      ) : salesOnly ? (
+        <p className={T.bodyS}>Not linked yet. An admin can link their account.</p>
       ) : (
         <>
           <p className={T.bodyS}>Not linked yet.</p>

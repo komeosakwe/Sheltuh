@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import AdminPage from "@/components/admin/AdminPage";
+import SalesAdminPage from "@/components/admin/sales/SalesAdminPage";
 import SalesMailConnected from "@/components/admin/sales/SalesMailConnected";
 
 // Google sends the admin back here with a one-time code in the URL. next.config.ts also sends no-referrer for it.
@@ -7,8 +7,8 @@ export const metadata: Metadata = { title: "Connect Gmail — Sheltüh admin", r
 
 export default function AdminSalesConnectedPage() {
   return (
-    <AdminPage crumbs={[{ href: "/admin", label: "Admin" }, { href: "/admin/sales", label: "Sales" }]} title="Connect Gmail">
+    <SalesAdminPage crumbs={[{ href: "/admin/sales", label: "Sales" }]} title="Connect Gmail">
       <SalesMailConnected />
-    </AdminPage>
+    </SalesAdminPage>
   );
 }
