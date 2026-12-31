@@ -55,8 +55,15 @@ function pageOf(items: EventOrderRow[], extra: Partial<EventOrdersData> = {}): E
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
   saveBlob.mockReset();
+  // The fixtures' dates are in November 2026, and a date in the current year is shown without its year: pin the
+  // clock so the expected text doesn't change when the year does.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-01T00:00:00.000Z"));
 });
-afterEach(cleanup);
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
 
 function renderOrders() {
   return render(
