@@ -10,6 +10,7 @@ import type { EventRecord, OrganiserRecord } from "@/lib/api/types";
 import { showStep } from "./test-utils/editorSteps";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
+import { LISTING_READY } from "./test-utils/listingReady";
 
 // Payouts set up in another tab while the editor is open here: the page reads the organiser again (the real
 // useOrganiser and the real editor), and what's typed is never lost, whatever the answer.
@@ -63,7 +64,8 @@ const EVENT: EventRecord = {
   eventId: "evt-1",
   slug: "neon-static",
   title: "Neon Static",
-  description: "Four bands.",
+  // What an organiser's publish needs (lib/listing-requirements.ts), About (the description) included.
+  ...LISTING_READY,
   category: "live-music",
   venueName: "The Tote",
   venueAddress: "71 Johnston St",

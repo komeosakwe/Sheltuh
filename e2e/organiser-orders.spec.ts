@@ -146,6 +146,8 @@ test.describe("Orders at 1280×900", () => {
 
   test("the table, search, Show more and the CSV export", async ({ page }) => {
     const seen = await mockOrders(page);
+    // The orders are dated November 2026; a date in the current year is shown without its year.
+    await page.clock.setFixedTime(new Date("2026-12-01T00:00:00.000Z"));
     await page.goto(`/dashboard/events/${EVENT}/orders`);
     await expect(page.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible({ timeout: 30_000 });
 
@@ -209,6 +211,8 @@ test.describe("Orders on a 375px phone", () => {
 
   test("stacked cards, no sideways scroll, and a 44px export", async ({ page }) => {
     await mockOrders(page);
+    // The orders are dated November 2026; a date in the current year is shown without its year.
+    await page.clock.setFixedTime(new Date("2026-12-01T00:00:00.000Z"));
     await page.goto(`/dashboard/events/${EVENT}/orders`);
     const cards = page.getByRole("list", { name: "Orders for Neon Static: warehouse night" });
     await expect(cards).toBeVisible({ timeout: 30_000 });

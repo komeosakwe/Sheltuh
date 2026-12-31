@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { salesDay, TRACK_LABELS, type SalesMailStatus } from "@/lib/sales";
 import { actionErrorText } from "../action-error";
 import { adminButtonClass, adminTextButtonClass, T } from "../admin-ui";
+import { useSalesOnly } from "../sales-access";
 import { EmailText } from "./sales-parts";
 import { clockText } from "./sales-text";
 
@@ -104,7 +105,10 @@ export function SalesMailSheets({ mail, open, onClose, onChanged }: { mail: Sale
 }
 
 function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: () => void }) {
-  const { getAccessToken } = useAuth();
+  const { getAccessToken, userId } = useAuth();
+  // The sales role disconnects only the mailboxes it linked (the API refuses the rest); an admin any.
+  const salesOnly = useSalesOnly();
+  const canDisconnect = (box: SalesMailStatus["mailboxes"][number]) => !salesOnly || (userId !== undefined && box.connectedBy === userId);
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -145,7 +149,7 @@ function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: 
       {mail.mailboxes.length > 0 && (
         <ul className="flex flex-col gap-4">
           {mail.mailboxes.map((box) => (
-            <li key={box.id} className="flex flex-col items-start rounded-card border border-surface-border px-4 pt-4 pb-2">
+            <li key={box.id} className={`flex flex-col items-start rounded-card border border-surface-border px-4 pt-4 ${canDisconnect(box) ? "pb-2" : "pb-4"}`}>
               <p className={`w-full break-words ${T.bodySStrong}`}>
                 <EmailText>{box.email}</EmailText>
               </p>
@@ -158,9 +162,11 @@ function GmailSettings({ mail, onChanged }: { mail: SalesMailStatus; onChanged: 
                       ? `Last checked ${TIME.format(new Date(box.checkedAt))}`
                       : "Reading your emails for the first time"}
               </p>
-              <button type="button" aria-disabled={busy || undefined} aria-label={`${sure === box.id ? "Press again to disconnect" : "Disconnect"} ${box.email}`} className={`${adminTextButtonClass} -ml-1`} onClick={() => disconnect(box)}>
-                {sure === box.id ? "Press again to disconnect" : "Disconnect"}
-              </button>
+              {canDisconnect(box) && (
+                <button type="button" aria-disabled={busy || undefined} aria-label={`${sure === box.id ? "Press again to disconnect" : "Disconnect"} ${box.email}`} className={`${adminTextButtonClass} -ml-1`} onClick={() => disconnect(box)}>
+                  {sure === box.id ? "Press again to disconnect" : "Disconnect"}
+                </button>
+              )}
             </li>
           ))}
         </ul>

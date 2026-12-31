@@ -7,7 +7,7 @@ import { updateLiveEvent } from "@/lib/server/handlers/live-edit";
 import type { EventRecord } from "@/lib/server/types";
 import type { Coordinates } from "@/lib/types";
 import { TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, eventInput, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, draftEvent, eventInput, insertOrder, LISTING_COMPLETE, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 /**
@@ -344,7 +344,8 @@ describe("create_event_draft and edit_event_draft", () => {
 
     const published = await publishedEvent(api, organiser, admin);
     expect(await editDraft(published.eventId, { ...FIELDS, summary: "Live." })).toBe("not_editable");
-    expect((await stored(published.eventId)).summary).toBeNull();
+    // As it was published (the fixture's, which publishing needs).
+    expect((await stored(published.eventId)).summary).toBe(LISTING_COMPLETE.summary);
   });
 
   it("the API's edit (which doesn't send them yet) keeps what's stored", async () => {
@@ -433,9 +434,10 @@ describe("organiser_edit_live_event", () => {
     expect(await stored(event.eventId)).toMatchObject({ summary: "Tonight.", access_details: "Step-free." });
     const entry = await lastLog(event.eventId);
     expect(entry).toMatchObject({ action: "edited", actor_id: organiser.userId });
+    // From what it was published with (the fixture's, which publishing needs).
     expect(entry.details).toEqual({
-      summary: { old: null, new: "Tonight." },
-      accessDetails: { old: null, new: "Step-free." },
+      summary: { old: LISTING_COMPLETE.summary, new: "Tonight." },
+      accessDetails: { old: LISTING_COMPLETE.accessDetails, new: "Step-free." },
     });
     const [{ status }] = await api.db.query<{ status: string }>(`select status::text as status from public.events where id = $1`, [event.eventId]);
     expect(status).toBe("published");

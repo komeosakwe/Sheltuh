@@ -26,7 +26,7 @@ export default function PublishChecklist({ rows, onGo }: { rows: readonly Checkl
       {rows.map((row) => {
         const { goTo } = row;
         return (
-          <li key={row.key} data-check={row.key} className="flex min-h-11 flex-wrap items-start gap-x-3 gap-y-1 py-2">
+          <li key={row.key} data-check={row.key} className="flex min-h-11 items-start gap-3 py-2">
             <svg
               aria-hidden="true"
               viewBox="0 0 16 16"
@@ -38,28 +38,33 @@ export default function PublishChecklist({ rows, onGo }: { rows: readonly Checkl
               <path d="M8 2l6.5 11.5h-13z" strokeLinejoin="round" />
               <path d="M8 6.5v3M8 11.5v.5" strokeLinecap="round" />
             </svg>
-            <span className="text-sm leading-5 font-semibold">{row.name}</span>
-            <span id={row.wordId} className="text-sm leading-5 text-muted">
-              {row.word}
-            </span>
-            {goTo && (
-              <button
-                type="button"
-                onClick={() => onGo(goTo.id)}
-                aria-label={`Go to ${goTo.label}: ${row.word}`}
-                className="inline-flex min-h-11 items-center text-sm underline underline-offset-4 sm:-my-3"
-              >
-                Go to {goTo.label}
-              </button>
-            )}
-            {row.payoutsLink && (
-              <Link
-                href={PAYOUTS_SETUP_HREF}
-                className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline underline-offset-4 sm:-my-3"
-              >
-                Set up payouts
-              </Link>
-            )}
+            {/* What's missing, then the way to it on its own line (always, however long the words are). */}
+            <div className="flex min-w-0 flex-1 flex-col items-start">
+              <p className="flex flex-wrap gap-x-3 gap-y-1">
+                <span className="text-sm leading-5 font-semibold">{row.name}</span>
+                <span id={row.wordId} className="text-sm leading-5 text-muted">
+                  {row.word}
+                </span>
+              </p>
+              {goTo && (
+                <button
+                  type="button"
+                  onClick={() => onGo(goTo.id)}
+                  aria-label={`Go to ${goTo.label}: ${row.word}`}
+                  className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                >
+                  Go to {goTo.label}
+                </button>
+              )}
+              {row.payoutsLink && (
+                <Link
+                  href={PAYOUTS_SETUP_HREF}
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-accent underline underline-offset-4"
+                >
+                  Set up payouts
+                </Link>
+              )}
+            </div>
           </li>
         );
       })}

@@ -9,6 +9,7 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import { useSignOutEverywhere } from "@/lib/auth/useSignOutEverywhere";
 import { T } from "./admin-ui";
 import AdminSubNav from "./AdminSubNav";
+import { useSalesOnly } from "./sales-access";
 
 /** The sidebar's Log out: what's filled under the pointer or keyboard on its dark fill. */
 const SIDEBAR_BUTTON =
@@ -47,6 +48,8 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
   const router = useRouter();
   const logOut = useSignOutEverywhere(auth, () => router.push("/"));
   const who = account?.name || auth.email || "";
+  // The sales role (AdminShell frames only the sales tracker for it): named for what it is.
+  const salesOnly = useSalesOnly();
 
   return (
     <div data-admin-body="" className="bg-surface pb-4 md:px-8 md:pt-6 md:pb-8 lg:pt-8 lg:pb-16 xl:px-16">
@@ -67,8 +70,8 @@ export default function AdminFrame({ children }: { children: ReactNode }) {
                   Ü
                 </span>
                 <p className="min-w-0 flex-1 text-paper">
-                  <span className={`block ${T.label}`}>Sheltüh admin</span>
-                  {who && <span className={`block truncate ${T.monoS}`}>{`${who} · Admin`}</span>}
+                  <span className={`block ${T.label}`}>{salesOnly ? "Sheltüh sales" : "Sheltüh admin"}</span>
+                  {who && <span className={`block truncate ${T.monoS}`}>{`${who} · ${salesOnly ? "Sales" : "Admin"}`}</span>}
                 </p>
               </div>
               {button}

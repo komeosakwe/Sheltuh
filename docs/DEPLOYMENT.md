@@ -1951,6 +1951,35 @@ about the other addresses. Until it's run everyone has one unnamed address, and
 saving another or a name answers 503 (docs/architecture.md, "Sales tracker",
 "More than one address").
 
+## Sales tracker: who added and deleted whom
+
+Run `20270106000000_sales_people_history.sql` after
+`20261231000060_sales_named_emails.sql` (it stops, changing nothing, without
+it), before or after the deploy. It adds `private.sales_people_history` (RLS
+on, no grants), a trigger on `private.sales_people` that records each person
+added, `private.delete_sales_person(uuid, uuid)`, which records each deletion
+and who made it, and turns the one-argument `delete_sales_person` into a call
+of it with nobody known (docs/architecture.md, "Sales tracker", "Who added and
+deleted whom"). Until it's run people are added and deleted as before and
+nothing is recorded. Reading it, in the SQL editor:
+
+```sql
+select h.done_at, h.action, h.track, u.email as by
+  from private.sales_people_history h left join auth.users u on u.id = h.done_by
+ order by h.done_at desc limit 100;
+```
+
+Undo: run `delete_sales_person(uuid)` from `20261231000060_sales_named_emails.sql`
+again, then
+
+```sql
+drop function private.delete_sales_person(uuid, uuid);
+drop trigger sales_people_added on private.sales_people;
+drop function private.sales_people_added();
+drop table private.sales_people_history;  -- what it recorded is lost
+drop function private.sales_people_history_kept();
+```
+
 ## Banner library
 
 Run `20270103000000_cover_library.sql` before or after the deploy: it adds

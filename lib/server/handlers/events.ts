@@ -26,6 +26,7 @@ import {
 import { withListingFieldsSupported } from "../listing-fields";
 import { locationRequired } from "../location-refusal";
 import { refuseWithoutLogo } from "../logo-refusal";
+import { refuseIncompleteListing } from "../listing-refusal";
 import { ORGANISER_EVENT_LIST_SELECT, toEvent } from "../records";
 import type { Handler } from "../route";
 import type { EventRecord } from "../types";
@@ -471,13 +472,16 @@ export const updateEventDraft: Handler<{ eventId: string }> = async (req, { even
  * previous app version's submit keeps working against the database
  * (20261111000400_submit_event_location_in_app.sql). A draft or rejected
  * event whose organiser has no profile picture (logo) yet: 400 `code:
- * "logo_required"` (fieldErrors.logo; refuseWithoutLogo), checked first.
+ * "logo_required"` (fieldErrors.logo; refuseWithoutLogo), checked first;
+ * then one missing what a listing needs: 400 `code: "listing_incomplete"`
+ * (refuseIncompleteListing, lib/listing-requirements.ts).
  */
 export const submitEventForReview: Handler<{ eventId: string }> = async (req, { eventId }, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
   const organiser = await requireApprovedOrganiser(deps.db, caller);
   const event = await requireOwnEvent(deps.db, organiser.organiserId, eventId);
   refuseWithoutLogo(organiser, event);
+  await refuseIncompleteListing(deps.db, event);
   await refuseSubmitWithoutPin(deps.db, organiser.organiserId, eventId);
 
   let result: "submitted" | "not_found" | "not_submittable" | "payouts_required" | "location_required";

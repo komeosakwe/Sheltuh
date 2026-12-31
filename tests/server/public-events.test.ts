@@ -97,6 +97,10 @@ describe("public event visibility", () => {
         "whosGoingShown",
         // The city its pin is in (the fixture's: Collingwood, so Melbourne); only when it's in one.
         "city",
+        // What publishing needs (lib/listing-requirements.ts; the fixture's events have them): only when set.
+        "summary",
+        "accessDetails",
+        "ageRestriction",
       ].sort(),
     );
     expect(res.body).toMatchObject({

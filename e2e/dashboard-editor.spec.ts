@@ -245,7 +245,7 @@ test.describe("/dashboard/new with reserved seating", () => {
     // The page header has its own location search (with a "Suburb" field): fill the editor's.
     const form = page.locator("form").filter({ has: page.getByLabel(EVENT_NAME, { exact: true }) });
     await form.getByLabel(EVENT_NAME, { exact: true }).fill("Neon Static");
-    await form.getByLabel("Short description", { exact: true }).fill("Four bands, one room.");
+    await form.getByLabel("Description", { exact: true }).fill("Four bands, one room.");
     await form.getByLabel("Venue name").fill("The Tote");
     await form.getByLabel("Address", { exact: true }).fill("71 Johnston St");
     await form.getByLabel("Suburb").fill("Collingwood");
@@ -340,7 +340,7 @@ test.describe("/dashboard/new: an event in Perth (owner plan S8)", () => {
     await expect(form.getByText("Starts (local time)")).toBeVisible();
 
     await form.getByLabel(EVENT_NAME, { exact: true }).fill("Northbridge Late Sketch");
-    await form.getByLabel("Short description", { exact: true }).fill("Life drawing with a jazz trio.");
+    await form.getByLabel("Description", { exact: true }).fill("Life drawing with a jazz trio.");
     await form.getByLabel("Venue name").fill("James Street Studio");
     await form.getByLabel("Address", { exact: true }).fill("40 James Street");
     const suburb = form.getByLabel("Suburb", { exact: true });
@@ -519,6 +519,7 @@ test.describe("/dashboard/[eventId]: paid tickets before payouts are set up", ()
         end: { date: "2027-03-06", time: "23:30" },
         ticketTypes: [{ id: "ga", name: "General admission", priceCents: 3500, feePolicy: "buyer-pays", quantityAvailable: 100 }],
       }),
+      ...LISTED,
       eventId: "evt-e2e-paid",
       location: CONFIRMED_PIN,
     };
@@ -596,10 +597,31 @@ test.describe("/dashboard/[eventId]: paid tickets before payouts are set up", ()
   });
 });
 
+/**
+ * What an organiser's publish needs besides the event itself (lib/listing-requirements.ts): a summary, access details,
+ * an age limit and an About of at least 50 words ("Four bands, one room." first).
+ */
+const LISTED = {
+  summary: "Four new bands, one room, one long night.",
+  accessDetails: "Step-free entry from the street. Accessible toilet.",
+  ageRestriction: "18_plus",
+  description: [
+    "Four bands, one room.",
+    "Northside Noise brings four of Melbourne's loudest new bands to the Tote for one long night of guitars, feedback and sweat.",
+    "Doors open at eight, the first band is on at half past, and the headliner closes the night just before half past eleven.",
+    "Expect fuzz, big choruses and a crowd that sings along, with merch from every band at the back bar and cheap drinks until nine.",
+    "Bring earplugs, comfortable shoes and your friends, and come early if you want a spot near the stage, because it fills fast.",
+    "Tickets include entry to every set, all night long.",
+  ].join(" "),
+};
+
 /** A saved venue pin in Collingwood: publishing needs one (`location_required` otherwise). */
 const CONFIRMED_PIN = { source: "manual_pin", pin: { lat: -37.8, lng: 144.99 } };
 
-/** A free draft for the publish tests (no payouts needed), its venue pinned unless `extra` says otherwise. */
+/**
+ * A free draft for the publish tests (no payouts needed), its venue pinned and its listing complete (LISTED) unless
+ * `extra` says otherwise.
+ */
 function freeDraft(eventId: string, extra: Record<string, unknown> = {}) {
   return {
     ...createdDraft({
@@ -613,6 +635,7 @@ function freeDraft(eventId: string, extra: Record<string, unknown> = {}) {
       end: { date: "2027-03-06", time: "23:30" },
       ticketTypes: [{ id: "ga", name: "Entry", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 100 }],
     }),
+    ...LISTED,
     eventId,
     location: CONFIRMED_PIN,
     ...extra,
@@ -1150,7 +1173,7 @@ for (const vp of [
 
     test("bold from the toolbar and italic from the keyboard: sent as markers, shown formatted in the preview", async ({ page }) => {
       const saved: Record<string, unknown>[] = [];
-      const draft = freeDraft("evt-e2e-formatting");
+      const draft = freeDraft("evt-e2e-formatting", { description: "Four bands, one room." });
       await signedInAsOrganiser(page, (request, path) => {
         const method = request.method();
         if (method === "GET" && path === `/api/organisers/me/events/${draft.eventId}`) return { json: draft };
@@ -1166,8 +1189,9 @@ for (const vp of [
       await page.goto(`/dashboard/${draft.eventId}`);
       const description = page.getByLabel("Description", { exact: true });
       await expect(description).toHaveValue("Four bands, one room.", { timeout: 30_000 });
+      // A draft: publishing needs 50 words, said with the hint, then the count as read ("4 of 50 words").
       await expect(description).toHaveAccessibleDescription(
-        "Shown in About this event. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
+        "Shown in About this event. At least 50 words to publish. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style. 4 of 50 words",
       );
 
       // The formatting bar shows while the description is being written (frame 807:11475 draws none).

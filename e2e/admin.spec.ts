@@ -92,10 +92,13 @@ const DOOR_SUMMARY: CheckInSummary = {
 };
 
 /**
- * Signs in as an admin (unless `signedIn: false`) and answers the API;
- * returns the event-list and organiser-list queries seen.
+ * Signs in as an admin (unless `signedIn: false`; `role: "sales"` for the sales role) and answers the API;
+ * returns the event-list and organiser-list queries seen, and every API path asked for.
  */
-async function signedInAsAdmin(page: Page, { signedIn = true, summary = SUMMARY }: { signedIn?: boolean; summary?: AdminSummary } = {}) {
+async function signedInAsAdmin(
+  page: Page,
+  { signedIn = true, summary = SUMMARY, role = "admin" }: { signedIn?: boolean; summary?: AdminSummary; role?: "admin" | "sales" } = {},
+) {
   const session = {
     access_token: "e2e.token.x",
     token_type: "bearer",
@@ -108,11 +111,12 @@ async function signedInAsAdmin(page: Page, { signedIn = true, summary = SUMMARY 
       role: "authenticated",
       email: "admin@sheltuh.example",
       email_confirmed_at: new Date(now - 300 * DAY).toISOString(),
-      app_metadata: { provider: "email", role: "admin" },
+      app_metadata: { provider: "email", role },
       user_metadata: {},
       created_at: new Date(now - 300 * DAY).toISOString(),
     },
   };
+  const asked: string[] = [];
   const listQueries: string[] = [];
   const organiserQueries: string[] = [];
   /** POST /api/admin/events/{id}/unpublish bodies (null: none sent). */
@@ -125,6 +129,7 @@ async function signedInAsAdmin(page: Page, { signedIn = true, summary = SUMMARY 
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
+    asked.push(path);
     if (path === "/api/admin/summary") {
       return route.fulfill({
         json: approved ? { ...summary, eventsPending: { ...summary.eventsPending, count: 1 } } : summary,
@@ -177,7 +182,7 @@ async function signedInAsAdmin(page: Page, { signedIn = true, summary = SUMMARY 
     if (path.startsWith("/api/favourites")) return route.fulfill({ json: { items: [], ids: [] } });
     return route.fulfill({ status: 404, json: { error: "not mocked in e2e" } });
   });
-  return { listQueries, organiserQueries, unpublished };
+  return { listQueries, organiserQueries, unpublished, asked };
 }
 
 // Chromium names a link "Reports , 2 open" (a space before the visually hidden count), as it does
@@ -189,8 +194,8 @@ async function noSidewaysScroll(page: Page) {
 }
 
 /** Three made-up people in sales, answered as the server would. `changes`: what the page asked to change. */
-async function salesPeople(page: Page) {
-  await signedInAsAdmin(page);
+async function salesPeople(page: Page, role: "admin" | "sales" = "admin") {
+  const { asked } = await signedInAsAdmin(page, { role });
   const ago = (days: number) => new Date(now - days * DAY).toISOString();
   const emailed: Partial<SalesActivity> = { tries: 1, emails: 1, contactedAt: ago(5), lastTryAt: ago(5), latest: { kind: "email", note: "", at: ago(5) }, reached: "contacted" };
   const people = [
@@ -213,7 +218,7 @@ async function salesPeople(page: Page) {
     }
     return route.fulfill({ json: { person: people[index], log: [], moves: [], marks: [] } });
   });
-  return { changes, people };
+  return { changes, people, asked };
 }
 
 for (const vp of [
@@ -754,5 +759,32 @@ test.describe("the sales pipeline with a mouse at 1280×900", () => {
     await expect(contacted.getByText("Night Market")).toBeHidden();
     await expect.poll(() => changes).toEqual([{ stage: "talking", step: "", was: { stage: "contacted", step: "" } }]);
     await expect(page.getByRole("dialog")).toBeHidden();
+  });
+});
+
+test.describe("the sales role at 1280×900", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("opens the sales tracker with Sales its only place, and no other admin page", async ({ page }) => {
+    const { asked } = await salesPeople(page, "sales");
+    await page.goto("/admin/sales?view=pipeline");
+    await expect(page.getByRole("region", { name: /^Contacted/ }).getByText("Night Market")).toBeVisible({ timeout: 30_000 });
+    // The places, in the tab strip and the sidebar (collapsed on this page, and the strip hidden at this width): Sales alone.
+    const places = page.locator('nav[aria-label="Admin"] a');
+    await expect(places).not.toHaveCount(0);
+    expect(new Set(await places.evaluateAll((links) => links.map((link) => link.getAttribute("href"))))).toEqual(new Set(["/admin/sales"]));
+    // The header's way in is Sales, not Admin.
+    const [header] = await page.getByRole("navigation", { name: "Primary" }).all();
+    await expect(header.getByRole("link", { name: "Sales" })).toHaveAttribute("href", "/admin/sales");
+    await expect(header.getByRole("link", { name: "Admin" })).toHaveCount(0);
+
+    for (const path of ["/admin", "/admin/events", "/admin/organisers"]) {
+      await page.goto(path);
+      await expect(page.getByRole("alert").filter({ hasText: "sales tracker only" })).toHaveText("Your account has access to the sales tracker only.", { timeout: 30_000 });
+      await expect(page.locator('nav[aria-label="Admin"]')).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Open the sales tracker" })).toHaveAttribute("href", "/admin/sales");
+    }
+    // Nothing of the admin's was asked for: only the sales tracker's API.
+    expect(asked.filter((path) => path.startsWith("/api/admin/") && !path.startsWith("/api/admin/sales/"))).toEqual([]);
   });
 });

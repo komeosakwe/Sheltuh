@@ -1191,11 +1191,14 @@ after the fact, and a few kinds go to the review queue first.
   - An organiser's draft (or rejected) event: `POST /events/{id}/publish`
     → `published`, or → `pending_review` when an exception below applies
     (the response's `status` says which). It needs a confirmed venue
-    location first (409 `location_required`; see "Venue location"), and a
-    profile picture (below).
+    location first (409 `location_required`; see "Venue location"), a
+    profile picture (below), and, unless it has been published before,
+    what a listing needs (400 `listing_incomplete`; see "Listing
+    requirements").
   - `POST /events/{id}/submit` (always → `pending_review`) is kept for the
     previous editor and the deploy window, unchanged apart from
-    `location_required` and the profile picture (see "Not built yet").
+    `location_required`, the profile picture and what a listing needs (see
+    "Not built yet").
   - Admins: `pending_review` → `published` (approve) or `rejected`;
     `published` → draft (unpublish, with an optional reason); an admin's
     create or edit can publish directly ("Admin authoring"); a takedown
@@ -1689,6 +1692,94 @@ sends a non-empty one is a 503 `code: "listing_fields_unavailable"` with
 fieldErrors on each, nothing saved (the database's earlier functions would
 drop the keys, and its live edit refuses them); one that only clears them
 saves without them. `tests/server/event-listing-fields-before-migration.test.ts`.
+
+### Listing requirements
+
+What an organiser's event needs before it's published or sent for review
+(SEO round 3, owner decision; `lib/listing-requirements.ts`, shared by the
+API and the editor): a **summary**, **access details**, an **About** (the
+description) of at least 50 words, and an **age limit** (any value,
+All ages included).
+
+- **The API** (`lib/server/listing-refusal.ts` `refuseIncompleteListing`,
+  the source of truth): the organiser's `POST /events/{id}/publish` and
+  `POST /events/{id}/submit` of a **draft or rejected** event, after who
+  may and whose event and after the profile picture, before the database
+  call: 400 `code: "listing_incomplete"`, "Add the missing details before
+  you publish.", fieldErrors on each missing field ("Add a one-line
+  summary.", "Add the access details.", "Write at least 50 words about the
+  event (you have N).", "Choose an age limit."), nothing written. Like the
+  profile picture, **no migration** and nothing already live is touched: a
+  repeat publish of a live event is still the 200, live edits never need
+  them, and saving a draft never does. **Admins are exempt**: admin
+  authoring's create or edit with `publish`, and approving an event already
+  waiting for review (sent before the rule).
+- **Published before: exempt** (decision, 31 Dec 2026). An event with an
+  `approved` entry in its moderation log (published by an admin's approval,
+  the organiser's own publish or admin authoring; `EventRecord.ticketingLocked`,
+  `lib/server/records.ts` `EVER_APPROVED_COLUMN`, which every organiser's
+  and admin's read of the event has) goes back up without them, through
+  publish or submit: after an admin's unpublish, or its organiser's takedown
+  and reinstatement (there's no organiser unpublish). Nothing already live
+  is touched, and a legacy event with orders and no age limit couldn't choose
+  a stricter one (409 `age_restriction_tightened`), so it could only go back
+  up by wrongly saying All ages. `publishedBefore` in
+  `lib/listing-requirements.ts` is the one rule; `listingRequirementErrors`
+  asks nothing then (`publishedBefore: true`), for the API and the editor
+  alike. A rejected event that was never published still needs them. No
+  migration: the log entry is the evidence.
+- **Words** (`wordCount`): what `Intl.Segmenter` (word granularity, the
+  default locale) calls word-like, counted on the plain text (bold, italic
+  and underline markers removed), so Japanese, Chinese and Thai, written
+  without spaces, are counted by their words. Words joined by a hyphen alone
+  ("all-ages") count once; an apostrophe never splits one. Punctuation and
+  emoji alone aren't words. Without `Intl.Segmenter`: runs of letters or
+  digits, apostrophes and hyphens inside them included. The browser's and
+  Node's word breakers can differ on a rare word; the API's count decides.
+- **Blank** is as the API stores the summary and access details
+  (`isBlankShortText`, `lib/before-you-go.ts`): only spaces or invisible
+  characters (a zero-width space, say) is missing, in the editor too.
+- **Before the listing fields' migration** the summary and access details
+  can't be stored, so they aren't asked for (the API reads
+  `listingFieldsReady`; the editor after a 503
+  `listing_fields_unavailable`): About and the age limit still are.
+- **The editor** (`components/dashboard/EventEditor.tsx`,
+  `components/dashboard/editor/ListingFields.tsx`): Summary (one line, a
+  counter to 100 characters) under the title, the description (labelled
+  "Description", with a word count shown "14/50 words" and read "14 of 50
+  words" with the field) after it, and a "Good to know" card (Access
+  details with a counter to 300, then Age limit) before the venue; the
+  Manage page has the same fields in its Event page, the age limit in its
+  own place. **One order everywhere**: Summary, Description, Access
+  details, Age limit (the fields, the error summary, which is focused
+  first, Check it and the Manage Publish panel). Admins, a live
+  event's edits, and an event published before, see the fields without
+  "Needed to publish." (nor About's "/50" count) and are never stopped. Publish now and Submit for review check the same rule first:
+  each missing field says so, in the error summary too, the first is
+  focused, nothing is sent, and the line by the buttons says "Not
+  published yet. Fix the N things below." ("Not sent yet. …" when it was
+  going to review); the steps' Check it has a Good to know row, and the
+  Manage Publish panel lists each one with the way to it. The API's 400 is
+  shown the same way, by the fields it names.
+- **A 503 `listing_fields_unavailable`** (the database is older than the
+  code): "Nothing was saved: the summary and access details can't be saved
+  yet. What you typed is still here. Save again to save everything else."
+  Both fields keep what was typed and drop "Needed to publish.", each says
+  "We can't save this yet, and you can publish without it. Copy it
+  somewhere if you want to keep it. It's lost when you leave this page.",
+  and every save after it (the page stays open) leaves them out.
+- **Event photo at least 720 px wide**, organisers in the web editor only
+  (`MIN_POSTER_WIDTH`, `lib/image.ts` `prepareEventImage`'s `minWidth`):
+  "This photo is too small. Choose one at least 720 pixels wide.", said at
+  once (an alert), checked before upload; a wider one
+  is never shrunk below 720 px. The API doesn't refuse narrower photos
+  (admins, the app, and the upload tests' small fixtures), and photos
+  already saved are untouched. A server check in
+  `lib/server/event-image.ts` is a possible follow-up.
+- **Duplicate** copies the summary, access details and age limit with the
+  rest of the event page.
+- **Postcode** isn't asked for in the editor yet (owner, SEO round 3: "no
+  postcode yet"); the API takes it as before.
 
 ## Event categories
 
@@ -6908,10 +6999,30 @@ funding. Four views, kept in the address: Today (the day's targets and one
 queue, most urgent first), Pipeline (a board for each track), List (search and
 filters) and Numbers. Every admin sees the same people.
 
+- **The sales role.** An account with `app_metadata.role = "sales"` (granted
+  in the SQL editor, docs/supabase-setup.md, "Give someone the sales role")
+  uses the tracker as an admin does and nothing else. `requireSalesOrAdmin`
+  (`lib/server/auth.ts`) guards only `/api/admin/sales/*`; every other admin
+  route keeps `requireAdmin` (403 for it), and nothing else reads
+  `Caller.isSales` (tests/server/sales-role.test.ts holds the list). In the
+  browser `AdminShell` frames `/admin/sales` and the pages under it for the
+  role, with Sales as the only place, and refuses every other admin page as
+  it does a member's. What it can't do there: search organisers to link an
+  account, open one, or link one by id (403: a linked account shows its
+  ticket sales; an admin links them, and it can unlink), give a new email
+  address, main or other, to someone it didn't add (403: Gmail reads an
+  address in a mailbox by who added the person, below; naming, swapping,
+  removing or clearing one is fine), see or answer an offer from "found in
+  Gmail" that wasn't found in a mailbox it linked (not listed; answering one is
+  404), and disconnect a mailbox someone else linked (404). It counts as the team: it
+  can own people and is listed with the admins as an owner
+  (`SALES_TEAM`, `handlers/sales-board.ts`; the board's field is still
+  `admins`). It gets no review emails (`adminReviewRecipients` is admins only).
 - **Tables** (`20261229000200_sales_crm.sql`): `private.sales_people`,
   `private.sales_log` (what happened, by hand) and `private.sales_targets`.
   RLS on, no grants; read and written only by `/api/admin/sales*`
-  (`lib/server/handlers/sales.ts`), which `requireAdmin` guards.
+  (`lib/server/handlers/sales.ts`), which `requireSalesOrAdmin` guards (an
+  admin or the sales role, above).
 - **What's next** is worked out, not stored (`stepFor`): a date someone set or
   a reply first, then a follow-up on day 4 and day 11, then stop. A day's
   target counts people first contacted that day in Melbourne, once each. An
@@ -7033,6 +7144,17 @@ filters) and Numbers. Every admin sees the same people.
 - **Personal details:** names and work contact details of people we approach.
   Deleting a person (`private.delete_sales_person`) deletes their history and
   any offer of them from Gmail. Nothing is deleted by itself.
+- **Who added and deleted whom** (`20270106000000_sales_people_history.sql`):
+  `private.sales_people_history` keeps one row for each person added (a
+  trigger, `sales_people_added`, by `created_by`, however they were added) and
+  each deleted (`private.delete_sales_person(person, by)`, in the same
+  transaction as the deletion; `lib/server/sales-history.ts`): when, by which
+  account, their track and a keyed hash of their main address
+  (`private.sales_address_hash`), never the address or a name. It's never
+  changed or removed (a trigger refuses both) and no API reads it: the owner
+  reads it in the SQL editor. The one-argument `delete_sales_person`, which the
+  code from before it calls, records a deletion by nobody known. Without that
+  migration people are deleted as before and nothing is recorded (logged once).
 - **What outlives a deletion** is a hash of the address, in
   `private.sales_found` (`20261229000400_sales_mail_privacy.sql`), so Gmail
   doesn't offer them again. If they were marked do not contact it's marked
@@ -7096,10 +7218,23 @@ the week's counts and the cron does nothing.
   sales emails sent from the `SMTP_USER` mailbox with another mail app aren't
   counted, as they look like the site's; and an out-of-office reply without the
   usual headers counts as a reply until Claude sorts it.
+- **Whose emails a mailbox is read for** (`searchedIn`,
+  `lib/server/sales-sync.ts`): by who added each person (`created_by`), as
+  they are at the time of the run. A mailbox is searched for someone its
+  linker (`connected_by`) added, and, when an admin linked it, for anyone an
+  admin added. So a sales account's people are read only in its own mailbox,
+  and an admin's mailbox is never read for an address a sales account chose:
+  only an admin, or whoever added someone, can give them a new address
+  (`mayGiveAddress`, `handlers/sales.ts`). That covers the cron and the runs
+  straight after linking or adding someone from "found in Gmail". Logging, bounces and Claude's sorting all go by it. Someone whose
+  adder is no longer on the team (another role, banned, deleted, or gone so
+  `created_by` is null) isn't read in any mailbox, and a mailbox whose linker
+  isn't on the team isn't opened at all: disconnect it, or it shows as not
+  read for over an hour (below).
 - **Each run** (`runSalesMail`, `lib/server/sales-sync.ts`; the `sales-mail`
   cron, and right after linking) takes one mailbox at a time under a lease:
-  1. logs emails to and from the addresses in the tracker (a year back the
-     first time), matched on the headers, once per person by Message-ID
+  1. logs emails to and from the addresses in the tracker it's read for (a
+     year back the first time), matched on the headers, once per person by Message-ID
      (`private.log_sales_mail`), and moves the person on. An email to several
      of them is logged for each, and counts as one in the week's total. An
      entry logged by hand takes on its email instead of being counted twice;
@@ -7114,7 +7249,11 @@ the week's counts and the cron does nothing.
   4. has Claude look at the start of sent emails (90 days back the first time,
      or from when it was linked for the `SMTP_USER` mailbox) to one person who isn't in the tracker, and offers the sales ones under
      "found in Gmail". Members, buyers and organisers are never looked at.
-     Someone added from there has their emails read straight away.
+     Someone added from there has their emails read straight away. An admin
+     sees and answers every offer; a sales account only those found in a
+     mailbox it linked (`offersOnlyFrom`, `handlers/sales-mail.ts`: the list,
+     and so its count, leaves the others out, and answering one is 404), as
+     an offer sums up someone's sent email.
 - **A lot of mail** is read the oldest first, in stretches of at most 100
   emails (`readSince`). Each finished stretch moves the person's
   `sales_mail_checks.checked_at`, or the mailbox's `searched_at` for sent mail,

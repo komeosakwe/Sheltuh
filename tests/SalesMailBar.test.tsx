@@ -12,7 +12,7 @@ const api = vi.hoisted(() => ({ startSalesMailbox: vi.fn(), connectSalesMailbox:
 vi.mock("@/lib/api/sales", () => api);
 
 const TODAY = "2027-01-06"; // a Wednesday
-const BOX = { id: "b1", email: "sales@sheltuh.test", problem: null, checkedAt: "2027-01-06T01:00:00Z", stale: false };
+const BOX = { id: "b1", email: "sales@sheltuh.test", problem: null, checkedAt: "2027-01-06T01:00:00Z", stale: false, connectedBy: "admin-1" };
 const FOUND = { id: "f1", email: "kim@brew.test", name: "Kim", org: "Brew Co", track: "sponsor" as const, summary: "Asked them to sponsor an event" };
 /** Both ends of Today's Gmail, and the sheets they open. */
 function Mail({ mail }: { mail: SalesMailStatus }) {
@@ -37,9 +37,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const show = (mail: Partial<SalesMailStatus> = {}) =>
+const show = (mail: Partial<SalesMailStatus> = {}, auth = fakeAuthValue({ isAdmin: true })) =>
   render(
-    <FakeAuthProvider value={fakeAuthValue({ isAdmin: true })}>
+    <FakeAuthProvider value={auth}>
       <Mail mail={{ sorting: true, sortingDownSince: null, mailboxes: [], found: [], ...mail }} />
     </FakeAuthProvider>,
   );
@@ -68,6 +68,22 @@ describe("sales emails on the page", () => {
     // Google couldn't be told: the admin has to.
     expect(screen.getByRole("alert").textContent).toContain("We’ve stopped reading sales@sheltuh.test, but Google still lists our access.");
     expect(screen.getByRole("link").getAttribute("href")).toBe("https://myaccount.google.com/connections");
+  });
+
+  it("the sales role disconnects only the mailbox it linked; an admin any (the API refuses the rest)", async () => {
+    const theirs = { ...BOX, id: "b2", email: "dana@sheltuh.test", connectedBy: "sales-1" };
+    show({ mailboxes: [BOX, theirs] }, fakeAuthValue({ userId: "sales-1", isSales: true }));
+    await press("Gmail settings");
+    expect(screen.queryByRole("button", { name: "Disconnect sales@sheltuh.test" })).toBeNull();
+    expect(screen.getByText("sales@sheltuh.test")).toBeTruthy();
+    await press("Disconnect dana@sheltuh.test");
+    await press("Press again to disconnect dana@sheltuh.test");
+    expect(api.disconnectSalesMailbox).toHaveBeenCalledWith("b2", expect.any(Function));
+    cleanup();
+    show({ mailboxes: [BOX, theirs] }, fakeAuthValue({ userId: "admin-2", isAdmin: true }));
+    await press("Gmail settings");
+    expect(screen.getByRole("button", { name: "Disconnect sales@sheltuh.test" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Disconnect dana@sheltuh.test" })).toBeTruthy();
   });
 
   it("says when a mailbox hasn't had a good check for a while, and not before", async () => {

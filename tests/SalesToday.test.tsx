@@ -177,7 +177,7 @@ describe("Gmail", () => {
   });
 
   it("is a line at the foot when all is well, and settings from there", async () => {
-    await show([REPLY], { mail: mail({ mailboxes: [{ id: "b", email: "sales@sheltuh.test", problem: null, checkedAt: "2027-01-19T22:10:00Z", stale: false }] }) });
+    await show([REPLY], { mail: mail({ mailboxes: [{ id: "b", email: "sales@sheltuh.test", problem: null, checkedAt: "2027-01-19T22:10:00Z", stale: false, connectedBy: null }] }) });
     expect(screen.getByText(/^Gmail last checked 9:10\s?am$/)).toBeInTheDocument();
     await press("Gmail settings");
     expect(screen.getByRole("dialog", { name: "Gmail" })).toBeInTheDocument();

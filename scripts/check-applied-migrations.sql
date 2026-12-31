@@ -15,7 +15,7 @@
 -- that every file has a row: add one here with every new migration.
 
 with fn as (
-  select p.proname, p.prosrc, p.proargnames
+  select p.proname, p.prosrc, p.proargnames, p.pronargs
     from pg_proc p
    where p.pronamespace = to_regnamespace('private')
 ),
@@ -506,6 +506,12 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'create_event_draft' and prosrc like '%accessDetails%')
       and exists (select 1 from fn where proname = 'edit_event_draft' and prosrc like '%accessDetails%')
       and exists (select 1 from fn where proname = 'admin_edit_event' and prosrc like '%accessDetails%')
-      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%accessDetails%'))
+      and exists (select 1 from fn where proname = 'organiser_edit_live_event' and prosrc like '%accessDetails%')),
+    ('20270106000000', 'sales_people_history',
+      to_regclass('private.sales_people_history') is not null
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_added')
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people_history') and tgname = 'sales_people_history_kept')
+      and to_regprocedure('private.delete_sales_person(uuid, uuid)') is not null
+      and exists (select 1 from fn where proname = 'delete_sales_person' and pronargs = 1 and prosrc like '%p_person_id, null%'))
   ) as m(version, file, applied)
  order by version;

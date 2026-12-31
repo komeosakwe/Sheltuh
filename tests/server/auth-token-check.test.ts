@@ -22,9 +22,25 @@ describe("tokenChecks", () => {
     const checks = checksWith(
       json(200, { id: "u1", email: "mia@example.com", email_confirmed_at: "2026-10-01T00:00:00Z", app_metadata: { role: "admin" } }),
     );
-    const caller = { userId: "u1", email: "mia@example.com", emailVerified: true, isAdmin: true };
+    const caller = { userId: "u1", email: "mia@example.com", emailVerified: true, isAdmin: true, isSales: false };
     expect(await checks.checkAccessToken("t")).toEqual(caller);
     expect(await checks.verifyAccessToken("t")).toEqual(caller);
+  });
+
+  it.each([
+    ["sales", { isAdmin: false, isSales: true }],
+    ["admin", { isAdmin: true, isSales: false }],
+    ["Sales", { isAdmin: false, isSales: false }],
+    [undefined, { isAdmin: false, isSales: false }],
+  ])("app_metadata role %s is the sales role only when it's exactly `sales`", async (role, expected) => {
+    const checks = checksWith(json(200, { id: "u1", email: "sam@example.com", email_confirmed_at: "2026-10-01T00:00:00Z", app_metadata: role ? { role } : {} }));
+    expect(await checks.checkAccessToken("t")).toMatchObject(expected);
+    expect(await checks.verifyAccessToken("t")).toMatchObject(expected);
+  });
+
+  it("user_metadata (which the person can set themselves) never gives a role", async () => {
+    const checks = checksWith(json(200, { id: "u1", email: "sam@example.com", app_metadata: {}, user_metadata: { role: "sales" } }));
+    expect(await checks.checkAccessToken("t")).toMatchObject({ isAdmin: false, isSales: false });
   });
 
   it.each([

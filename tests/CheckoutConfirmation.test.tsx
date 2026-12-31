@@ -318,7 +318,10 @@ describe("CheckoutConfirmation", () => {
   });
 
   it("for an event that's no longer listed, keeps the tickets and QRs but shows the support line instead of its date and venue", async () => {
-    // A buggy or older response that still carried details must not show them either.
+    // A buggy or older response that still carried details must not show them either. The clock is pinned before the
+    // event's year, so the check-in line ("Sat 6 Mar 2027, …") can't be mistaken for the event's date.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-01T00:00:00.000Z"));
     getOrderBySession.mockResolvedValue({ ...WITH_DETAILS, eventListed: false });
     render(<CheckoutConfirmation />);
     expect(await screen.findByRole("img", { name: "QR code for ticket 7KQM-2HXD" })).toBeInTheDocument();

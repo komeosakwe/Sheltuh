@@ -202,6 +202,7 @@ describe("Data API lock-out", () => {
       { table_name: "sales_marks", rls: true },
       { table_name: "sales_moves", rls: true },
       { table_name: "sales_people", rls: true },
+      { table_name: "sales_people_history", rls: true },
       { table_name: "sales_person_emails", rls: true },
       { table_name: "sales_targets", rls: true },
       { table_name: "social_suspensions", rls: true },

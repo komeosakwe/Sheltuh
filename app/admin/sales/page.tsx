@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import AdminPage from "@/components/admin/AdminPage";
+import SalesAdminPage from "@/components/admin/sales/SalesAdminPage";
 import SalesCrm from "@/components/admin/sales/SalesCrm";
 import { LoadingState } from "@/components/ui/ProgressLoader";
 
@@ -10,9 +10,9 @@ export default function AdminSalesPage() {
   return (
     <Suspense
       fallback={
-        <AdminPage crumbs={[{ href: "/admin", label: "Admin" }]} title="Sales" spacing={24}>
+        <SalesAdminPage title="Sales" spacing={24}>
           <LoadingState text="Loading sales…" />
-        </AdminPage>
+        </SalesAdminPage>
       }
     >
       <SalesCrm />

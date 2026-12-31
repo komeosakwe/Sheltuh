@@ -29,9 +29,9 @@ import {
   type SalesWhose,
 } from "@/lib/sales";
 import { adminListHref } from "../admin-list-url";
-import AdminPage from "../AdminPage";
 import { adminButtonClass, AdminEmpty, adminTextButtonClass, T } from "../admin-ui";
 import SalesAddSheet from "./SalesAddSheet";
+import SalesAdminPage from "./SalesAdminPage";
 import SalesDiscard, { type TypedPart } from "./SalesDiscard";
 import type { EmailDraft } from "./SalesEmailWriter";
 import SalesList from "./SalesList";
@@ -722,8 +722,7 @@ export default function SalesCrm() {
   }
 
   return (
-    <AdminPage
-      crumbs={[{ href: "/admin", label: "Admin" }]}
+    <SalesAdminPage
       title="Sales"
       spacing={24}
       action={
@@ -871,6 +870,6 @@ export default function SalesCrm() {
           />
         </>
       )}
-    </AdminPage>
+    </SalesAdminPage>
   );
 }

@@ -75,6 +75,24 @@ const mayBeRead = (others: boolean) => `p.stage <> 'won' and not p.do_not_contac
 const addressesOf = (others: boolean) => `array(select a from (select p.email as a where p.email <> ''
   ${others ? "union select e.email from private.sales_person_emails e where e.person_id = p.id" : ""}) x where a not like $2 order by a)`;
 
+/** SQL: account `u` is on the sales team now: an admin or the sales role, not banned, not deleted. */
+const ON_TEAM = (u: string) => `(${u}.raw_app_meta_data ->> 'role' in ('admin', 'sales')
+  and (${u}.banned_until is null or ${u}.banned_until <= now()) and ${u}.deleted_at is null)`;
+
+/**
+ * SQL: whether person `p` is searched for in mailbox `box` (a parameter). Only
+ * by who added them: someone a mailbox's linker added, or, in a mailbox an
+ * admin linked, someone an admin added. Both are who they are now, so a
+ * person added by someone no longer on the team is read nowhere, and nothing
+ * in a mailbox whose linker isn't on it any more. A sales account can't have
+ * an admin's mailbox read for an address of its choosing: an address on
+ * someone else's person is an admin's to give (./handlers/sales-emails.ts).
+ */
+export const searchedIn = (box: string) => `exists (select 1 from private.sales_mailboxes b
+  join auth.users l on l.id = b.connected_by join auth.users c on c.id = p.created_by
+  where b.id = ${box} and ${ON_TEAM("l")} and ${ON_TEAM("c")}
+    and (c.id = l.id or (l.raw_app_meta_data ->> 'role' = 'admin' and c.raw_app_meta_data ->> 'role' = 'admin')))`;
+
 /** How a sorted reply starts in the history. */
 const LABEL_WORDS: Record<ReplyLabel, string> = {
   interested: "Interested",
@@ -158,14 +176,18 @@ async function readMailboxes(deps: Deps, run: SalesMailRun): Promise<void> {
   if (!mail) return;
   const stopAt = Date.now() + SALES_MAIL_RUN.budgetMs;
   // leased_until is when each was last let go: checked_at would keep one that never finishes at the front.
+  // Not one whose linker has left the team: nothing in it is read until it's linked again.
   const boxes = await deps.db.query<{ id: string }>(
-    `select id from private.sales_mailboxes where problem is distinct from 'reconnect' order by leased_until nulls first, checked_at nulls first`,
+    `select b.id from private.sales_mailboxes b join auth.users l on l.id = b.connected_by
+      where b.problem is distinct from 'reconnect' and ${ON_TEAM("l")}
+      order by b.leased_until nulls first, b.checked_at nulls first`,
   );
   for (const { id } of boxes) {
     if (Date.now() >= stopAt) break;
     const [box] = await deps.db.query<Box>(
-      `update private.sales_mailboxes set leased_until = now() + interval '3 minutes'
+      `update private.sales_mailboxes b set leased_until = now() + interval '3 minutes'
         where id = $1 and (leased_until is null or leased_until <= now())
+          and exists (select 1 from auth.users l where l.id = b.connected_by and ${ON_TEAM("l")})
        returning id, email, refresh_token_encrypted as token, checked_at, searched_at, sorting_failed_since, connected_at`,
       [id],
     );
@@ -373,11 +395,11 @@ class MailboxReader {
     );
   }
 
-  /** Emails to and from people in the tracker. False when some are left to read. */
+  /** Emails to and from the people in the tracker this mailbox is searched for (searchedIn). False when some are left to read. */
   async logPeople(): Promise<boolean> {
     const own = `%@${ownDomain(this.deps.siteUrl())}`;
     const found = await this.deps.db.query<Person>(
-      `with a as (select p.id, ${addressesOf(this.others)} as addresses from private.sales_people p)
+      `with a as (select p.id, ${addressesOf(this.others)} as addresses from private.sales_people p where ${searchedIn("$1")})
        select a.id, a.addresses, array_to_string(a.addresses, ' ') as key,
               case when c.email = array_to_string(a.addresses, ' ') then c.checked_at end as since
          from a
@@ -451,16 +473,17 @@ class MailboxReader {
     );
   }
 
-  /** Our emails that didn't arrive. False when some are left to read. */
+  /** Our emails that didn't arrive, to people this mailbox is searched for. False when some are left to read. */
   async logBounces(): Promise<boolean> {
     const since = (this.box.checked_at ? Number(this.box.checked_at) : Date.now() - 30 * 86_400_000) - OVERLAP_MS;
     return this.readSince("from:mailer-daemon", since, async (mails) => {
       for (const mail of mails) {
         if (mail.sent || !BOUNCES_FROM.includes(mail.from) || mail.failed.length === 0) continue;
         const people = await this.deps.db.query<{ id: string; email: string }>(
-          `select id, email from private.sales_people where email <> '' and email = any($1::text[])
-           ${this.others ? "union select person_id, email from private.sales_person_emails where email = any($1::text[])" : ""}`,
-          [mail.failed],
+          `select p.id, p.email from private.sales_people p where p.email <> '' and p.email = any($1::text[]) and ${searchedIn("$2")}
+           ${this.others ? `union select e.person_id, e.email from private.sales_person_emails e join private.sales_people p on p.id = e.person_id
+                              where e.email = any($1::text[]) and ${searchedIn("$2")}` : ""}`,
+          [mail.failed, this.box.id],
         );
         for (const person of people) {
           // Of something we wrote them: the site's emails can bounce here too.
@@ -498,7 +521,7 @@ class MailboxReader {
     const entries = await this.deps.db.query<{ id: string; gmail_id: string; addresses: string[] }>(
       `select l.id, l.gmail_id, ${addressesOf(this.others)} as addresses from private.sales_log l join private.sales_people p on p.id = l.person_id
         where l.unsorted and not l.removed and l.mailbox_id = $1 and l.sort_tries < ${MAX_SORT_TRIES}
-          and ${mayBeRead(this.others)}
+          and ${mayBeRead(this.others)} and ${searchedIn("$1")}
         order by l.created_at desc limit $3`,
       [this.box.id, "", SALES_MAIL_RUN.replies],
     );
@@ -511,8 +534,8 @@ class MailboxReader {
       // Counted before it's opened: one that stops the whole run is given up on too. And only if it may still be read.
       const mayRead = await this.deps.db.query(
         `update private.sales_log l set sort_tries = l.sort_tries + 1 from private.sales_people p
-          where l.id = $1 and l.unsorted and not l.removed and p.id = l.person_id and ${mayBeRead(this.others)} returning l.id`,
-        [entry.id],
+          where l.id = $1 and l.unsorted and not l.removed and p.id = l.person_id and ${mayBeRead(this.others)} and ${searchedIn("$2")} returning l.id`,
+        [entry.id, this.box.id],
       );
       if (mayRead.length === 0) return;
       try {
