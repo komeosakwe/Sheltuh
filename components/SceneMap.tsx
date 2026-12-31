@@ -815,6 +815,7 @@ function SceneMapView({
 
           {filtered.length === 0 ? (
             <EmptyState
+              voice
               title="No events match your filters"
               action={<Button onClick={resetFilters}>Broaden search</Button>}
             />
@@ -866,8 +867,11 @@ function SceneMapView({
                   {/* Desktop: the selected event over the map's lower-left corner (phones get the bottom card below). */}
                   {selectedEvent && (
                     <SceneMapEventCard
+                      // A new card for each pin chosen, so each one grows out of its own pin.
+                      key={selectedEvent.id}
                       variant="overlay"
                       event={selectedEvent}
+                      pinFor={() => mapFocusTarget(mapPaneRef.current, selectedEvent.id)}
                       findSuburb={findSuburb}
                       detailsHref={`/events/${selectedEvent.slug}`}
                       onDismiss={handleDismiss}
@@ -989,9 +993,11 @@ function SceneMapView({
           {/* Mobile map view only: a compact, dismissible summary for the selected event, since the highlighted list row isn't visible there. */}
           {selectedEvent && mobileView === "map" && (
             <SceneMapEventCard
+              key={selectedEvent.id}
               ref={sheetRef}
               variant="sheet"
               event={selectedEvent}
+              pinFor={() => mapFocusTarget(mapPaneRef.current, selectedEvent.id)}
               findSuburb={findSuburb}
               detailsHref={`/events/${selectedEvent.slug}`}
               onDismiss={handleDismiss}
