@@ -43,6 +43,11 @@ export interface SitemapEntries {
   events: readonly SitemapPage[];
   /** Approved organisers with at least one published event, by id. */
   organisers: readonly SitemapPage[];
+  /**
+   * The city pages to list (/melbourne, /melbourne/art: lib/city-pages.ts), each one known to have enough
+   * upcoming events (lib/server/city-pages.ts indexableCityPaths); none when absent.
+   */
+  cityPaths?: readonly string[];
 }
 
 /**
@@ -60,6 +65,7 @@ export function buildSitemap(origin: string | undefined, entries: SitemapEntries
   return [
     ...SITEMAP_STATIC_PATHS.map((path) => page(path)),
     ...LISTING_PAGE_PATHS.map((path) => page(path)),
+    ...(entries.cityPaths ?? []).map((path) => page(path)),
     ...entries.events.map(({ key, lastModified }) => page(`/events/${encodeURIComponent(key)}`, lastModified)),
     ...entries.organisers.map(({ key, lastModified }) => page(`/organisers/${encodeURIComponent(key)}`, lastModified)),
   ];

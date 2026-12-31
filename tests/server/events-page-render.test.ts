@@ -9,7 +9,7 @@ import { listPublicEvents } from "@/lib/server/handlers/public-events";
 import { EVENTS_FEED_TAG } from "@/lib/server/deps";
 import { FEED_CACHE_SECONDS, FEED_CACHE_VERSION, FEED_MAX_AGE_MS, readEventsFirstPage, readLiveEventsPage } from "@/lib/server/events-page";
 import { SITE_URL, TestApi } from "./helpers/api";
-import { approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { approvedOrganiser, draftEvent, publishedEvent, signUpAdmin, suburbPin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 /**
@@ -138,6 +138,25 @@ describe("readEventsFirstPage: the /events page's server-side read", () => {
     const answer = await api.call(listPublicEvents, { query: { upcoming: "1" } });
     expect(read.items).toEqual(JSON.parse(JSON.stringify((answer.body as { items: PublicEvent[] }).items)));
     expect(read.items.map((item) => item.eventId)).toEqual([upcoming.eventId]);
+  });
+
+  it("in one city (a city page): the feed's request with that city, only the city's upcoming events", async () => {
+    const melbourne = await publishedEvent(api, organiser, admin, { title: "In Melbourne", ...inDays(10) });
+    await publishedEvent(api, organiser, admin, {
+      title: "In Sydney",
+      suburb: "Newtown",
+      state: "NSW",
+      timeZone: "Australia/Sydney",
+      location: suburbPin("Newtown", "NSW"),
+      ...inDays(11),
+    });
+    const read = await readEventsFirstPage("all", "all", true, deps, "melbourne");
+    const answer = await api.call(listPublicEvents, { query: { upcoming: "1", city: "melbourne" } });
+    expect(read.items).toEqual(JSON.parse(JSON.stringify((answer.body as { items: PublicEvent[] }).items)));
+    expect(read.items.map((item) => item.eventId)).toEqual([melbourne.eventId]);
+    expect((await readEventsFirstPage("all", "all", true, deps, "perth")).items).toEqual([]);
+    // No city: both.
+    expect((await readEventsFirstPage("all", "all", true, deps)).items).toHaveLength(2);
   });
 
   it("a failed read throws (so it's never cached), and the page's read is then null, logged without details", async () => {

@@ -3,6 +3,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { after } from "next/server";
 import Stripe from "stripe";
 import { SUPPORT_EMAIL } from "@/lib/contact";
+import { CITY_ROUTES } from "@/lib/city-pages";
 import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
 import { parseAdminNotifyEmails } from "./admin-review-email";
 import { tokenChecks, type VerifyAccessToken } from "./auth";
@@ -360,6 +361,8 @@ export function getDeps(): Deps {
         revalidatePath("/", "page");
         // And each Australia page (/art, /free: lib/listing-pages.ts), each its own static route.
         for (const path of LISTING_PAGE_PATHS) revalidatePath(path, "page");
+        // And each city page (/melbourne, /melbourne/[category]: lib/city-pages.ts).
+        for (const route of CITY_ROUTES) revalidatePath(route, "page");
         // So is /events' first page (lib/server/events-page.ts): dropped at once, so the next visit reads it afresh.
         revalidateTag(EVENTS_FEED_TAG, { expire: 0 });
       } catch (err) {

@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import robots from "@/app/robots";
 import sitemap, { revalidate } from "@/app/sitemap";
+import { CITY_PAGE_PATHS } from "@/lib/city-pages";
 import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
 import { getUpcomingEvents } from "@/lib/data";
 import { buildRobots, ROBOTS_ALLOW_API, ROBOTS_DISALLOW } from "@/lib/robots";
@@ -177,6 +178,10 @@ describe("sitemap.xml", () => {
       expect(existsSync(path.join(root, "app", page, "page.tsx")), page).toBe(true);
       expect(allowed(page), page).toBe(true);
     }
+  });
+
+  it("every city page is crawlable (lib/city-pages.ts; one with too few events is noindex, follow, never disallowed)", () => {
+    for (const page of CITY_PAGE_PATHS) expect(allowed(page), page).toBe(true);
   });
 
   it("is empty without a configured origin: a sitemap can't hold relative addresses", () => {

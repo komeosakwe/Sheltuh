@@ -1726,6 +1726,35 @@ Music and Pop Ups kept their old values, so stored events and
   slug, and `/whats-on` to `/events`; any other `/whats-on` address is a
   404. `/events?category=` still works.
 
+- **City pages**: each Australia page again for each city with pages
+  (`lib/cities.ts`), plus the city's every-event page: `/melbourne`,
+  `/melbourne/art` … `/melbourne/free`, and the same for Sydney, Brisbane
+  and Perth (`lib/city-pages.ts`; 28 pages). Static folders
+  `app/{city}/page.tsx` and `app/{city}/[category]/page.tsx`
+  (`dynamicParams = false`, `generateStaticParams` the Australia pages'
+  slugs, so any other address under a city is a 404), `revalidate = 60`,
+  rendering `ListingPage` with `city`. Their words are worked out from the
+  Australia page's (or `/events`'): "Australia" swapped for the city in the
+  title and h1, "across Australia" for "in Melbourne" in the description,
+  and the intro after the city's line (`City.line`); a copy change there
+  carries over, and copy without those words throws at load. The listing is
+  upcoming only and in the city (`events.city`, the API's `city` filter) on
+  the first screen (the cached `/events` read, the city part of the
+  `unstable_cache` key) and on "Load more"; demo mode works the city out from
+  the sample events' pins (`cityAt`). Rows of links: the city's own category
+  pages (`CategoryLinks` with `city`), and "By city" (`CityLinks`: the same
+  page for Australia and each city, the current one `aria-current`), which
+  `/events` and the Australia pages show too, so every city page is linked
+  from a crawlable page. **Indexing**: a city page with fewer than 3 upcoming
+  events (cards, on its first screen: `lib/server/city-pages.ts`) is
+  `noindex, follow` and left out of the sitemap, decided on the page's own
+  read (shared with its metadata once per render; the sitemap reads the same
+  cached copies). Before `20270105000000_event_listing_fields.sql` the city
+  filter matches nothing, so every city page is noindex and unlisted. A read
+  that fails keeps the page indexable but out of the sitemap. In the Google
+  tag's allowlist (exact paths) and dropped from the cache with the event
+  pages (`revalidatePath` on `/{city}` and `/{city}/[category]`).
+
 - **Retired**: `workshop` and `theatre` (`RETIRED_EVENT_CATEGORIES`). Never
   dropped and no event rewritten. Not offered in any picker, filter, chip or
   search suggestion; an event that has one still shows its label

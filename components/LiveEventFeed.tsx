@@ -9,6 +9,7 @@ import { EmptyState, Notice } from "@/components/ui/Section";
 import EventFilterBar, { type PricingFilter } from "@/components/EventFilterBar";
 import NearbyResults, { NEAR_MAX_EVENTS } from "@/components/search/NearbyResults";
 import { listPublicEvents, type PublicEvent } from "@/lib/api/public-events";
+import type { CitySlug } from "@/lib/cities";
 import type { Locality } from "@/lib/location";
 import { FEED_EAGER_PHOTOS, FEED_MAX_AGE_MS, feedListParams, readPagesUntilNewCard, type LiveFeedInitial } from "@/lib/event-feed";
 import { onePerGroup } from "@/lib/event-group";
@@ -37,6 +38,8 @@ interface Props {
   pricingFixed?: boolean;
   /** An Australia page: upcoming events only, on every request ("Load more" and a filter change too). */
   upcomingOnly?: boolean;
+  /** A city page (/melbourne/art: lib/city-pages.ts): that city's events only, on every request, as upcomingOnly. */
+  city?: CitySlug;
   /**
    * The first page for the starting filters as the page's server render read it (/events, live:
    * lib/server/events-page.ts), so the cards are in the HTML: shown from the first paint, with no loading
@@ -75,6 +78,7 @@ export default function LiveEventFeed({
   categoryFixed = false,
   pricingFixed = false,
   upcomingOnly = false,
+  city,
   initialPage,
 }: Props) {
   // The server's copy (adapted once, as every load is) and the clock it was read against.
@@ -130,7 +134,7 @@ export default function LiveEventFeed({
   // or near a suburb, the soonest NEAR_MAX_EVENTS.
   const fetchPageWithNewCard = useCallback(
     async (cursor: string | undefined, shown: SheltuhEvent[], myRequestId: number): Promise<FetchResult | "stale"> => {
-      const filters = feedListParams({ category, pricing, onOrAfter, query, nearMode, upcomingOnly });
+      const filters = feedListParams({ category, pricing, onOrAfter, query, nearMode, upcomingOnly, city });
       if (nearMode) {
         // Near mode: read the soonest pages, then the results are ordered by distance.
         const items: PublicEvent[] = [];
@@ -154,7 +158,7 @@ export default function LiveEventFeed({
       if (page === "stale") return "stale";
       return { items: page.items, nextCursor: page.nextCursor, capped: false };
     },
-    [category, pricing, onOrAfter, query, nearMode, upcomingOnly],
+    [category, pricing, onOrAfter, query, nearMode, upcomingOnly, city],
   );
 
   const load = useCallback(

@@ -2,6 +2,7 @@ import { browserOptedOut, type OrganiserCtaLocation } from "@/lib/analytics";
 import { sanitizeUrl } from "@/lib/analytics-privacy";
 import { isApiConfigured } from "@/lib/api/client";
 import type { CustomerOrder } from "@/lib/api/types";
+import { CITY_PAGE_PATHS } from "@/lib/city-pages";
 import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
 import { orderFingerprint, orderIdInUrl, sha256Hex } from "@/lib/order-fingerprint";
 
@@ -81,6 +82,8 @@ const PUBLIC_PAGES: ReadonlySet<string> = new Set([
   "/organisers/apply",
   // The Australia pages (/art, /free: lib/listing-pages.ts), each a fixed address with nothing personal in it.
   ...LISTING_PAGE_PATHS,
+  // The city pages (/melbourne, /melbourne/art: lib/city-pages.ts), each exactly: nothing else under them loads it.
+  ...CITY_PAGE_PATHS,
 ]);
 /** /organisers/{segment} is an organiser's public page, except these. */
 const ORGANISER_PRIVATE = new Set(["join", "submit"]);

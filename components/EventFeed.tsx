@@ -6,6 +6,8 @@ import FeedLoading from "@/components/FeedLoading";
 import { useLoadingProgress } from "@/components/ui/ProgressLoader";
 import LiveEventFeed from "@/components/LiveEventFeed";
 import { isApiConfigured } from "@/lib/api/client";
+import type { CitySlug } from "@/lib/cities";
+import { isEventInCity } from "@/lib/city-pages";
 import { getEventCategories, getFeedEvents, getUpcomingEvents } from "@/lib/data";
 import type { DemoFeedInitial, EventFeedInitial } from "@/lib/event-feed";
 import type { CategoryFilter, PricingFilter } from "@/lib/event-filter-params";
@@ -31,6 +33,11 @@ interface FeedProps {
   /** An Australia page: upcoming events only, with no recently ended ones after them (and on "Load more"). */
   upcomingOnly?: boolean;
   /**
+   * A city page (/melbourne, /melbourne/art: lib/city-pages.ts): only the events in that city, upcoming only (pass
+   * upcomingOnly too). Live, the API's `city` filter; demo, the sample events' pins (lib/cities.ts cityAt).
+   */
+  city?: CitySlug;
+  /**
    * The first screen's events as the page's server render read them (/events: app/events/page.tsx; an Australia
    * page: components/events/ListingPage.tsx, read upcoming only too), so
    * they're in the HTML and paint without a loading state. Used only when it's for this mode.
@@ -47,6 +54,7 @@ function DemoEventFeed({
   categoryFixed,
   pricingFixed,
   upcomingOnly = false,
+  city,
   initial,
 }: Omit<FeedProps, "initial"> & { initial?: DemoFeedInitial }) {
   const categories = getEventCategories();
@@ -63,13 +71,14 @@ function DemoEventFeed({
     let cancelled = false;
     // Same rule as the live feed (upcoming=1&recent=1): events that haven't ended, then those that ended in the last 2 weeks.
     // Near a suburb (ordered by distance), and on an Australia page, only the upcoming ones, as live.
+    // On a city page, only that city's (the server's copy is narrowed the same way: components/events/ListingPage.tsx).
     (nearMode || upcomingOnly ? getUpcomingEvents() : getFeedEvents()).then((loaded) => {
-      if (!cancelled) setEvents(loaded);
+      if (!cancelled) setEvents(city ? loaded.filter((event) => isEventInCity(event, city)) : loaded);
     });
     return () => {
       cancelled = true;
     };
-  }, [nearMode, upcomingOnly, fromServer]);
+  }, [nearMode, upcomingOnly, city, fromServer]);
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
@@ -106,6 +115,7 @@ export default function EventFeed({
   categoryFixed,
   pricingFixed,
   upcomingOnly,
+  city,
   initial,
 }: FeedProps = {}) {
   const categories = getEventCategories();
@@ -120,6 +130,7 @@ export default function EventFeed({
         categoryFixed={categoryFixed}
         pricingFixed={pricingFixed}
         upcomingOnly={upcomingOnly}
+        city={city}
         initial={initial?.mode === "demo" ? initial : undefined}
       />
     );
@@ -135,6 +146,7 @@ export default function EventFeed({
       categoryFixed={categoryFixed}
       pricingFixed={pricingFixed}
       upcomingOnly={upcomingOnly}
+      city={city}
       initialPage={initial?.mode === "live" ? initial : undefined}
     />
   );
