@@ -82,7 +82,7 @@ describe("EventEditor — field errors are tied to their fields", () => {
   it.each([
     ["title", "Event name", "Enter an event title.", undefined],
     // The formatting hint (Bold, Italic, Underline) describes it too.
-    ["description", "Description", "Enter a description.", "description-hint"],
+    ["description", "Description", "Enter a description.", "description-hint description-count"],
     ["venueName", "Venue name", "Enter a venue name.", undefined],
     ["venueAddress", "Address", "Add the street address — buyers need it to find you.", undefined],
   ])("%s: aria-invalid, and described by its error", async (id, label, message, hint) => {

@@ -62,7 +62,7 @@ describe("formatted event descriptions", () => {
 
   it("are public as typed, with the organiser's bio excerpt plain (no markers)", async () => {
     const live = await publishedEvent(api, organiser, admin);
-    // Its About edited since (publishing needed 100 words).
+    // Its About edited since (publishing needed 50 words).
     await setLiveDescription(api, live.eventId, FORMATTED);
     const res = await api.call(getPublicEventBySlug, { params: { slug: live.slug } });
     expect(res.status).toBe(200);

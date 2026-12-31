@@ -21,7 +21,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * What an organiser's publish or submit needs (lib/listing-requirements.ts, lib/server/listing-refusal.ts;
- * docs/architecture.md, "Listing requirements"): a summary, access details, About of at least 100 words and an age
+ * docs/architecture.md, "Listing requirements"): a summary, access details, About of at least 50 words and an age
  * limit. Otherwise a 400 with `code: "listing_incomplete"` and fieldErrors on each missing field, nothing written.
  * Admins are never stopped, and nothing already live is touched.
  */
@@ -92,17 +92,17 @@ describe("an organiser's draft missing what a listing needs", () => {
     expect((await stored(draft.eventId)).status).toBe("draft");
   });
 
-  it("names only what's still missing; 99 words isn't enough, 100 is", async () => {
+  it("names only what's still missing; 49 words isn't enough, 50 is", async () => {
     const draft = await draftEvent(api, organiser, { ...FREE, accessDetails: null });
     expectIncomplete(await publish(draft.eventId), { accessDetails: ACCESS_DETAILS_REQUIRED });
 
-    const ninetyNine = Array.from({ length: ABOUT_MIN_WORDS - 1 }, () => "word").join(" ");
+    const oneShort = Array.from({ length: ABOUT_MIN_WORDS - 1 }, () => "word").join(" ");
     const edit = (body: Record<string, unknown>) =>
       api.call(updateEventDraft, { token: organiser.token, params: { eventId: draft.eventId }, method: "PATCH", body: eventInput({ ...FREE, ...body }) });
-    expect((await edit({ accessDetails: "Stairs only.", description: ninetyNine })).status).toBe(200);
+    expect((await edit({ accessDetails: "Stairs only.", description: oneShort })).status).toBe(200);
     expectIncomplete(await publish(draft.eventId), { description: aboutTooShortMessage(ABOUT_MIN_WORDS - 1) });
 
-    expect((await edit({ description: `${ninetyNine} more` })).status).toBe(200);
+    expect((await edit({ description: `${oneShort} more` })).status).toBe(200);
     const res = await publish(draft.eventId);
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("published");

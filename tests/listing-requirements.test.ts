@@ -8,7 +8,7 @@ import {
   SUMMARY_REQUIRED,
   wordCount,
 } from "@/lib/listing-requirements";
-import { ABOUT_100_WORDS } from "./test-utils/listingReady";
+import { ABOUT_ENOUGH_WORDS } from "./test-utils/listingReady";
 
 // lib/listing-requirements.ts: what an organiser's publish or submit needs, shared by the API
 // (lib/server/listing-refusal.ts; tests/server/listing-requirements.test.ts) and the editor.
@@ -34,7 +34,7 @@ describe("wordCount", () => {
   });
 
   it("counts the test About as long enough", () => {
-    expect(wordCount(ABOUT_100_WORDS)).toBeGreaterThanOrEqual(ABOUT_MIN_WORDS);
+    expect(wordCount(ABOUT_ENOUGH_WORDS)).toBeGreaterThanOrEqual(ABOUT_MIN_WORDS);
   });
 });
 
@@ -46,7 +46,7 @@ describe("listingRequirementErrors", () => {
     ageRestriction: "18_plus",
   };
 
-  it("is empty once there's a summary, access details, 100 words and an age limit (all ages counts)", () => {
+  it("is empty once there's a summary, access details, 50 words and an age limit (all ages counts)", () => {
     expect(listingRequirementErrors(complete)).toEqual({});
     expect(listingRequirementErrors({ ...complete, ageRestriction: "all_ages" })).toEqual({});
   });
@@ -58,7 +58,7 @@ describe("listingRequirementErrors", () => {
       accessDetails: ACCESS_DETAILS_REQUIRED,
       ageRestriction: AGE_LIMIT_REQUIRED,
     });
-    expect(aboutTooShortMessage(1)).toBe("Write at least 100 words about the event (you have 1).");
+    expect(aboutTooShortMessage(1)).toBe("Write at least 50 words about the event (you have 1).");
   });
 
   it("treats blank and null as missing", () => {
@@ -69,12 +69,14 @@ describe("listingRequirementErrors", () => {
     });
   });
 
-  it("needs exactly 100 words, not 99", () => {
-    expect(listingRequirementErrors({ ...complete, description: words(99) })).toEqual({ description: aboutTooShortMessage(99) });
+  it("needs exactly 50 words, not 49", () => {
+    expect(ABOUT_MIN_WORDS).toBe(50);
+    expect(listingRequirementErrors({ ...complete, description: words(49) })).toEqual({ description: aboutTooShortMessage(49) });
+    expect(listingRequirementErrors({ ...complete, description: words(50) })).toEqual({});
   });
 
   it("before the listing fields' migration: only About and the age limit", () => {
-    expect(listingRequirementErrors({ description: words(100), ageRestriction: "16_plus" }, { listingFields: false })).toEqual({});
+    expect(listingRequirementErrors({ description: words(50), ageRestriction: "16_plus" }, { listingFields: false })).toEqual({});
     expect(listingRequirementErrors({ description: "Short." }, { listingFields: false })).toEqual({
       description: aboutTooShortMessage(1),
       ageRestriction: AGE_LIMIT_REQUIRED,

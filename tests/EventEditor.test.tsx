@@ -563,7 +563,8 @@ describe("EventEditor — bold, italic and underline in the description", () => 
     renderEditor({ description: "Doors at seven. Bring ID." });
     const description = screen.getByLabelText("Description") as HTMLTextAreaElement;
     expect(description).toHaveAccessibleDescription(
-      "What happens, who it’s for and what to expect, in your own words. At least 100 words to publish. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
+      // The hint, then the word count as read ("5 of 50 words", not "5/50").
+      "What happens, who it’s for and what to expect, in your own words. At least 50 words to publish. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style. 5 of 50 words",
     );
     expect(screen.getByRole("group", { name: "Format text" })).toBeInTheDocument();
 
@@ -585,6 +586,6 @@ describe("EventEditor — bold, italic and underline in the description", () => 
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     const description = screen.getByLabelText("Description");
     await waitFor(() => expect(description).toHaveAttribute("aria-invalid", "true"));
-    expect(description.getAttribute("aria-describedby")).toBe("description-hint description-error");
+    expect(description.getAttribute("aria-describedby")).toBe("description-hint description-count description-error");
   });
 });

@@ -20,7 +20,7 @@ import { plainText } from "@/lib/formatted-text";
  */
 
 /** The fewest words in About (the description), as wordCount counts them. */
-export const ABOUT_MIN_WORDS = 100;
+export const ABOUT_MIN_WORDS = 50;
 
 /**
  * The narrowest event photo (poster) an organiser can choose in the editor, in pixels, as the browser shows it (EXIF
@@ -30,7 +30,7 @@ export const ABOUT_MIN_WORDS = 100;
 export const MIN_POSTER_WIDTH = 720;
 
 /** Said when an organiser picks an event photo narrower than MIN_POSTER_WIDTH. */
-export const POSTER_TOO_NARROW = `Use an image at least ${MIN_POSTER_WIDTH} px wide.`;
+export const POSTER_TOO_NARROW = `This photo is too small. Choose one at least ${MIN_POSTER_WIDTH} pixels wide.`;
 
 /** The API's 400 `code` when a publish or submit is refused for these (lib/api/types.ts ListingIncompleteCode). */
 export const LISTING_INCOMPLETE_CODE = "listing_incomplete";

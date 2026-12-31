@@ -39,7 +39,7 @@ describe("prepareEventImage: a poster's width", () => {
     bitmap = { width: 719, height: 1000, close: vi.fn() };
     const picked = prepareEventImage(file(), poster);
     await expect(picked).rejects.toThrow(ImageError);
-    await expect(prepareEventImage(file(), poster)).rejects.toThrow("Use an image at least 720 px wide.");
+    await expect(prepareEventImage(file(), poster)).rejects.toThrow("This photo is too small. Choose one at least 720 pixels wide.");
     expect(bitmap.close).toHaveBeenCalled();
     expect(drawImage).not.toHaveBeenCalled();
   });

@@ -812,7 +812,7 @@ export type LogoRequiredCode = "logo_required";
  * The 400's `code` when an organiser's POST /api/events/{eventId}/publish or
  * /submit is refused because the event is missing what a listing needs
  * (lib/listing-requirements.ts): fieldErrors on each of `summary`,
- * `accessDetails`, `description` (About, under 100 words) and
+ * `accessDetails`, `description` (About, under 50 words) and
  * `ageRestriction` still missing. Only for a draft or rejected event; admins'
  * routes never refuse it (lib/server/listing-refusal.ts).
  */

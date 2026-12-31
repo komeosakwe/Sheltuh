@@ -102,16 +102,18 @@ function renderManage(overrides: Partial<EventRecord> = {}, onSaved = vi.fn()) {
   return onSaved;
 }
 
-const ageSelect = () => screen.getByRole("combobox", { name: "Age" }) as HTMLSelectElement;
+const ageSelect = () => screen.getByRole("combobox", { name: "Age limit" }) as HTMLSelectElement;
 const whosGoing = () => screen.getByRole("switch", { name: "Show who’s going" });
 const saveDraft = () => fireEvent.submit(document.querySelector("form") as HTMLFormElement);
 
-describe("Manage event — Age", () => {
+describe("Manage event — Age limit", () => {
   it("offers Not set, All ages, 15+, 16+ and 18+, and a draft's save sends the choice", async () => {
     updateEventDraft.mockResolvedValue({ ...EVENT, ageRestriction: "18_plus" });
     renderManage({ ageRestriction: undefined });
     expect([...ageSelect().options].map((o) => o.text)).toEqual(["Not set", "All ages", "15+", "16+", "18+"]);
     expect(ageSelect()).toHaveValue("");
+    // A draft needs one to publish, and the hint says so.
+    expect(ageSelect()).toHaveAccessibleDescription("Needed to publish. Choose All ages if anyone can come.");
     fireEvent.change(ageSelect(), { target: { value: "18_plus" } });
     saveDraft();
     await waitFor(() => expect(updateEventDraft).toHaveBeenCalledTimes(1));
@@ -407,7 +409,7 @@ describe("Manage event — a live event's Save changes", () => {
   it("isn't offered once the event has ended", () => {
     renderManage({ ...LIVE, startsAt: "2026-03-06T09:00:00.000Z", endsAt: "2026-03-06T12:30:00.000Z" });
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "Age" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Age limit" })).toBeNull();
   });
 });
 

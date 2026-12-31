@@ -158,10 +158,11 @@ import BeforeYouGoFields from "@/components/dashboard/editor/BeforeYouGoFields";
 import {
   ACCESS_DETAILS_ID,
   AccessDetailsField,
+  DESCRIPTION_COUNT_ID,
   LISTING_FIELDS_LATER_ERROR,
   SUMMARY_ID,
   SummaryField,
-  wordCountText,
+  WordCount,
 } from "@/components/dashboard/editor/ListingFields";
 import {
   BEFORE_YOU_GO_ADD_ID,
@@ -372,6 +373,9 @@ type PictureRefusalCode = "picture_uploading" | "picture_just_saved";
 const LOGO_REQUIRED_TEXT = "Add a profile picture before you publish or submit. It\u2019s shown on your profile and event pages.";
 /** Said by the buttons (never sent) when publishing or submitting is pressed while the picture it needs is uploading. */
 export const PICTURE_UPLOADING_TEXT = "Your picture is still uploading. Try again once it\u2019s saved.";
+/** The age limit's hint while an organiser's draft needs one to publish. */
+const AGE_LIMIT_HINT = "Needed to publish. Choose All ages if anyone can come.";
+
 /** The picture field's error when the bar's Submit for review is pressed without one (as the join flow's Continue). */
 export const PICTURE_SUBMIT_ERROR = "Add a profile picture before you submit.";
 
@@ -568,8 +572,8 @@ function invalidControlIds(
     ["summary", SUMMARY_ID],
     ["description", "description"],
     ["beforeYouGo", beforeYouGoId],
-    ["ageRestriction", AGE_SELECT_ID],
     ["accessDetails", ACCESS_DETAILS_ID],
+    ["ageRestriction", AGE_SELECT_ID],
     ["venueName", "venueName"],
     ["venueAddress", "venueAddress"],
     ["suburb", VENUE_SUBURB_ID],
@@ -1899,7 +1903,7 @@ export default function EventEditor(props: Props) {
   }
 
   /**
-   * Organisers: publishing needs a summary, access details, About of at least 100 words and an age limit (the API
+   * Organisers: publishing needs a summary, access details, About of at least 50 words and an age limit (the API
    * refuses it with `listing_incomplete` otherwise). Each one missing is said by its field and in the error summary,
    * the first is focused, and the line by the buttons says how many; true then.
    */
@@ -1910,7 +1914,9 @@ export default function EventEditor(props: Props) {
     setPublishConfirm(false);
     setErrors((prev) => ({ ...prev, ...missing }));
     focusFirstInvalid(missing);
-    setStatus(`Not published yet: ${count === 1 ? "1 detail is" : `${count} details are`} missing. The first one is focused.`);
+    // Sent for review (Send for review, or the question's own button then): "sent", not "published".
+    const things = count === 1 ? "the thing" : `the ${count} things`;
+    setStatus(`${reviewReason ? "Not sent yet" : "Not published yet"}. Fix ${things} below.`);
     return true;
   }
 
@@ -2174,6 +2180,21 @@ export default function EventEditor(props: Props) {
   // go, the line on the ticket, the age restriction and the sections can change, saved at once with Save changes (PATCH
   // /events/{id}/live, no new review). Not once it's ended, nor for an organiser whose events Sheltüh checks first.
   const liveEdit = manage && published && !eventReviewRequired && !(endIso && Date.parse(endIso) <= openedAt);
+  // The age limit's hint (the steps' field and the Manage page's): an organiser's draft needs one to publish (a live
+  // event's edits never do), and once tickets have sold it can only be relaxed.
+  const ageHints = [
+    !isAdmin && !liveEdit ? AGE_LIMIT_HINT : "",
+    places.sold > 0 ? "Tickets have sold, so it can only be relaxed." : "",
+  ].filter(Boolean);
+  const ageHint =
+    ageHints.length > 0
+      ? ageHints.map((hint, i) => (
+          <span key={hint}>
+            {i > 0 ? " " : ""}
+            {hint}
+          </span>
+        ))
+      : null;
   // The age restriction can only be relaxed once tickets have sold (the API refuses a stricter one, 409).
   const savedAge = current?.ageRestriction ?? null;
   const ageWord = ageRestriction ? AGE_RESTRICTION_LABELS[ageRestriction] : "Not set";
@@ -2449,7 +2470,7 @@ export default function EventEditor(props: Props) {
     <EditorPanel name="settings" open={panel === "settings"} onClose={closePanel("settings")} title="Settings">
       <dl className="flex flex-col gap-4 text-foreground">
         <div className="flex flex-col gap-2">
-          <dt className={BODY_S_STRONG}>Age</dt>
+          <dt className={BODY_S_STRONG}>Age limit</dt>
           <dd className="text-sm">{ageWord}</dd>
         </div>
         {!external && (
@@ -2577,13 +2598,13 @@ export default function EventEditor(props: Props) {
         )}
         {/* "Option · Age" (frame 807:11475): who can come, chosen here; relaxed only once tickets have sold. */}
         <div className="flex flex-col gap-2">
-          <OptionRow icon={<AgeIcon />} label="Age" labelId="option-age">
+          <OptionRow icon={<AgeIcon />} label="Age limit" labelId="option-age">
             {editable || live ? (
               <DashSelect
                 id={AGE_SELECT_ID}
                 aria-labelledby="option-age"
                 aria-invalid={errors.ageRestriction ? true : undefined}
-                aria-describedby={errors.ageRestriction ? errorId("ageRestriction") : places.sold > 0 ? "option-age-hint" : undefined}
+                aria-describedby={[ageHint ? "option-age-hint" : "", errors.ageRestriction ? errorId("ageRestriction") : ""].filter(Boolean).join(" ") || undefined}
                 value={ageRestriction ?? ""}
                 onChange={(e) => {
                   const value = e.target.value;
@@ -2596,9 +2617,9 @@ export default function EventEditor(props: Props) {
               settingButton("age", ageWord, "settings")
             )}
           </OptionRow>
-          {(editable || live) && places.sold > 0 && !errors.ageRestriction && (
+          {(editable || live) && ageHint && (
             <p id="option-age-hint" className="body-s text-muted">
-              Tickets have sold, so it can only be relaxed.
+              {ageHint}
             </p>
           )}
           {fieldError("ageRestriction")}
@@ -3166,7 +3187,7 @@ export default function EventEditor(props: Props) {
       label: "Access details",
       id: ACCESS_DETAILS_ID,
     }),
-    ...need("age", "Age", !requirementProblems.ageRestriction, AGE_LIMIT_REQUIRED, { label: "Age", id: AGE_SELECT_ID }),
+    ...need("age", "Age limit", !requirementProblems.ageRestriction, AGE_LIMIT_REQUIRED, { label: "Age limit", id: AGE_SELECT_ID }),
     ...need("venue", "Venue", !problems.venueName && !problems.venueAddress && !problems.suburb, "Add the venue", {
       label: "Venue",
       id: problems.venueName ? "venueName" : problems.venueAddress ? "venueAddress" : VENUE_SUBURB_ID,
@@ -3467,7 +3488,7 @@ export default function EventEditor(props: Props) {
           rows={4}
           value={description}
           {...invalidProps("description")}
-          aria-describedby={errors.description ? `description-hint ${errorId("description")}` : "description-hint"}
+          aria-describedby={[`description-hint ${DESCRIPTION_COUNT_ID}`, errors.description ? errorId("description") : ""].filter(Boolean).join(" ")}
           onChange={(e) => {
             setDescription(e.target.value);
             clearErrors("description");
@@ -3481,9 +3502,7 @@ export default function EventEditor(props: Props) {
             {isAdmin ? "" : ` At least ${ABOUT_MIN_WORDS} words to publish.`}{" "}
             <span className="sr-only">{formattingHint(descriptionFormatting.apple)}</span>
           </p>
-          <p data-count="description" className="shrink-0 text-xs leading-4 tabular-nums text-muted">
-            {wordCountText(descriptionWords, !isAdmin)}
-          </p>
+          <WordCount words={descriptionWords} required={!isAdmin} className="shrink-0 text-xs leading-4 tabular-nums text-muted" />
         </div>
         {fieldError("description")}
       </div>
@@ -3498,7 +3517,8 @@ export default function EventEditor(props: Props) {
         clearErrors("summary");
       }}
       error={errors.summary}
-      required={!isAdmin}
+      // A live event's edits never need it (they aren't a publish).
+      required={!isAdmin && !liveEdit}
       later={listingFieldsLater}
     />
   );
@@ -3510,7 +3530,7 @@ export default function EventEditor(props: Props) {
         clearErrors("accessDetails");
       }}
       error={errors.accessDetails}
-      required={!isAdmin}
+      required={!isAdmin && !liveEdit}
       later={listingFieldsLater}
     />
   );
@@ -3524,7 +3544,7 @@ export default function EventEditor(props: Props) {
         id={AGE_SELECT_ID}
         className="w-full sm:w-64"
         aria-invalid={errors.ageRestriction ? true : undefined}
-        aria-describedby={[places.sold > 0 ? "age-limit-hint" : "", errors.ageRestriction ? errorId("ageRestriction") : ""].filter(Boolean).join(" ") || undefined}
+        aria-describedby={[ageHint ? "age-limit-hint" : "", errors.ageRestriction ? errorId("ageRestriction") : ""].filter(Boolean).join(" ") || undefined}
         value={ageRestriction ?? ""}
         onChange={(e) => {
           const value = e.target.value;
@@ -3533,9 +3553,9 @@ export default function EventEditor(props: Props) {
         }}
         options={ageOptions}
       />
-      {places.sold > 0 && (
+      {ageHint && (
         <p id="age-limit-hint" className={FORM_HINT}>
-          Tickets have sold, so it can only be relaxed.
+          {ageHint}
         </p>
       )}
       {fieldError("ageRestriction")}
@@ -4426,7 +4446,7 @@ export default function EventEditor(props: Props) {
               {summaryField}
               {/* The formatting bar shows while the description is being written (its shortcuts always work). */}
               <div className="group/description flex flex-col gap-2">
-                <label htmlFor="description" className="sr-only">
+                <label htmlFor="description" className={FORM_LABEL}>
                   Description
                 </label>
                 {/* Bold, italic and underline, stored as markers in the text (lib/formatted-text.ts). */}
@@ -4440,23 +4460,32 @@ export default function EventEditor(props: Props) {
                   value={description}
                   placeholder="Tell people what to expect — line-up, vibe, what to bring."
                   {...invalidProps("description")}
-                  aria-describedby={errors.description ? `description-hint ${errorId("description")}` : "description-hint"}
+                  aria-describedby={[
+                    "description-hint",
+                    liveEdit ? "" : DESCRIPTION_COUNT_ID,
+                    errors.description ? errorId("description") : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                   onChange={(e) => {
                     setDescription(e.target.value);
                     clearErrors("description");
                   }}
                   onKeyDown={descriptionFormatting.onKeyDown}
-                  className="field-sizing-content min-h-36 w-full resize-none rounded-control border-control border-surface-border bg-background px-6 py-4 text-base leading-[1.3] tracking-[-0.0075em] text-foreground placeholder:text-disabled sm:text-lg"
+                  className={`${FORM_INPUT} field-sizing-content min-h-36 resize-none`}
                 />
                 <p id="description-hint" className="sr-only">
-                  Shown in About this event. {formattingHint(descriptionFormatting.apple)}
+                  Shown in About this event.{liveEdit ? "" : ` At least ${ABOUT_MIN_WORDS} words to publish.`}{" "}
+                  {formattingHint(descriptionFormatting.apple)}
                 </p>
-                {/* Publishing needs 100 words (a live event's edits never do). */}
+                {/* Publishing needs ABOUT_MIN_WORDS words (a live event's edits never do): said in the hint above. */}
                 {!liveEdit && (
-                  <p data-count="description" className={`${FORM_HINT} tabular-nums`}>
-                    {wordCountText(descriptionWords, true)}
-                    {descriptionWords < ABOUT_MIN_WORDS ? `. At least ${ABOUT_MIN_WORDS} words to publish.` : ""}
-                  </p>
+                  <WordCount
+                    words={descriptionWords}
+                    required
+                    note={descriptionWords < ABOUT_MIN_WORDS ? `. At least ${ABOUT_MIN_WORDS} words to publish.` : undefined}
+                    className={`${FORM_HINT} tabular-nums`}
+                  />
                 )}
                 {fieldError("description")}
               </div>
@@ -4574,8 +4603,8 @@ export default function EventEditor(props: Props) {
   // The first of the event's details still to fix (the form's own check, then what publishing needs), and the field.
   const detailsKey = ["title", "summary", "description"].find((key) => problems[key] || requirementProblems[key]);
   const detailsProblem = detailsKey ? (problems[detailsKey] ?? requirementProblems[detailsKey]) : undefined;
-  // "Good to know" (the age limit and access details), as the details.
-  const goodToKnowKey = ["ageRestriction", "accessDetails"].find((key) => problems[key] || requirementProblems[key]);
+  // "Good to know" (the access details and age limit), as the details.
+  const goodToKnowKey = ["accessDetails", "ageRestriction"].find((key) => problems[key] || requirementProblems[key]);
   const goodToKnowProblem = goodToKnowKey ? (problems[goodToKnowKey] ?? requirementProblems[goodToKnowKey]) : undefined;
   const venueProblem = problems.venueName ?? problems.suburb ?? (problems.venueAddress ? "Street address missing" : null);
   const checkRows: {
@@ -4599,10 +4628,10 @@ export default function EventEditor(props: Props) {
       name: "Good to know",
       value:
         goodToKnowProblem ??
-        ([ageRestriction ? AGE_RESTRICTION_LABELS[ageRestriction] : "", accessDetails.trim() ? "Access details added" : ""].filter(Boolean).join(" · ") ||
+        ([accessDetails.trim() ? "Access details added" : "", ageRestriction ? AGE_RESTRICTION_LABELS[ageRestriction] : ""].filter(Boolean).join(" · ") ||
           "Nothing added"),
       action: goodToKnowKey ? (
-        <CheckAction label="Fix" row="Good to know" onClick={() => jumpTo(controlForKey(goodToKnowKey) ?? AGE_SELECT_ID)} />
+        <CheckAction label="Fix" row="Good to know" onClick={() => jumpTo(controlForKey(goodToKnowKey) ?? ACCESS_DETAILS_ID)} />
       ) : undefined,
     },
     {
@@ -4711,7 +4740,7 @@ export default function EventEditor(props: Props) {
       if (Object.keys(requirementProblems).length > 0) setErrors((prev) => ({ ...requirementProblems, ...prev }));
       const first = checkRows.find((row) => row.state === "todo");
       if (first?.key === "details") jumpTo(controlForKey(detailsKey ?? "title") ?? "title");
-      else if (first?.key === "good-to-know") jumpTo(controlForKey(goodToKnowKey ?? "ageRestriction") ?? AGE_SELECT_ID);
+      else if (first?.key === "good-to-know") jumpTo(controlForKey(goodToKnowKey ?? "accessDetails") ?? ACCESS_DETAILS_ID);
       else if (first?.key === "when") jumpTo(problems.start ? "start-date" : "end-date");
       else if (first?.key === "venue")
         jumpTo(
@@ -4969,8 +4998,8 @@ export default function EventEditor(props: Props) {
                 </EditorCard>
 
                 <EditorCard title="Good to know">
-                  {ageLimitField}
                   {accessDetailsField}
+                  {ageLimitField}
                 </EditorCard>
 
                 <EditorCard
@@ -5093,7 +5122,7 @@ export default function EventEditor(props: Props) {
 
 /** Orders the keys of an error record as the form is laid out: step 1's fields, then tickets, then the note; the rest last. */
 function orderedErrorKeys(keys: string[], ticketCount: number): string[] {
-  const order = ["organiserId", "title", "summary", "description", "beforeYouGo", "ageRestriction", "accessDetails", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "lastEntry", "image", "extraPhotos", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
+  const order = ["organiserId", "title", "summary", "description", "beforeYouGo", "accessDetails", "ageRestriction", "venueName", "venueAddress", "suburb", "state", "timeZone", "location", "start", "end", "lastEntry", "image", "extraPhotos", "externalTicketUrl", "externalPriceFromCents", "ticketTypes"];
   for (let i = 0; i < ticketCount; i++) order.push(`ticket-${i}-name`, `ticket-${i}-price`, `ticket-${i}-admits`, `ticket-${i}-qty`, `ticket-${i}-lock`);
   order.push("ticketNote", "refundPolicy", "refundDays", "reason");
   const known = order.filter((key) => keys.includes(key));

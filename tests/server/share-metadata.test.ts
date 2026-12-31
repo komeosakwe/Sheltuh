@@ -107,7 +107,7 @@ const failingDb: Db = {
 describe("live event metadata (generateMetadata on /events/[slug])", () => {
   it("a published event: title, description, canonical, Open Graph and a large Twitter card", async () => {
     const event = await publishedEvent(api, organiser, admin);
-    // Its About edited since (publishing needed 100 words): this is about how it's cleaned for the description.
+    // Its About edited since (publishing needed 50 words): this is about how it's cleaned for the description.
     await setLiveDescription(api, event.eventId, "Four bands,\n\none warehouse.   Bring earplugs.");
     const url = `${SITE_URL}/events/${event.slug}`;
     // Sat 6 Mar 2027, 8 pm in Melbourne (AEDT).

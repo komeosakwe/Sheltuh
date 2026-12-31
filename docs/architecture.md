@@ -1696,7 +1696,7 @@ saves without them. `tests/server/event-listing-fields-before-migration.test.ts`
 What an organiser's event needs before it's published or sent for review
 (SEO round 3, owner decision; `lib/listing-requirements.ts`, shared by the
 API and the editor): a **summary**, **access details**, an **About** (the
-description) of at least 100 words, and an **age limit** (any value,
+description) of at least 50 words, and an **age limit** (any value,
 All ages included).
 
 - **The API** (`lib/server/listing-refusal.ts` `refuseIncompleteListing`,
@@ -1705,7 +1705,7 @@ All ages included).
   may and whose event and after the profile picture, before the database
   call: 400 `code: "listing_incomplete"`, "Add the missing details before
   you publish.", fieldErrors on each missing field ("Add a one-line
-  summary.", "Add the access details.", "Write at least 100 words about the
+  summary.", "Add the access details.", "Write at least 50 words about the
   event (you have N).", "Choose an age limit."), nothing written. Like the
   profile picture, **no migration** and nothing already live is touched: a
   repeat publish of a live event is still the 200, live edits never need
@@ -1721,24 +1721,33 @@ All ages included).
   `listing_fields_unavailable`): About and the age limit still are.
 - **The editor** (`components/dashboard/EventEditor.tsx`,
   `components/dashboard/editor/ListingFields.tsx`): Summary (one line, a
-  counter to 100) under the title, the description (now labelled
-  "Description", with a word count) after it, and a "Good to know" card
-  (Age limit, Access details with a counter to 300) before the venue; the
+  counter to 100 characters) under the title, the description (labelled
+  "Description", with a word count shown "14/50 words" and read "14 of 50
+  words" with the field) after it, and a "Good to know" card (Access
+  details with a counter to 300, then Age limit) before the venue; the
   Manage page has the same fields in its Event page, the age limit in its
-  own place. Admins see the fields without "Needed to publish." and are
-  never stopped. Publish now and Submit for review check the same rule
-  first: each missing field says so, in the error summary too, the first is
-  focused, and nothing is sent; the steps' Check it has a Good to know row,
-  and the Manage Publish panel lists each one with the way to it. The
-  API's 400 is shown the same way, by the fields it names.
+  own place. **One order everywhere**: Summary, Description, Access
+  details, Age limit (the fields, the error summary, which is focused
+  first, Check it and the Manage Publish panel). Admins, and a live
+  event's edits, see the fields without "Needed to publish." and are never
+  stopped. Publish now and Submit for review check the same rule first:
+  each missing field says so, in the error summary too, the first is
+  focused, nothing is sent, and the line by the buttons says "Not
+  published yet. Fix the N things below." ("Not sent yet. …" when it was
+  going to review); the steps' Check it has a Good to know row, and the
+  Manage Publish panel lists each one with the way to it. The API's 400 is
+  shown the same way, by the fields it names.
 - **A 503 `listing_fields_unavailable`** (the database is older than the
   code): "Nothing was saved: the summary and access details can't be saved
   yet. What you typed is still here. Save again to save everything else."
-  Both fields keep what was typed, each says it can't be saved yet, and
-  every save after it (the page stays open) leaves them out.
+  Both fields keep what was typed and drop "Needed to publish.", each says
+  "We can't save this yet, and you can publish without it. Copy it
+  somewhere if you want to keep it. It's lost when you leave this page.",
+  and every save after it (the page stays open) leaves them out.
 - **Event photo at least 720 px wide**, organisers in the web editor only
   (`MIN_POSTER_WIDTH`, `lib/image.ts` `prepareEventImage`'s `minWidth`):
-  "Use an image at least 720 px wide.", checked before upload; a wider one
+  "This photo is too small. Choose one at least 720 pixels wide.", said at
+  once (an alert), checked before upload; a wider one
   is never shrunk below 720 px. The API doesn't refuse narrower photos
   (admins, the app, and the upload tests' small fixtures), and photos
   already saved are untouched. A server check in

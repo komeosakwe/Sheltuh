@@ -20,8 +20,12 @@ export const SUMMARY_ID = "summary";
 /** The access details' textarea (and its error key). */
 export const ACCESS_DETAILS_ID = "accessDetails";
 
-/** Said under each while the database can't store them yet (a save was refused with `listing_fields_unavailable`). */
-export const LISTING_FIELD_LATER_NOTE = "This can\u2019t be saved yet. It stays here while this page is open.";
+/**
+ * Said under each while the database can't store them yet (a save was refused with `listing_fields_unavailable`):
+ * publishing doesn't need them then, and what's typed goes when the page does.
+ */
+export const LISTING_FIELD_LATER_NOTE =
+  "We can\u2019t save this yet, and you can publish without it. Copy it somewhere if you want to keep it. It\u2019s lost when you leave this page.";
 
 /** Said by the buttons when a save was refused for them: nothing was saved, and the next save leaves them out. */
 export const LISTING_FIELDS_LATER_ERROR =
@@ -35,9 +39,9 @@ interface FieldProps {
   onChange: (text: string) => void;
   /** The field's error (the form's or the API's), shown under it and read with it. */
   error?: string;
-  /** An organiser's: it's needed to publish, and the hint says so. */
+  /** An organiser's draft: it's needed to publish, and the hint says so (not while `later`: it isn't then). */
   required: boolean;
-  /** The database can't store it yet: kept here, not sent, and said so. */
+  /** The database can't store it yet: kept here, not sent, not needed to publish, and said so. */
   later: boolean;
 }
 
@@ -117,7 +121,7 @@ export function SummaryField({ value, onChange, error, required, later }: FieldP
       />
       <FieldFoot
         id={SUMMARY_ID}
-        hint={`One line that sums up your event. No links.${required ? " Needed to publish." : ""}`}
+        hint={`One line that sums up your event. No links.${required && !later ? " Needed to publish." : ""}`}
         used={codePoints(normaliseSummary(value))}
         max={SUMMARY_MAX_LENGTH}
         error={error}
@@ -146,7 +150,7 @@ export function AccessDetailsField({ value, onChange, error, required, later }: 
       />
       <FieldFoot
         id={ACCESS_DETAILS_ID}
-        hint={`For example: step-free entry, accessible toilet, stairs to the stage. No links.${required ? " Needed to publish." : ""}`}
+        hint={`For example: step-free entry, accessible toilet, stairs to the stage. If there are stairs or no accessible toilet, say so. No links.${required && !later ? " Needed to publish." : ""}`}
         used={codePoints(normaliseAccessDetails(value))}
         max={ACCESS_DETAILS_MAX_LENGTH}
         error={error}
@@ -156,7 +160,28 @@ export function AccessDetailsField({ value, onChange, error, required, later }: 
   );
 }
 
-/** About's word count, for the description: "42/100 words" while it's short of what publishing needs, else "120 words". */
+/** About's word count, for the description: "42/50 words" while it's short of what publishing needs, else "120 words". */
 export function wordCountText(words: number, required: boolean): string {
   return required && words < ABOUT_MIN_WORDS ? `${words}/${ABOUT_MIN_WORDS} words` : `${words} ${words === 1 ? "word" : "words"}`;
+}
+
+/** The description's word counter's id, in its textarea's aria-describedby. */
+export const DESCRIPTION_COUNT_ID = "description-count";
+
+/**
+ * About's word counter (wordCountText), read as "14 of 50 words" (as CharacterCount reads its own), by its id in the
+ * description's aria-describedby. Not live: the count is read with the field, never on each keystroke. `note`: more
+ * words shown after it, hidden from screen readers (the field's hint says them).
+ */
+export function WordCount({ words, required, className, note }: { words: number; required: boolean; className: string; note?: string }) {
+  const short = required && words < ABOUT_MIN_WORDS;
+  return (
+    <p id={DESCRIPTION_COUNT_ID} data-count="description" className={className}>
+      <span aria-hidden="true">
+        {wordCountText(words, required)}
+        {note}
+      </span>
+      <span className="sr-only">{short ? `${words} of ${ABOUT_MIN_WORDS} words` : wordCountText(words, required)}</span>
+    </p>
+  );
 }

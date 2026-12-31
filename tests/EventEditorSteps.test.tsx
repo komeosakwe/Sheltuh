@@ -238,11 +238,11 @@ describe("Before you publish (Check it)", () => {
     renderEditor();
     showStep(3);
     const keys = [...document.querySelectorAll("[data-check]")].map((element) => element.getAttribute("data-check"));
-    // Good to know (the age limit and access details publishing needs) after the details: not in the frame.
+    // Good to know (the access details and age limit publishing needs) after the details: not in the frame.
     expect(keys).toEqual(["details", "good-to-know", "when", "venue", "tickets"]);
     for (const key of keys) expect(row(key!)).toHaveAttribute("data-state", "done");
     expect(row("details")).toHaveTextContent("Neon Static · Music");
-    expect(row("good-to-know")).toHaveTextContent("All ages · Access details added");
+    expect(row("good-to-know")).toHaveTextContent("Access details added · All ages");
     expect(row("tickets")).toHaveTextContent("1 ticket type · from A$30");
     expect(within(row("details")).queryByRole("button")).toBeNull();
     expect(screen.queryByText("Who can find this event?")).toBeNull();
@@ -411,7 +411,7 @@ describe("Before you publish (Check it)", () => {
     fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Night Market" } });
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Food and music." } });
     showStep(3);
-    // Named, but not yet what publishing needs: the summary is the next fix, then About's 100 words.
+    // Named, but not yet what publishing needs: the summary is the next fix, then About's 50 words.
     expect(row("details")).toHaveAttribute("data-state", "todo");
     expect(row("details")).toHaveTextContent("Add a one-line summary.");
     fireEvent.click(within(row("details")).getByRole("button", { name: "Fix: Photo and details" }));

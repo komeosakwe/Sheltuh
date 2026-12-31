@@ -15,11 +15,11 @@ import {
 } from "@/lib/listing-requirements";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { currentStep, showStep } from "./test-utils/editorSteps";
-import { ABOUT_100_WORDS, LISTING_READY } from "./test-utils/listingReady";
+import { ABOUT_ENOUGH_WORDS, LISTING_READY } from "./test-utils/listingReady";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
 
 // The editor's listing fields (components/dashboard/editor/ListingFields.tsx) and what an organiser's publish needs
-// (lib/listing-requirements.ts): the summary, access details, About of 100 words and the age limit. The API's own
+// (lib/listing-requirements.ts): the summary, access details, About of 50 words and the age limit. The API's own
 // refusal: tests/server/listing-requirements.test.ts.
 
 vi.mock("@/lib/location-loader", async () => (await import("./test-utils/locationStub")).locationLoaderStub());
@@ -114,17 +114,20 @@ const ageLimit = () => screen.getByLabelText("Age limit") as HTMLSelectElement;
 const errorSummary = () => document.querySelector<HTMLElement>("[data-error-summary]");
 
 describe("the fields", () => {
-  it("are on the Event page step: Summary in Basics, the age limit and access details in Good to know, each with its hint", () => {
+  it("are on the Event page step: Summary in Basics, the access details then the age limit in Good to know, each with its hint", () => {
     renderEditor();
     expect(summary()).toHaveAccessibleDescription("One line that sums up your event. No links. Needed to publish.");
     expect(accessDetails()).toHaveAccessibleDescription(
-      "For example: step-free entry, accessible toilet, stairs to the stage. No links. Needed to publish.",
+      "For example: step-free entry, accessible toilet, stairs to the stage. If there are stairs or no accessible toilet, say so. No links. Needed to publish.",
     );
-    expect(screen.getByLabelText("Description")).toHaveAccessibleDescription(/At least 100 words to publish\./);
+    expect(screen.getByLabelText("Description")).toHaveAccessibleDescription(/At least 50 words to publish\./);
+    expect(ageLimit()).toHaveAccessibleDescription("Needed to publish. Choose All ages if anyone can come.");
     expect([...ageLimit().options].map((o) => o.text)).toEqual(["Not set", "All ages", "15+", "16+", "18+"]);
     const goodToKnow = screen.getByRole("heading", { name: "Good to know" }).closest("section") as HTMLElement;
     expect(goodToKnow).toContainElement(ageLimit());
     expect(goodToKnow).toContainElement(accessDetails());
+    // Access details first, as everywhere else (the checklist, the error summary, Check it).
+    expect(accessDetails().compareDocumentPosition(ageLimit()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // An organiser's photo: at least 720 px wide, said before they pick one.
     expect(screen.getByText(/Landscape works best, at least 720 px wide\./)).toBeInTheDocument();
   });
@@ -135,9 +138,12 @@ describe("the fields", () => {
     expect(document.querySelector("[data-count='summary']")).toHaveTextContent(/^10\/100/);
     fireEvent.change(accessDetails(), { target: { value: "Ramp\nLift" } });
     expect(document.querySelector("[data-count='accessDetails']")).toHaveTextContent(/^9\/300/);
-    expect(document.querySelector("[data-count='description']")).toHaveTextContent("3/100 words");
-    fireEvent.change(screen.getByLabelText("Description"), { target: { value: ABOUT_100_WORDS } });
-    expect(document.querySelector("[data-count='description']")).toHaveTextContent(/^\d{3} words$/);
+    // Shown "3/50 words", read "3 of 50 words" with the field (CharacterCount's way).
+    expect(document.querySelector("[data-count='description']")).toHaveTextContent(/^3\/50 words/);
+    expect(screen.getByLabelText("Description")).toHaveAccessibleDescription(/ 3 of 50 words$/);
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: ABOUT_ENOUGH_WORDS } });
+    expect(document.querySelector("[data-count='description']")).toHaveTextContent(/^(\d{3} words)\1$/);
+    expect(screen.getByLabelText("Description")).toHaveAccessibleDescription(/ \d{3} words$/);
   });
 
   it("a draft's save sends them cleaned (blank clears), and the age limit", async () => {
@@ -178,23 +184,23 @@ describe("publishing needs them (an organiser's)", () => {
     expect(currentStep()).toBe(1);
     expect(summary()).toHaveAccessibleDescription(new RegExp(`${SUMMARY_REQUIRED}$`));
     expect(screen.getByLabelText("Description")).toHaveAccessibleDescription(new RegExp(`${aboutTooShortMessage(3).replace(/[()]/g, "\\$&")}$`));
-    expect(ageLimit()).toHaveAccessibleDescription(AGE_LIMIT_REQUIRED);
+    expect(ageLimit()).toHaveAccessibleDescription(new RegExp(`${AGE_LIMIT_REQUIRED}$`));
     expect(accessDetails()).toHaveAccessibleDescription(new RegExp(`${ACCESS_DETAILS_REQUIRED}$`));
     const listed = within(errorSummary()!).getAllByRole("button").map((b) => b.textContent);
     expect(listed).toEqual([
       `Summary: ${SUMMARY_REQUIRED}`,
       `Description: ${aboutTooShortMessage(3)}`,
-      `Age: ${AGE_LIMIT_REQUIRED}`,
       `Access details: ${ACCESS_DETAILS_REQUIRED}`,
+      `Age limit: ${AGE_LIMIT_REQUIRED}`,
     ]);
-    expect(screen.getByText("Not published yet: 4 details are missing. The first one is focused.")).toBeInTheDocument();
+    expect(screen.getByText("Not published yet. Fix the 4 things below.")).toBeInTheDocument();
     expect(updateEventDraft).not.toHaveBeenCalled();
     expect(publishEvent).not.toHaveBeenCalled();
 
     // Filled in: each error goes as it's fixed, and Publish now goes through.
     fireEvent.change(summary(), { target: { value: LISTING_READY.summary } });
     expect(summary()).not.toHaveAttribute("aria-invalid");
-    fireEvent.change(screen.getByLabelText("Description"), { target: { value: ABOUT_100_WORDS } });
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: ABOUT_ENOUGH_WORDS } });
     fireEvent.change(ageLimit(), { target: { value: "all_ages" } });
     fireEvent.change(accessDetails(), { target: { value: LISTING_READY.accessDetails } });
     expect(errorSummary()).toBeNull();
@@ -216,9 +222,16 @@ describe("publishing needs them (an organiser's)", () => {
     showStep(3);
     const row = document.querySelector<HTMLElement>("[data-check='good-to-know']")!;
     expect(row).toHaveAttribute("data-state", "todo");
+    // Access details first (as the card, the error summary and focus have it), then the age limit.
+    expect(row).toHaveTextContent(ACCESS_DETAILS_REQUIRED);
+    fireEvent.click(within(row).getByRole("button", { name: "Fix: Good to know" }));
+    expect(accessDetails()).toHaveFocus();
+    fireEvent.change(accessDetails(), { target: { value: LISTING_READY.accessDetails } });
+    showStep(3);
     expect(row).toHaveTextContent(AGE_LIMIT_REQUIRED);
     fireEvent.click(within(row).getByRole("button", { name: "Fix: Good to know" }));
     expect(ageLimit()).toHaveFocus();
+    fireEvent.change(accessDetails(), { target: { value: "" } });
     showStep(3);
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
     // The form's own first (the title), with what publishing needs listed too.
@@ -252,6 +265,27 @@ describe("publishing needs them (an organiser's)", () => {
     expect(summary()).toHaveFocus();
   });
 
+  it("Send for review with them missing says it wasn't sent (not published), with how many to fix", async () => {
+    renderEditor({ ...DRAFT, status: "rejected", rejectionReason: "Add more detail." });
+    showStep(3);
+    fireEvent.click(screen.getByRole("button", { name: "Send for review" }));
+    await waitFor(() => expect(summary()).toHaveFocus());
+    expect(screen.getByText("Not sent yet. Fix the 4 things below.")).toBeInTheDocument();
+    expect(publishEvent).not.toHaveBeenCalled();
+  });
+
+  it("the Manage page's Description: a visible label, the hint and the count read with it", () => {
+    renderEditor(DRAFT, "manage");
+    const description = screen.getByLabelText("Description");
+    const label = document.querySelector("label[for='description']") as HTMLLabelElement;
+    expect(label).toHaveTextContent("Description");
+    expect(label).not.toHaveClass("sr-only");
+    expect(description.getAttribute("aria-describedby")).toBe("description-hint description-count");
+    expect(description).toHaveAccessibleDescription(/^Shown in About this event\. At least 50 words to publish\. .* 3 of 50 words$/);
+    // Shown with the count (the hint is for screen readers only).
+    expect(document.querySelector("[data-count='description']")).toHaveTextContent(/^3\/50 words\. At least 50 words to publish\./);
+  });
+
   it("a live event's Save changes never asks for them, and sends them as on screen", async () => {
     const live: EventRecord = { ...DRAFT, status: "published", moderationLog: [{ action: "approved", by: "organiser", at: "2026-10-21T00:00:00.000Z" }] };
     updateLiveEvent.mockResolvedValue({ ...live, summary: "New line." });
@@ -260,7 +294,11 @@ describe("publishing needs them (an organiser's)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(updateLiveEvent).toHaveBeenCalledTimes(1));
     expect(updateLiveEvent.mock.calls[0][1]).toMatchObject({ summary: "New line.", accessDetails: null });
-    expect(screen.queryByText(/100 words to publish/)).toBeNull();
+    expect(screen.queryByText(/50 words to publish/)).toBeNull();
+    // Nor do their hints say they're needed.
+    expect(summary()).toHaveAccessibleDescription("One line that sums up your event. No links.");
+    expect(accessDetails()).not.toHaveAccessibleDescription(/Needed to publish/);
+    expect(screen.getByLabelText("Description")).not.toHaveAccessibleDescription(/to publish|of 50 words/);
   });
 });
 
@@ -277,6 +315,11 @@ describe("before the database can store them (503 listing_fields_unavailable)", 
     expect(summary()).toHaveValue("Forty makers.");
     expect(summary()).toHaveFocus();
     expect(summary()).toHaveAccessibleDescription(new RegExp(LISTING_FIELD_LATER_NOTE.replace(/[.’]/g, ".")));
+    // Not needed to publish now (it can't be saved): the hint no longer says it is, and the note says it's lost on leaving.
+    expect(summary()).not.toHaveAccessibleDescription(/Needed to publish/);
+    expect(LISTING_FIELD_LATER_NOTE).toBe(
+      "We can\u2019t save this yet, and you can publish without it. Copy it somewhere if you want to keep it. It\u2019s lost when you leave this page.",
+    );
     expect(summary()).not.toHaveAttribute("aria-invalid");
 
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
@@ -289,7 +332,7 @@ describe("before the database can store them (503 listing_fields_unavailable)", 
 
   it("publishing then needs only About and the age limit", async () => {
     updateEventDraft.mockRejectedValueOnce(new ApiError(503, "Not yet.", undefined, { code: "listing_fields_unavailable" }));
-    renderEditor({ ...DRAFT, description: ABOUT_100_WORDS, ageRestriction: "18_plus" });
+    renderEditor({ ...DRAFT, description: ABOUT_ENOUGH_WORDS, ageRestriction: "18_plus" });
     fireEvent.change(summary(), { target: { value: "Forty makers." } });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(LISTING_FIELDS_LATER_ERROR));

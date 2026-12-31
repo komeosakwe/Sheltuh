@@ -17,7 +17,7 @@ export const application = {
 };
 
 /**
- * eventInput's About: as long as a listing needs (lib/listing-requirements.ts: at least 100 words), so a draft made
+ * eventInput's About: as long as a listing needs (lib/listing-requirements.ts: at least 50 words), so a draft made
  * from it can be published or submitted.
  */
 export const LISTING_DESCRIPTION = [
@@ -32,7 +32,7 @@ export const LISTING_DESCRIPTION = [
 export function eventInput(overrides: Record<string, unknown> = {}) {
   return {
     title: "Neon Static",
-    // Long enough to publish (lib/listing-requirements.ts: 100 words), starting "Four bands, one warehouse."
+    // Long enough to publish (lib/listing-requirements.ts: 50 words), starting "Four bands, one warehouse."
     description: LISTING_DESCRIPTION,
     category: "live-music",
     venueName: "The Tote",
@@ -154,7 +154,7 @@ export async function draftEvent(api: TestApi, organiser: { token: string }, ove
 
 /**
  * Sets a published event's About directly, as an organiser's live edit or an admin's edit may after it went live
- * (publishing needs 100 words; nothing after it does): for tests about how a short or particular About is shown.
+ * (publishing needs 50 words; nothing after it does): for tests about how a short or particular About is shown.
  */
 export async function setLiveDescription(api: TestApi, eventId: string, description: string) {
   await api.db.query(`update public.events set description = $2 where id = $1 and status = 'published'`, [eventId, description]);

@@ -599,7 +599,7 @@ test.describe("/dashboard/[eventId]: paid tickets before payouts are set up", ()
 
 /**
  * What an organiser's publish needs besides the event itself (lib/listing-requirements.ts): a summary, access details,
- * an age limit and an About of at least 100 words ("Four bands, one room." first).
+ * an age limit and an About of at least 50 words ("Four bands, one room." first).
  */
 const LISTED = {
   summary: "Four new bands, one room, one long night.",
@@ -1189,8 +1189,9 @@ for (const vp of [
       await page.goto(`/dashboard/${draft.eventId}`);
       const description = page.getByLabel("Description", { exact: true });
       await expect(description).toHaveValue("Four bands, one room.", { timeout: 30_000 });
+      // A draft: publishing needs 50 words, said with the hint, then the count as read ("4 of 50 words").
       await expect(description).toHaveAccessibleDescription(
-        "Shown in About this event. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style.",
+        "Shown in About this event. At least 50 words to publish. Select words, then choose Bold, Italic or Underline (Ctrl+B, I, U). Stars and underscores in the text set the style. 4 of 50 words",
       );
 
       // The formatting bar shows while the description is being written (frame 807:11475 draws none).

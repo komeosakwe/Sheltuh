@@ -3,7 +3,7 @@
  * (lib/listing-requirements.ts; docs/architecture.md, "Listing
  * requirements"): from January 2027 an organiser's publish or submit of a
  * draft or rejected event needs a one-line summary, access details, an About
- * of at least 100 words and an age limit. Enforced here, in the organiser's
+ * of at least 50 words and an age limit. Enforced here, in the organiser's
  * publish and submit handlers, with no database change, as the profile
  * picture is (logo-refusal.ts): nothing already live is touched (a repeat
  * publish of a live event, its live edits, an event waiting for review), and

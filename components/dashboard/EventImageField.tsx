@@ -313,7 +313,14 @@ export default function EventImageField({
         </details>
       )}
       {(pickError || error) && (
-        <p id="event-image-error" className="text-sm text-danger error-icon">
+        // A refused pick (too small, not a photo) is said at once: nothing else changes on screen, and focus stays
+        // on the picker. Keyed, so a new one is a new alert rather than a quiet change of an old error's words.
+        <p
+          key={pickError ? "pick" : "error"}
+          id="event-image-error"
+          role={pickError ? "alert" : undefined}
+          className="text-sm text-danger error-icon"
+        >
           {pickError ?? error}
         </p>
       )}

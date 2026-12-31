@@ -233,7 +233,7 @@ describe("/events/[slug]: the page's HTML from the server", () => {
 
   it("event text can't break out of the structured data's script element", async () => {
     const event = await publishedEvent(api, organiser, admin, { title: "Neon </script><script>alert(1)</script>" });
-    // Shortened since (publishing needed 100 words): this is about how it's written out.
+    // Shortened since (publishing needed 50 words): this is about how it's written out.
     await setLiveDescription(api, event.eventId, 'Bring earplugs. </script><script>alert("x")</script> <!-- & more');
     const html = await eventPageHtml(event.slug);
     expect(html).not.toContain("<script>alert");
