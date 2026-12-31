@@ -54,7 +54,11 @@ export const HOME_GUIDE: HomeArt & {
  * band from 1024px. `focus` is its object-position: in the 3:1 band it keeps the singer's head in view with
  * room above it (the middle would cut the top of the hair).
  */
-export const CREATORS_PHOTO = { src: "/brand/owner-singer-banner.webp", width: 1600, height: 800, focus: "50% 20%" } as const;
+export const CREATORS_PHOTO = {
+  imageUrl: "/events/owner-singer-banner.webp",
+  imageFocus: { x: 50, y: 20 },
+  poster: { pattern: "curtain", background: "#000000", primary: "#ff4800", secondary: "#000000" },
+} as const;
 
 /**
  * The banner's last slide, For organisers (the 1203 dev notes, 953:7901): the tag, the title, one line and Get

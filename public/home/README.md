@@ -3,7 +3,7 @@ Photos for the home page's static slots (`components/home/home-content.ts`): the
 of at least 1200px so it survives every crop (images crop from the centre), then set the matching
 `imageUrl` (e.g. `HOME_GUIDE.imageUrl = "/home/guide.jpg"`). Until then each slot shows
 its generated poster art, at the same fixed size. The "Bring your event to life" banner's photo is the
-owner's own (`CREATORS_PHOTO`, `public/brand/owner-singer-banner.webp`; public/events/README.md, "Brand photos").
+owner's own (`CREATORS_PHOTO`, `public/events/owner-singer-banner.webp`; public/events/README.md, "Brand photos").
 The home's "See who's going." band (Find your people) shows the five portraits in `people/` as
 overlapping circles, in demo and live alike (they are never anyone going to an event; any count
 beside them is a real example, footnoted). Their paths are listed in `COMMUNITY_SAMPLE_FACES`.

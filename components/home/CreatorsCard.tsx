@@ -1,4 +1,4 @@
-import Image from "next/image";
+import EventArt from "@/components/EventArt";
 import { ButtonLink } from "@/components/ui/Button";
 import { CREATORS_PHOTO } from "./home-content";
 import { ArrowRightIcon } from "./icons";
@@ -29,16 +29,14 @@ export default function CreatorsCard({ className = "" }: { className?: string })
           <p className="body-s font-medium text-muted">{CREATORS_LINE}</p>
         </div>
         <div aria-hidden="true" className="overflow-hidden rounded-card lg:w-100 lg:shrink-0">
-          <div className="relative aspect-[2/1] w-full bg-surface lg:aspect-[3/1]">
-            <Image
-              src={CREATORS_PHOTO.src}
-              alt=""
-              fill
-              sizes="(min-width: 1024px) 400px, 100vw"
-              className="object-cover"
-              style={{ objectPosition: CREATORS_PHOTO.focus }}
-            />
-          </div>
+          <EventArt
+            poster={CREATORS_PHOTO.poster}
+            imageUrl={CREATORS_PHOTO.imageUrl}
+            imageFocus={CREATORS_PHOTO.imageFocus}
+            title=""
+            sizes="(min-width: 1024px) 400px, 100vw"
+            className="aspect-[2/1] w-full lg:aspect-[3/1]"
+          />
         </div>
         <ButtonLink href="/organisers/apply" variant="outline" className="self-start lg:self-auto">
           List your event

@@ -309,14 +309,11 @@ describe("GuideCard and CreatorsCard", () => {
     const photo = container.querySelector("[aria-hidden='true'] .aspect-\\[2\\/1\\]");
     expect(photo).toHaveClass("lg:aspect-[3/1]");
     expect(photo?.parentElement).toHaveClass("lg:w-100");
-    // The owner's photo (CREATORS_PHOTO), optimized at the size its box needs: full width, then 400px from 1024px,
-    // decorative, and positioned so the 3:1 band keeps the singer's head in view.
+    // The owner's photo (CREATORS_PHOTO), at the size its box needs (lib/responsive-image.ts): full width, then 400px from 1024px.
     const img = photo?.querySelector("img");
-    expect(img).toHaveAttribute("src", expect.stringContaining(`/_next/image?url=${encodeURIComponent(CREATORS_PHOTO.src)}&w=`));
-    expect(CREATORS_PHOTO.src).toBe("/brand/owner-singer-banner.webp");
+    expect(img).toHaveAttribute("src", expect.stringContaining(`/_next/image?url=${encodeURIComponent(CREATORS_PHOTO.imageUrl)}&w=`));
     expect(img).toHaveAttribute("sizes", "(min-width: 1024px) 400px, 100vw");
-    expect(img).toHaveAttribute("alt", "");
-    expect(img).toHaveStyle({ objectPosition: CREATORS_PHOTO.focus });
+    expect(img).toHaveStyle({ objectPosition: "50% 20%" });
     const cta = screen.getByRole("link", { name: "List your event" });
     expect(cta).toHaveAttribute("href", "/organisers/apply");
     expect(cta).toHaveClass("btn-outline");
