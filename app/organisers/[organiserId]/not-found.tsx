@@ -12,8 +12,9 @@ import { ORGANISER_UNAVAILABLE_TITLE } from "@/lib/organiser-profile";
 export const metadata: Metadata = { title: ORGANISER_UNAVAILABLE_TITLE };
 
 /**
- * An organiser profile that isn't public (page.tsx's notFound(): unknown, pending, rejected or suspended, or in the
- * demo not a sample organiser), sent with a 404: the profile's own "isn't available" page, not the site's "Lost?".
+ * An organiser page with nothing to show (page.tsx calls notFound()): unknown,
+ * not (or no longer) approved, or not one of the demo's sample organisers.
+ * Served with a 404, the page's metadata the noindex "not available".
  */
 export default function OrganiserNotFound() {
   return <OrganiserUnavailable demo={!isApiConfigured} />;

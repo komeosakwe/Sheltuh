@@ -83,7 +83,7 @@ iframe served by Stripe), with the publishable key
 
 | Table | Key | Notes |
 |---|---|---|
-| `organisers` | `id` | `owner_user_id` is unique, one application per account. It's null for platform-managed organisers (events Sheltüh lists on someone's behalf, and seed data), which admins create (`POST /admin/organisers`), which sell no paid Sheltüh tickets, and whose events only admins check in (see "Admin authoring" and "Check-in"); their `contact_email` should be a Sheltüh alias, never a person's own address (`docs/supabase-setup.md`); check constraint `organisers_platform_no_payouts`: such an organiser has no Stripe account and no payouts. `status`: pending → approved / rejected. Also holds the Stripe Connect account id and `payouts_enabled`. Optional social handles (`instagram_handle`, `tiktok_handle`, `facebook_page`, `x_handle`), stored without `@` and pattern-checked by the database, and four path-style links (`spotify_path`, `soundcloud_handle`, `youtube_channel`, `linkedin_path`; `20261121000000_organiser_more_socials.sql`, see "Organiser profiles"); `website_url` must be http(s), at most 2048 characters (check constraint; the API only takes new `https://` addresses, see "Organiser profiles"). An admin takedown sets `rejected` (see "Organiser profiles"). `featured_video_provider` (`youtube` or `vimeo`) and `featured_video_id`: the featured video, provider and id only, never a URL (check constraint `organisers_featured_video_check`: both or neither, id pattern per provider). `event_review_required` (default false; `20261111000000_event_publish_now.sql`): an admin's switch that sends every publish of this organiser's events to the review queue (see "Publishing events"), changed only through `private.set_event_review_required` and logged in `organiser_profile_edits`. `profile_tags` (nullable) and `custom_tags` (default `{}`; `20261128000100_organiser_tags.sql`): the chips on the public profile, separate from the reviewed `categories` (see "Organiser profiles", "Categories"); check constraints `organisers_profile_tags_check` (at most 5, from the 18 slugs) and `organisers_custom_tags_check` (at most 2, at most 5 in all, none while `profile_tags` is null), and trigger `organisers_custom_tags_valid` (each newly added own word passes `private.organiser_custom_tag_ok`; no repeats). |
+| `organisers` | `id` | `owner_user_id` is unique, one application per account. It's null for platform-managed organisers (events Sheltüh lists on someone's behalf, and seed data), which admins create (`POST /admin/organisers`), which sell no paid Sheltüh tickets, and whose events only admins check in (see "Admin authoring" and "Check-in"); their `contact_email` should be a Sheltüh alias, never a person's own address (`docs/supabase-setup.md`); check constraint `organisers_platform_no_payouts`: such an organiser has no Stripe account and no payouts. `status`: pending → approved / rejected. `slug` (`20270104000000_organiser_slugs.sql`): the public page's address, `/organisers/{slug}`, set once by a trigger the first time the organiser is approved and never changed (see "Organiser addresses"); unique (`organisers_slug_key`), format-checked (`organisers_slug_format`), and required while approved (`organisers_approved_slug`). Also holds the Stripe Connect account id and `payouts_enabled`. Optional social handles (`instagram_handle`, `tiktok_handle`, `facebook_page`, `x_handle`), stored without `@` and pattern-checked by the database, and four path-style links (`spotify_path`, `soundcloud_handle`, `youtube_channel`, `linkedin_path`; `20261121000000_organiser_more_socials.sql`, see "Organiser profiles"); `website_url` must be http(s), at most 2048 characters (check constraint; the API only takes new `https://` addresses, see "Organiser profiles"). An admin takedown sets `rejected` (see "Organiser profiles"). `featured_video_provider` (`youtube` or `vimeo`) and `featured_video_id`: the featured video, provider and id only, never a URL (check constraint `organisers_featured_video_check`: both or neither, id pattern per provider). `event_review_required` (default false; `20261111000000_event_publish_now.sql`): an admin's switch that sends every publish of this organiser's events to the review queue (see "Publishing events"), changed only through `private.set_event_review_required` and logged in `organiser_profile_edits`. `profile_tags` (nullable) and `custom_tags` (default `{}`; `20261128000100_organiser_tags.sql`): the chips on the public profile, separate from the reviewed `categories` (see "Organiser profiles", "Categories"); check constraints `organisers_profile_tags_check` (at most 5, from the 18 slugs) and `organisers_custom_tags_check` (at most 2, at most 5 in all, none while `profile_tags` is null), and trigger `organisers_custom_tags_valid` (each newly added own word passes `private.organiser_custom_tag_ok`; no repeats). |
 | `private.organiser_profile_edits` | `id` (identity) | Append-only log per organiser: each profile edit made without review (`profile_edit`: old and new value of each changed field, by the owner, or by an admin with a reason: removing the featured video, logged as `featured_video` `"provider:id"`, or the logo, logged as `logo` with its version), each admin takedown (`suspended`, with the admin and reason; a takedown must have a reason), the organiser's creation by an accepted admin invite or an organiser link, or a link's approval of their pending application (`invite_accepted`, by the new owner: `status` null or pending → approved; see "Account invites" and "Organiser links"), and an admin's review switch (a `profile_edit` by the admin with a reason, `event_review_required` `"on"` / `"off"`; see "Publishing events"). A trigger refuses updates (except the `actor_id` foreign key's own set-null when that account is deleted). Admins see the newest 20 per organiser. Kept while the organiser exists; deleted with it. |
 | `private.organiser_logos` | `organiser_id` | An organiser's logo as the server re-encoded it: `image` (512 × 512 WebP, ≤ 512 KB) and `thumb` (96 × 96 WebP, ≤ 64 KB), the whole logo fitted on white, no transparency, no metadata. `updated_at` is its version (milliseconds since the epoch, in its URL and the log); every write moves it on by at least a millisecond. Deleted with the organiser (see "Organiser profiles"). |
 | `private.organiser_covers` | `organiser_id` | An organiser's cover image as the server re-encoded it (`20261128000000_organiser_covers.sql`): `image` (2240 × 640 WebP, ≤ 1 MB) and `small` (1120 × 320 WebP, ≤ 256 KB), centre-cropped to 7:2, transparency flattened onto white, no metadata. `updated_at` is its version, as the logo's. `library_cover_id`: the banner it was copied from, if any (`20270103000000_cover_library.sql`). Deleted with the organiser (see "Organiser profiles", "Cover"). |
@@ -291,6 +291,7 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `lease_host_sale_job`, `claim_host_sales`, `take_host_sale_allowance`, `start_host_sale_email`, `release_host_sale_email` | The steps of a `host_sale` send. Lease the job of one order's event (after its checkout; the cron run uses `lease_outbox_jobs`); take the event's waiting sales (`claimed`, `lease_lost`, or `uncertain`: an earlier attempt may have been delivered); take one email from the host's allowance and the platform's, all or nothing (`ok`, `host`, `free`, `platform`); the last check before the mail server (lease, organiser approved, emails on, the orders still paid), marking the sales as started; and, when nothing was delivered, clear that mark or, on the last attempt, hand the sales to the event's next email. |
 | `set_host_sale_emails` | The organiser's "Sale emails" setting, checking the owner and the approval again: `updated`, `unchanged`, `not_approved` or `rate_limited` (bucket `sale_email_settings`). |
 | `queue_review_email` | Queues the admins' review email for an event in review or a pending application of an account's organiser (called by deferred triggers on `events` and `organisers`), or (`event_published`, called by `publish_event`) the "an organiser published an event" email for a published event of an account's organiser: nothing if one is already waiting or being sent for the subject (whatever its kind), due an hour after the last one sent, at most 10 a day per account and 100 a day platform-wide. The published emails count in buckets of their own (`published_emails`, `admin_published_emails_daily`; the review emails' are `review_emails`, `admin_review_emails_daily`), so publishes never use up the review emails. An advisory lock per subject serialises calls. Returns whether it queued. A trigger deletes a still-waiting job when its subject leaves review, and `drop_published_email` (trigger `events_published_email_drop`) a still-waiting `event_published` job when its event leaves `published`. |
+| `next_organiser_slug`, `organiser_slug_base`, `organiser_slug_ok` | An organiser's page address from their name (`20270104000000_organiser_slugs.sql`; see "Organiser addresses"): the base (`organiser_slug_base`, immutable), then the first of base, base-2, base-3, ... that `organiser_slug_ok` accepts (also the `organisers_slug_format` check) and no other organiser has. Called only by the trigger `organisers_assign_slug`, which takes an advisory lock first so two approvals at once can't pick the same one; `organisers_slug_stable` refuses any change to a set address. |
 | `suspend_organiser` | An admin takedown, only from `approved` (a second admin gets 409): locks the organiser row, then its published and pending-review events in id order; sets the organiser `rejected` with the reason and reviewer; moves each published event to draft (`unpublished`) and each pending one to `rejected`, through `transition_event`, so the event moderation log records each with the admin and reason; logs the takedown. Deletes nothing. Returns the result and how many events moved. |
 | `record_payment_refund` | Records a `charge.refunded` by payment intent (see "Refunds made in Stripe"). Takes the payment intent's lock first, then (seated) the seat lock, then the order (`for update`), and acts only on a `paid` one. Full refund (Stripe's `refunded`, or a cumulative amount of at least `total_cents`; `20261111000300_refund_no_inference.sql`, which removed `20261110000200`'s tickets-only rule): `refunded`, the amount recorded, and each line item's quantity taken off its ticket type's `quantity_sold` (never below 0), updating ticket types in `ticketTypeId` order like `fulfil_order`, so the two can't deadlock; an open `partial_refund` exception is resolved. Partial (anything less, whatever it was for: nothing is inferred from the amount): only `amount_refunded_cents`, which only grows, and a `partial_refund` exception. A redelivery (already refunded, or no larger amount) changes nothing, so inventory is released exactly once. No order yet but the charge's destination is one of our organisers' accounts: an `early_charge_refunds` row, `deferred`. Returns `refunded`, `partial`, `unchanged`, `deferred` or `not_found`, with the order id when found (logged by short reference only). A full refund of a seated order also frees its seats (tickets' `seat_id` cleared, then the seats' sale), after the seat lock. The 6-argument form (charge id, destination, Stripe event id) is the app's; the 3-argument form delegates to it without a destination (never defers), for the previous app version during the deploy window (see "Not built yet"). |
 | `lock_payment_intent` | Transaction-scoped advisory lock per payment intent: the first lock `fulfil_order` (paid orders), `record_payment_refund` and `record_refund_status` take, so a refund and its own order's fulfilment serialise. Lock order: payment intent, seat lock, order. |
@@ -6276,8 +6277,10 @@ Admins create events themselves, for any organiser
   does (`EVENT_DETAIL_SELECT`, one query), and not from the feed, the
   organiser profile's lists, favourites, trending or follows, which use
   `toPublicEventFromRow` without them.
-- **Public profile** (`GET /organisers/{id}/profile`): only approved
-  organisers. Only `organiserId`, `displayName`, `description`,
+- **Public profile** (`GET /organisers/{id}/profile`, the segment the id or
+  the organiser's address, see "Organiser addresses"): only approved
+  organisers. Only `organiserId`, `slug` (their address; absent before its
+  migration), `displayName`, `description`,
   `categories`, `profileTags` and `customTags` (see "Categories"),
   `websiteUrl`, `socialLinks`, `memberSince` (Melbourne
   `YYYY-MM` of the application), `featuredVideo` (`{provider, id}` or null),
@@ -6293,6 +6296,68 @@ Admins create events themselves, for any organiser
   personalised, so it's sent without `private, no-store`, like the event feed.
   Like the other public reads, it isn't rate-limited (no IPs or cookies):
   each request is three indexed queries and a bounded response.
+
+## Organiser addresses
+
+An organiser's public page is at a short readable address,
+`/organisers/mkay-presents`, rather than their id (owner request, Dec
+2026; `supabase/migrations/20270104000000_organiser_slugs.sql`,
+`lib/server/organiser-slug.ts`, `app/organisers/[organiserId]/page.tsx`).
+
+- **Set once, by the database.** `organisers.slug` is given by a trigger
+  (`organisers_assign_slug`) the first time the organiser becomes approved,
+  however that happens (an admin's approval, an organiser link, an
+  admin-created organiser), from their display name at that moment, and
+  never changes after (`organisers_slug_stable` refuses it): a renamed,
+  suspended or reinstated organiser keeps theirs, so a shared or indexed
+  address never moves. A pending or rejected applicant has none (their name
+  can still change, and their page isn't public). No API writes it.
+- **From the name** (`private.organiser_slug_base`): lower case; accents and
+  umlauts dropped (Sheltüh → sheltuh, Café → cafe), and ß ss, æ ae, œ oe, ø o,
+  þ th, đ/ð d, ł l; apostrophes and dots join ("M.Kay" → mkay, "Mia's" →
+  mias); `&` is "and"; any other run of characters a hyphen; cut to 60 at a
+  word. Nothing left (emoji only, a non-Latin script): `host`. Taken, reserved
+  (`apply`, `join`, `submit`, `me`, `new`, `edit`, `settings`, `dashboard`,
+  `admin`, `api`) or shaped like a uuid: `-2`, `-3`, ... The format is a check
+  constraint; `isOrganiserSlug` (`lib/organiser-profile.ts`) is its copy.
+  Two approvals at once take an advisory lock in turn, so the second sees the
+  first's address as taken; the unique constraint backs it.
+- **Backfill.** The migration gives every organiser approved then an address,
+  oldest application first: of two organisers with the same name (say
+  "M.Kay Presents"), the earlier keeps `mkay-presents` and the other is
+  `mkay-presents-2`.
+  `updated_at` is left as it was.
+- **Old links keep working.** `/organisers/{id}` finds the organiser as
+  before and answers a permanent redirect (308) to `/organisers/{slug}`;
+  unknown, pending, rejected or taken down is a 404 at either address
+  (`not-found.tsx`: "This organiser isn't available", noindex). The public
+  profile route (`GET /api/organisers/{id or slug}/profile`) and the link
+  preview card take either; the logo, cover and follow routes stay by id. If
+  the page's read fails (a database error) it renders the browser-loaded
+  shell as before, with no redirect.
+- **Links.** Every link to a host page uses the address when it's known
+  (`organiserProfilePath(id, slug)`, `organiserPageLink(siteUrl, id, slug)`),
+  falling back to the id: the event page's host card, "More from", JSON-LD's
+  `organizer.url`, the profile's canonical URL, share button and report
+  email, the sitemap, the following list, the dashboard's "View public
+  profile", the admin's campaign links, and the ticket, follower and holder
+  message emails. Payloads carry it as `slug` on the organiser's own record,
+  the admin queue, the public profile and the following list, and as
+  `organiserSlug` on every event shape (only while the organiser is
+  approved, like `organiserLogoThumbUrl`).
+- **The app keeps the id.** Its shared host links and the links it opens
+  (`mobile/app.config.ts`: Android's `pathPattern` takes `/organisers/` plus
+  a uuid only, so that `/organisers/apply` and the like stay on the web)
+  are by id; those redirect on the web. Taking slug links into the app
+  needs a new app build with wider link filters.
+- **Before the migration.** The code runs on a database without it: the
+  column is read as `to_jsonb(o) ->> 'slug'` (`organiserSlugOf`, null then),
+  a lookup by slug finds nothing (an undefined-column error confirmed against
+  the catalogue, warned once per process), and every link is the id one.
+  Once every database has it, `organiserSlugOf` can become plain `o.slug`.
+- **Changing an address** (a rebrand, a mistake) is SQL only and breaks the
+  old one (no redirect table): it needs `organisers_slug_stable` disabled for
+  that statement. The id's address always works.
 
 ## Formatted text
 
@@ -8641,13 +8706,16 @@ What a crawler gets without running the page's JavaScript.
 - **Organiser pages** are server-rendered the same way from
   `readPublicOrganiserProfile` (approved organisers only), but per request,
   not cached: nothing marks an organiser page stale when an organiser is
-  suspended, so a cached copy could outlive a takedown.
+  suspended, so a cached copy could outlive a takedown. They live at the
+  organiser's address, `/organisers/{slug}`; their id's address is a
+  permanent redirect to it, and anything else is a 404 (see "Organiser
+  addresses").
 - **`/sitemap.xml`** (`app/sitemap.ts`, `lib/sitemap.ts`,
   `lib/server/sitemap.ts`): the public static pages (not `/map`, whose
   HTML is only "Loading…" until its script runs; it stays indexable), the
   category pages with upcoming events, every published event that hasn't
   ended and every approved organiser
-  with a published event (ended or not). The route's ceiling is 10
+  with a published event (ended or not, at their address, the slug). The route's ceiling is 10
   minutes, but the category listings reuse the events feed's 60-second
   cached read, so in practice it is rebuilt at most once a minute and
   right after a publish. Empty without `NEXT_PUBLIC_SITE_URL`. If the database can't be

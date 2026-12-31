@@ -103,6 +103,11 @@ describe("EventHost, live", () => {
     expect(within(host).getAllByRole("link")).toHaveLength(4);
   });
 
+  it("links the profile at the organiser's address when the event carries it (docs/architecture.md, \"Organiser addresses\")", () => {
+    const host = renderHost(liveEvent({ organiserSlug: "northside-noise" }), false);
+    expect(within(host).getByRole("link", { name: /^View profile/ })).toHaveAttribute("href", "/organisers/northside-noise");
+  });
+
   it("does not borrow a sample organiser's links for a live event with the same name", () => {
     const host = renderHost(liveEvent({ organiserName: "Static Collective" }), false);
     expect(within(host).queryByRole("list")).toBeNull();

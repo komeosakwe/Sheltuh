@@ -80,6 +80,14 @@ export interface PublicEvent {
    */
   organiserLogoThumbUrl?: string;
   /**
+   * The organiser's page address, `/organisers/{organiserSlug}`
+   * (docs/architecture.md, "Organiser addresses"): only while the organiser is
+   * approved and has one (absent on a database without
+   * 20270104000000_organiser_slugs.sql). Without it, link `/organisers/{organiserId}`,
+   * which redirects to the address.
+   */
+  organiserSlug?: string;
+  /**
    * How many people are going, only on the feed (GET /events; never on the
    * event page, favourites, trending's `event` or other lists) and only when
    * it's at least GOING_COUNT_THRESHOLD (3): Who's Going's count while it's

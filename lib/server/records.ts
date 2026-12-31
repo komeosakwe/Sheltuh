@@ -4,6 +4,7 @@
  * they drop out of JSON responses, matching the optional fields.
  */
 import type { Db } from "./db";
+import { organiserKey, queryByOrganiserKey } from "./organiser-slug";
 import type {
   AdminEmailJob,
   AdminPaymentException,
@@ -132,6 +133,23 @@ function coverUrlsOf(row: Row): { coverUrl?: string; coverSmallUrl?: string } {
   return version === undefined ? {} : organiserCoverUrls(row.id as string, version);
 }
 
+/**
+ * An organiser's page address (organisers.slug, 20270104000000_organiser_slugs.sql;
+ * docs/architecture.md, "Organiser addresses") as SQL over the organisers row
+ * `alias`. Read as the row's JSON so the same SQL runs on a database the
+ * migration hasn't reached yet: null there, and every link is the uuid one.
+ * Once every database has it, this can be plain `${alias}.slug`.
+ */
+export function organiserSlugOf(alias: string): string {
+  return `(to_jsonb(${alias}) ->> 'slug')`;
+}
+
+/** The `slug` field for a row with a `slug` column (organiserSlugOf): absent without one. */
+function slugOf(row: Row): { slug?: string } {
+  const slug = opt<string>(row.slug);
+  return slug ? { slug } : {};
+}
+
 const ORGANISER_COLUMNS = `o.id, o.owner_user_id, o.display_name, o.contact_email, o.description,
          o.categories::text[] as categories, o.website_url,
          o.instagram_handle, o.tiktok_handle, o.facebook_page, o.x_handle,
@@ -139,7 +157,8 @@ const ORGANISER_COLUMNS = `o.id, o.owner_user_id, o.display_name, o.contact_emai
          o.rejection_reason, o.reviewed_by, o.reviewed_at, o.stripe_account_id,
          o.payouts_enabled, o.event_review_required, o.created_at, o.updated_at, o.featured_video_provider,
          o.featured_video_id, ${organiserLogoVersionOf("o.id")} as logo_version,
-         ${organiserCoverVersionOf("o.id")} as cover_version, o.profile_tags, o.custom_tags`;
+         ${organiserCoverVersionOf("o.id")} as cover_version, o.profile_tags, o.custom_tags,
+         ${organiserSlugOf("o")} as slug`;
 
 export const ORGANISER_SELECT = `
   select ${ORGANISER_COLUMNS}
@@ -259,6 +278,7 @@ export function toOrganiser(row: Row): OrganiserRecord {
     ...coverUrlsOf(row),
     profileTags: (row.profile_tags as OrganiserTag[] | null) ?? null,
     customTags: (row.custom_tags as string[] | null) ?? [],
+    ...slugOf(row),
   };
 }
 
@@ -276,7 +296,7 @@ export function toOwnOrganiserView(record: OrganiserRecord): OrganiserRecord {
  * adds the approved-only filter.
  */
 const PUBLIC_ORGANISER_SELECT = `
-  select o.id, o.display_name, o.description, o.categories::text[] as categories, o.website_url,
+  select o.id, ${organiserSlugOf("o")} as slug, o.display_name, o.description, o.categories::text[] as categories, o.website_url,
          o.instagram_handle, o.tiktok_handle, o.facebook_page, o.x_handle,
          o.spotify_path, o.soundcloud_handle, o.youtube_channel, o.linkedin_path,
          o.featured_video_provider, o.featured_video_id, o.profile_tags, o.custom_tags,
@@ -298,9 +318,15 @@ const PUBLIC_ORGANISER_SELECT = `
  */
 export const FOLLOWER_COUNT_THRESHOLD = 10;
 
-/** The public columns of an approved organiser (for toPublicOrganiserProfile); undefined for anything else. */
-export async function findPublicOrganiserRow(db: Db, organiserId: string): Promise<Row | undefined> {
-  const [row] = await db.query(`${PUBLIC_ORGANISER_SELECT} where o.id = $1 and o.status = 'approved'`, [organiserId]);
+/**
+ * The public columns of an approved organiser (for toPublicOrganiserProfile),
+ * by their id or their page address (organiserKey); undefined for anything
+ * else, and without a query for a key that can be neither.
+ */
+export async function findPublicOrganiserRow(db: Db, idOrSlug: string): Promise<Row | undefined> {
+  const key = organiserKey(idOrSlug);
+  if (!key) return undefined;
+  const [row] = await queryByOrganiserKey(db, key, (column) => `${PUBLIC_ORGANISER_SELECT} where ${column} = $1 and o.status = 'approved'`);
   return row;
 }
 
@@ -325,6 +351,7 @@ export function toPublicOrganiserProfile(
 ): PublicOrganiserProfile {
   return {
     organiserId: row.id as string,
+    ...slugOf(row),
     displayName: shownText(row.display_name),
     description: shownText(row.description),
     categories: row.categories as PublicOrganiserProfile["categories"],
@@ -359,6 +386,8 @@ const EVENT_COLUMNS = `
          o.display_name as organiser_name,
          -- Only while the organiser is approved: the logo route is a 404 otherwise.
          case when o.status = 'approved' then ${organiserLogoVersionOf("e.organiser_id")} end as organiser_logo_version,
+         -- Their page's address, under the same rule (the uuid address of anyone else's is a 404 anyway).
+         case when o.status = 'approved' then ${organiserSlugOf("o")} end as organiser_slug,
          (select '/api/events/' || e.id::text || '/image?v=' || floor(extract(epoch from i.updated_at))::bigint::text
             from public.event_images i where i.event_id = e.id) as image_url,
          (select json_build_object('x', i.focus_x, 'y', i.focus_y)
@@ -738,6 +767,12 @@ function bannerFitOf(row: Row): { bannerFit?: "whole" } {
   return row.banner_fit === "whole" ? { bannerFit: "whole" } : {};
 }
 
+/** The `organiserSlug` field for a row of EVENT_SELECT: absent for an organiser not approved, or without an address. */
+function organiserSlugField(row: Row): { organiserSlug?: string } {
+  const slug = opt<string>(row.organiser_slug);
+  return slug ? { organiserSlug: slug } : {};
+}
+
 /** The `organiserLogoThumbUrl` field for a row of EVENT_SELECT: absent with no logo (or an organiser not approved). */
 function organiserLogoThumbOf(row: Row): { organiserLogoThumbUrl?: string } {
   const version = opt<string>(row.organiser_logo_version);
@@ -939,6 +974,7 @@ function mapEvent(row: Row, audience: LogAudience): EventRecord {
     ...bannerFitOf(row),
     ...clipOf(row),
     ...organiserLogoThumbOf(row),
+    ...organiserSlugField(row),
     ticketTypes: ticketTypesOf(row),
     ticketsSold: ticketsSoldOf(row),
     ticketingMode,
@@ -1094,6 +1130,7 @@ export function toPublicEvent(
       : {}),
     // Only with a logo: an event without one keeps its payload unchanged.
     ...(event.organiserLogoThumbUrl ? { organiserLogoThumbUrl: event.organiserLogoThumbUrl } : {}),
+    ...(event.organiserSlug ? { organiserSlug: event.organiserSlug } : {}),
     ticketTypes,
     // Every Sheltüh ticket type sold out. No ticket types, or an external event: not sold out (nothing to wait for).
     soldOut: !external && ticketTypes.length > 0 && ticketTypes.every((ticket) => ticket.soldOut === true),

@@ -47,7 +47,7 @@ export interface SitemapPage {
 export interface SitemapEntries {
   /** Published events that haven't ended, by slug. */
   events: readonly SitemapPage[];
-  /** Approved organisers with at least one published event, by id. */
+  /** Approved organisers with at least one published event, by their page's address (slug), or id without one. */
   organisers: readonly SitemapPage[];
 }
 

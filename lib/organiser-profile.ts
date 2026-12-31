@@ -35,18 +35,38 @@ export const SOCIAL_NETWORKS: readonly { network: SocialNetwork; label: string }
   { network: "linkedin", label: "LinkedIn" },
 ];
 
-/** An organiser profile's path: `/organisers/{id}`. */
-export function organiserProfilePath(organiserId: string): string {
-  return `/organisers/${encodeURIComponent(organiserId)}`;
+/** Longest organiser address (organisers_slug_format, 20270104000000_organiser_slugs.sql). */
+const MAX_ORGANISER_SLUG_LENGTH = 80;
+const ORGANISER_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Whether `value` could be an organiser's address (organisers.slug, the
+ * database's organisers_slug_format): lower-case letters and digits in
+ * hyphen-separated words, at most 80 characters, never shaped like a uuid
+ * (that's the organiser's id, which their page also answers to).
+ */
+export function isOrganiserSlug(value: string): boolean {
+  return value.length <= MAX_ORGANISER_SLUG_LENGTH && ORGANISER_SLUG_PATTERN.test(value) && !UUID_SHAPE.test(value);
+}
+
+/**
+ * An organiser profile's path: `/organisers/{slug}` once they have an address
+ * (every approved organiser, from 20270104000000_organiser_slugs.sql on),
+ * otherwise `/organisers/{id}`, which keeps working and redirects to the
+ * address (docs/architecture.md, "Organiser addresses").
+ */
+export function organiserProfilePath(organiserId: string, slug?: string): string {
+  return `/organisers/${encodeURIComponent(slug || organiserId)}`;
 }
 
 /**
  * An organiser profile's public address, for sharing and reports: the origin
- * and `/organisers/{id}` only, never the address bar's query or fragment
- * (as publicEventUrl in lib/event-url.ts).
+ * and `/organisers/{slug or id}` only, never the address bar's query or
+ * fragment (as publicEventUrl in lib/event-url.ts).
  */
-export function publicOrganiserUrl(organiserId: string, origin: string): string {
-  return `${origin.replace(/\/+$/, "")}${organiserProfilePath(organiserId)}`;
+export function publicOrganiserUrl(organiserId: string, origin: string, slug?: string): string {
+  return `${origin.replace(/\/+$/, "")}${organiserProfilePath(organiserId, slug)}`;
 }
 
 /**
@@ -61,8 +81,9 @@ export function reportOrganiserHref(
   organiserId: string,
   origin: string | undefined,
   email: string,
+  slug?: string,
 ): string {
-  const page = origin ? publicOrganiserUrl(organiserId, origin) : organiserProfilePath(organiserId);
+  const page = origin ? publicOrganiserUrl(organiserId, origin, slug) : organiserProfilePath(organiserId, slug);
   return `mailto:${email}?subject=${encodeURIComponent(`Report: ${displayName} (${page})`)}`;
 }
 

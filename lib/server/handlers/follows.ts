@@ -4,7 +4,7 @@ import type { Db } from "../db";
 import { withEventGroups } from "../event-groups";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
-import { PUBLIC_EVENT_SELECT, toPublicEventFromRow } from "../records";
+import { organiserSlugOf, PUBLIC_EVENT_SELECT, toPublicEventFromRow } from "../records";
 import type { Handler } from "../route";
 import { queryWithTicketsLeft } from "../ticket-holds";
 import type { FollowedOrganiser, FollowingIds, FollowStatus, UnsubscribeFollowResult } from "../types";
@@ -137,8 +137,8 @@ export const listMyFollowing: Handler = async (req, _params, { db, verifyAccessT
   const qs = new URL(req.url).searchParams;
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
-  const rows = await db.query<{ id: string; display_name: string; notify: boolean; created_at: string | Date }>(
-    `select o.id, o.display_name, f.notify_new_events as notify, f.created_at
+  const rows = await db.query<{ id: string; slug: string | null; display_name: string; notify: boolean; created_at: string | Date }>(
+    `select o.id, ${organiserSlugOf("o")} as slug, o.display_name, f.notify_new_events as notify, f.created_at
        from public.organiser_follows f
        join public.organisers o on o.id = f.organiser_id and o.status = 'approved'
       where f.user_id = $1
@@ -148,6 +148,7 @@ export const listMyFollowing: Handler = async (req, _params, { db, verifyAccessT
   );
   const items: FollowedOrganiser[] = rows.map((r) => ({
     organiserId: r.id,
+    ...(r.slug ? { slug: r.slug } : {}),
     displayName: r.display_name,
     notifyNewEvents: r.notify,
     followedAt: new Date(r.created_at).toISOString(),
