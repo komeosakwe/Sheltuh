@@ -1,11 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EVENT_CHAT_JOIN_LIMIT,
+  EVENT_CHAT_MODERATION_LIMIT,
   EVENT_CHAT_PAGE_SIZE,
   EVENT_CHAT_READ_LIMIT,
+  EVENT_CHAT_REMOVALS_CAP,
   EVENT_CHAT_SEND_PER_MINUTE,
   EVENT_MEDIA_KEEP_DAYS,
 } from "@/lib/event-chat-rules";
+import { adminCreateEvent, adminCreateOrganiser } from "@/lib/server/handlers/admin-authoring";
 import { createBlock } from "@/lib/server/handlers/blocks";
 import {
   adminGetEventChat,
@@ -25,7 +28,7 @@ import {
 import { adminListReports, createReport } from "@/lib/server/handlers/reports";
 import type { EventRecord } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
-import { approvedOrganiser, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
+import { application, approvedOrganiser, eventInput, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { member, suspend, type Member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 import { accept, BUYER, mintToken, OFFER, offer, paidOrder, transferWorld } from "./helpers/ticket-transfers";
@@ -481,13 +484,36 @@ describe("sending and reading", () => {
     expect((await send(a, "Gone")).status).toBe(404);
   });
 
-  it("a member whose ticket was refunded after joining can read but not post", async () => {
+  it("a member whose ticket was refunded after joining can't post, and is taken out the next time they read", async () => {
+    const a = await holder();
+    await joined(a);
+    await said(a, "Before the refund");
+    await joined(organiser);
+    await api.db.query(`update public.orders set status = 'refunded' where buyer_email = $1`, [a.email]);
+    expect([(await send(a, "hi")).status, (await send(a, "hi")).body.code]).toEqual([403, "no_ticket"]);
+    // The poll takes them out (as a leave): 404 from now on.
+    expect((await poll(a)).status).toBe(404);
+    const [row] = await api.db.query<{ left_at: Date | null }>(
+      `select left_at from private.event_chat_members where event_id = $1 and user_id = $2`,
+      [event.eventId, a.userId],
+    );
+    expect(row.left_at).not.toBeNull();
+    expect((await poll(a)).status).toBe(404);
+    expect((await state(a)).body.me).toMatchObject({ member: false, canJoin: false, canPost: false, joinBlocked: "no_ticket" });
+    // Their messages stay, and the host (no ticket needed) is never taken out.
+    expect(await bodies(organiser)).toEqual(["Before the refund"]);
+    expect((await state(organiser)).body.me).toMatchObject({ member: true, isHost: true });
+  });
+
+  it("the state takes out a member whose ticket has gone too, in the same read", async () => {
     const a = await holder();
     await joined(a);
     await api.db.query(`update public.orders set status = 'refunded' where buyer_email = $1`, [a.email]);
-    expect((await poll(a)).status).toBe(200);
-    expect((await state(a)).body.me.canPost).toBe(false);
-    expect([(await send(a, "hi")).status, (await send(a, "hi")).body.code]).toEqual([403, "no_ticket"]);
+    expect((await state(a)).body.me).toMatchObject({ member: false, joinBlocked: "no_ticket", unreadCount: 0 });
+    expect(await api.db.query(`select 1 from private.event_chat_members where user_id = $1 and left_at is null`, [a.userId])).toEqual([]);
+    // A ticket again: they can join again.
+    await insertOrder(api, event, a.email);
+    await joined(a);
   });
 
   it("blocks hide each one's messages from the other, both ways; a suspended member's are hidden and they can't read", async () => {
@@ -526,7 +552,7 @@ describe("sending and reading", () => {
     expect(new Set(next.body.removedSince)).toEqual(new Set([one.messageId, two.messageId]));
     expect(await bodies(b)).toEqual([]);
     // Long after: not listed again.
-    const later = new Date(Date.now() + 10 * 60_000).toISOString();
+    const later = new Date(Date.now() + 4 * 60_000).toISOString();
     expect((await poll(b, { since: later })).body.removedSince).toEqual([]);
   });
 
@@ -735,9 +761,10 @@ describe("reports", () => {
   it("three different members' reports hide it until an admin looks; the host can't show it", async () => {
     const author = await holder();
     await joined(author);
-    const msg = await said(author, "Spam spam");
+    // In the chat before it was sent (see "security review" for who doesn't count).
     const reporters = [await holder(), await holder(), await holder()];
     for (const r of reporters) await joined(r);
+    const msg = await said(author, "Spam spam");
     await report(reporters[0], msg.messageId);
     await report(reporters[0], msg.messageId);
     await report(reporters[1], msg.messageId);
@@ -805,6 +832,260 @@ describe("retention and account deletion", () => {
     await said(organiser, "Doors at 8");
     await api.db.query(`delete from public.profiles where user_id = $1`, [organiser.userId]);
     expect(await api.db.query(`select 1 from private.event_chat_members where user_id = $1`, [organiser.userId])).toHaveLength(1);
+  });
+});
+
+// Regressions for the security review's findings (HIGH-1 … LOW-3), each first shown by a probe.
+describe("security review", () => {
+  const FREE_TICKETS = [{ id: "free", name: "Free entry", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 50 }];
+
+  /** An event Sheltüh runs for an organiser without an account (owner_user_id null), chat switched on by an admin. */
+  async function platformEvent() {
+    const org = await api.call(adminCreateOrganiser, {
+      token: admin.token,
+      body: { ...application, displayName: "Neon Presents", contactEmail: "events@sheltuh.example" },
+    });
+    expect(org.status).toBe(201);
+    const created = await api.call(adminCreateEvent, {
+      token: admin.token,
+      body: { ...eventInput({ title: "Neon Presents: Late Night", ticketTypes: FREE_TICKETS }), organiserId: org.body.organiserId, publish: true },
+    });
+    expect(created.status).toBe(201);
+    const e = { eventId: created.body.eventId as string, organiserId: org.body.organiserId as string };
+    const [owner] = await api.db.query<{ owner_user_id: string | null }>(`select owner_user_id from public.organisers where id = $1`, [
+      e.organiserId,
+    ]);
+    expect(owner.owner_user_id).toBeNull();
+    await setTimes("-1 hour", "2 hours", e);
+    expect((await settings(admin, true, e)).status).toBe(200);
+    return e;
+  }
+
+  describe("HIGH-1: an event with no host account", () => {
+    it("someone without a profile or a ticket can't join, read or post", async () => {
+      const e = await platformEvent();
+      const stranger = await member(api, { profile: false });
+      expect((await state(stranger, e)).body.me).toMatchObject({ member: false, isHost: false, canJoin: false, joinBlocked: "no_profile" });
+      const noProfile = await join(stranger, e);
+      expect([noProfile.status, noProfile.body.code]).toEqual([409, "no_profile"]);
+      const noTicket = await member(api);
+      expect((await state(noTicket, e)).body.me).toMatchObject({ isHost: false, canJoin: false, joinBlocked: "no_ticket" });
+      const refused = await join(noTicket, e);
+      expect([refused.status, refused.body.code]).toEqual([403, "no_ticket"]);
+      for (const m of [stranger, noTicket]) {
+        expect((await send(m, "cheap tix at https://scalper.example", crypto.randomUUID(), e)).status).toBe(404);
+        expect((await send(m, "hello", crypto.randomUUID(), e)).status).toBe(404);
+        expect((await poll(m, {}, e)).status).toBe(404);
+      }
+      expect(await api.db.query(`select 1 from private.event_chat_members where event_id = $1`, [e.eventId])).toEqual([]);
+    });
+
+    it("a real ticket holder can join and post, as a member (no host, no links)", async () => {
+      const e = await platformEvent();
+      const m = await member(api);
+      await insertOrder(api, e, m.email);
+      const before = await state(m, e);
+      expect(before.body.me).toMatchObject({ member: false, isHost: false, canJoin: true, canPost: false });
+      expect(before.body.me.joinBlocked).toBeUndefined();
+      const res = await join(m, e);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.me).toMatchObject({ member: true, isHost: false, canPost: true });
+      const msg = await send(m, "See you there", crypto.randomUUID(), e);
+      expect(msg.status).toBe(201);
+      expect(msg.body.sender.isHost).toBe(false);
+      const link = await send(m, "https://example.com", crypto.randomUUID(), e);
+      expect(link.status).toBe(400);
+      expect((await poll(m, {}, e)).body.items.map((i: { body: string }) => i.body)).toEqual(["See you there"]);
+    });
+  });
+
+  describe("HIGH-2: blocks and the host", () => {
+    it("a member can't block the host by chatMemberId (400 cannot_block_host)", async () => {
+      const troll = await holder();
+      await joined(troll);
+      const hostId = await joined(organiser);
+      const res = await block(troll, hostId);
+      expect([res.status, res.body.code]).toEqual([400, "cannot_block_host"]);
+      expect(await api.db.query(`select 1 from public.user_blocks`)).toEqual([]);
+      // The host can still block a member (and so can anyone block anyone else).
+      expect((await block(organiser, await joined(await holder()))).status).toBe(201);
+    });
+
+    it("in their own event's chat the host sees every member, blocks either way notwithstanding", async () => {
+      const troll = await holder({ displayName: "Troll" });
+      const bystander = await holder();
+      const pest = await holder({ displayName: "Pest" });
+      await joined(troll);
+      await joined(bystander);
+      await joined(pest);
+      await joined(organiser);
+      await said(organiser, "Doors at 8");
+      // Blocks made elsewhere (a profile, a conversation): the troll blocked the host, the host blocked the pest.
+      await api.db.query(`insert into public.user_blocks (blocker_id, blocked_id) values ($1, $2), ($3, $4)`, [
+        troll.userId,
+        organiser.userId,
+        organiser.userId,
+        pest.userId,
+      ]);
+      const abuse = await said(troll, "abusive message");
+      await said(pest, "more of it");
+      expect(await bodies(organiser)).toEqual(["Doors at 8", "abusive message", "more of it"]);
+      expect((await state(organiser)).body.me.unreadCount).toBe(2);
+      expect(await bodies(bystander)).toEqual(["Doors at 8", "abusive message", "more of it"]);
+      // Each blocked member's own view still follows the block.
+      expect(await bodies(troll)).toEqual(["abusive message", "more of it"]);
+      expect(await bodies(pest)).toEqual(["abusive message", "more of it"]);
+      expect((await hide(organiser, abuse.messageId)).status).toBe(200);
+      expect(await bodies(bystander)).toEqual(["Doors at 8", "more of it"]);
+    });
+  });
+
+  describe("MEDIUM-1: hiding by reports", () => {
+    it("counts only reporters in the chat since before the message, still holding a ticket and not suspended", async () => {
+      const author = await holder();
+      await joined(author);
+      const early = [await holder(), await holder(), await holder(), await holder()];
+      for (const m of early) await joined(m);
+      const refunded = await holder();
+      await joined(refunded);
+      const msg = await said(author, "Borderline");
+      const hiddenBy = async () =>
+        (await api.db.query<{ hidden_by: string | null }>(`select hidden_by from private.event_chat_messages where id = $1`, [msg.messageId]))[0]
+          .hidden_by;
+      // Three who joined after it was sent: nothing.
+      for (let i = 0; i < 3; i += 1) {
+        const late = await holder();
+        await joined(late);
+        expect((await report(late, msg.messageId)).status).toBe(201);
+      }
+      // One refunded who left, and one suspended: nothing.
+      await api.db.query(`update public.orders set status = 'refunded' where buyer_email = $1`, [refunded.email]);
+      await leave(refunded);
+      expect((await report(refunded, msg.messageId)).status).toBe(201);
+      await suspend(api, early[3]);
+      expect((await report(early[3], msg.messageId)).status).toBe(201);
+      expect((await report(early[0], msg.messageId)).status).toBe(201);
+      expect((await report(early[1], msg.messageId)).status).toBe(201);
+      expect(await hiddenBy()).toBeNull();
+      expect(await bodies(early[2])).toEqual(["Borderline"]);
+      // The third who counts.
+      expect((await report(early[2], msg.messageId)).status).toBe(201);
+      expect(await hiddenBy()).toBe("reports");
+    });
+
+    it("never hides the host's own message: its reports stay open in the admin queue", async () => {
+      await joined(organiser);
+      const ann = await said(organiser, "Venue changed to Smith St");
+      const reporters = [await holder(), await holder(), await holder()];
+      for (const m of reporters) await joined(m);
+      // Joined after the announcement, so make them earlier: only the host rule should be in play.
+      await api.db.query(`update private.event_chat_members set joined_at = now() - interval '1 day' where event_id = $1`, [event.eventId]);
+      for (const m of reporters) expect((await report(m, ann.messageId)).status).toBe(201);
+      const [row] = await api.db.query(`select hidden_by from private.event_chat_messages where id = $1`, [ann.messageId]);
+      expect(row).toEqual({ hidden_by: null });
+      expect(await bodies(reporters[0])).toEqual(["Venue changed to Smith St"]);
+      const queue = await api.call(adminListReports, { token: admin.token });
+      expect(queue.body.items.filter((r: { targetType: string }) => r.targetType === "event_message")).toHaveLength(3);
+      expect(await api.db.query(`select 1 from private.event_chat_moderation_log where action = 'auto_hide'`)).toEqual([]);
+    });
+  });
+
+  it("MEDIUM-2: the host (and an admin) isn't held up by the chat's busy limit, and doesn't use it", async () => {
+    const a = await holder();
+    await joined(a);
+    await joined(organiser);
+    // As if other members had used the whole minute's allowance.
+    await api.db.query(
+      `insert into private.event_rate_limits (event_id, bucket, window_started_at, hits) values ($1, 'event_chat_messages', now(), 100000)`,
+      [event.eventId],
+    );
+    const busy = await send(a, "Anyone?");
+    expect([busy.status, busy.body.code]).toEqual([429, "busy"]);
+    expect((await said(organiser, "Important: show cancelled")).body).toBe("Important: show cancelled");
+    const [limit] = await api.db.query<{ hits: number }>(`select hits from private.event_rate_limits where event_id = $1`, [event.eventId]);
+    expect(limit.hits).toBe(100000);
+  });
+
+  describe("LOW-2: since and removedSince", () => {
+    it("refuses a since more than 2 days old or 5 minutes ahead (400 since_out_of_range), never a 500", async () => {
+      const a = await holder();
+      await joined(a);
+      const old = new Date(Date.now() - 3 * 24 * 3_600_000).toISOString();
+      const ahead = new Date(Date.now() + 10 * 60_000).toISOString();
+      for (const since of [old, ahead, "-271821-04-20T00:00:00Z", "+275760-09-13T00:00:00Z", "0001-01-01T00:00:00Z"]) {
+        const res = await poll(a, { since });
+        expect([res.status, res.body.code], since).toEqual([400, "since_out_of_range"]);
+      }
+      const recent = new Date(Date.now() - 24 * 3_600_000).toISOString();
+      expect((await poll(a, { since: recent })).status).toBe(200);
+    });
+
+    it(`lists at most ${EVENT_CHAT_REMOVALS_CAP} removals; past that, reload: true`, async () => {
+      const a = await holder();
+      await joined(a);
+      const insertRemovals = (n: number) =>
+        api.db.query(
+          `insert into private.event_chat_removals (event_id, message_id, removed_at)
+           select $1, gen_random_uuid(), now() from generate_series(1, $2::int)`,
+          [event.eventId, n],
+        );
+      const since = new Date(Date.now() - 60_000).toISOString();
+      await insertRemovals(EVENT_CHAT_REMOVALS_CAP);
+      const full = await poll(a, { since });
+      expect(full.body.removedSince).toHaveLength(EVENT_CHAT_REMOVALS_CAP);
+      expect(full.body.reload).toBeUndefined();
+      await insertRemovals(1);
+      const over = await poll(a, { since });
+      expect(over.status).toBe(200);
+      expect(over.body).toMatchObject({ removedSince: [], reload: true });
+    });
+  });
+
+  describe("LOW-3: hidden messages and moderators' allowance", () => {
+    it("the author can't delete a message an admin or reports hid (it stays for review); one the host hid they can", async () => {
+      const a = await holder();
+      await joined(a);
+      const byAdmin = await said(a, "Admin hides this");
+      const byHost = await said(a, "Host hides this");
+      expect((await hide(admin, byAdmin.messageId)).status).toBe(200);
+      expect((await hide(organiser, byHost.messageId)).status).toBe(200);
+      const del = (messageId: string) =>
+        api.call(deleteEventChatMessage, { token: a.token, params: { ...params(), messageId }, method: "DELETE" });
+      expect((await del(byAdmin.messageId)).status).toBe(204);
+      expect((await del(byHost.messageId)).status).toBe(204);
+      const left = await api.db.query<{ body: string }>(`select body from private.event_chat_messages order by seq`);
+      expect(left.map((r) => r.body)).toEqual(["Admin hides this"]);
+      await api.db.query(`update private.event_chat_messages set hidden_by = 'reports' where id = $1`, [byAdmin.messageId]);
+      expect((await del(byAdmin.messageId)).status).toBe(204);
+      expect(await api.db.query(`select 1 from private.event_chat_messages`)).toHaveLength(1);
+      // Shown again by an admin: theirs to delete.
+      expect((await unhide(admin, byAdmin.messageId)).status).toBe(200);
+      expect((await del(byAdmin.messageId)).status).toBe(204);
+      expect(await api.db.query(`select 1 from private.event_chat_messages`)).toEqual([]);
+    });
+
+    it(`the host's hides, shows and timeouts share ${EVENT_CHAT_MODERATION_LIMIT.hits} an hour; no-ops and admins use none`, async () => {
+      const a = await holder();
+      const aId = await joined(a);
+      await joined(organiser);
+      const one = await said(a, "One");
+      const two = await said(a, "Two");
+      expect((await hide(organiser, one.messageId)).status).toBe(200);
+      await api.db.query(`update private.rate_limits set hits = $2 where user_id = $1 and bucket = 'event_chat_moderation'`, [
+        organiser.userId,
+        EVENT_CHAT_MODERATION_LIMIT.hits,
+      ]);
+      for (const res of [await hide(organiser, two.messageId), await unhide(organiser, one.messageId), await mute(organiser, aId, 10)]) {
+        expect(res.status).toBe(429);
+        expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+      }
+      // Already hidden: unchanged, and allowed.
+      expect((await hide(organiser, one.messageId)).status).toBe(200);
+      expect((await hide(admin, two.messageId)).status).toBe(200);
+      expect((await mute(admin, aId, 10)).status).toBe(200);
+      const log = await api.db.query<{ action: string }>(`select action from private.event_chat_moderation_log where action in ('hide', 'unhide', 'mute') order by id`);
+      expect(log.map((l) => l.action)).toEqual(["hide", "hide", "mute"]);
+    });
   });
 });
 

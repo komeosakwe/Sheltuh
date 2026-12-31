@@ -304,12 +304,12 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `member_profile_visible` | The one rule for seeing a member profile (stable SQL): the member behind a `profileId` if the viewer has a profile, neither is suspended, neither blocks the other, and the profile is visible or the viewer's own; else null. Used by every read and write by `profileId`; the API also requires a verified email. |
 | `file_profile_report` | A report about a profile: key-share-locks both accounts, then the profile; only one the reporter can see now (`member_profile_visible`) or a member they've blocked (else `not_found`, the unknown-id answer); an open profile report by the same reporter about the same member is returned with this added to it (`already_open`, `add_to_open_report`; the copies stay as first taken; two at once: the unique index makes the second find the first); then the reports rate limit, the photo and cover copied once per distinct image (`report_photos`, upserted in hash order so a concurrent purge skips them and two reports can't deadlock), and the insert (`target_type` `profile`). Returns `filed`, `already_open`, `not_found`, `self` or `rate_limited`. |
 | `create_block_by_profile` | `create_block` for a profile the blocker can see now (`member_profile_visible`); same snapshot, rate limit and results. |
-| `join_event_chat`, `leave_event_chat` | Joining an event chat (see "Event chat"): key-share-locks the account first (as `delete_account`), refuses `suspended`, `not_found` (not published, or tickets sold elsewhere), `chat_off`, `not_open`, `ended`, then for anyone but the host `no_profile` and `no_ticket` (`member_held_tickets`); already in it is `joined` with nothing used; otherwise the `event_chat_joins` allowance, then the row (a rejoin clears `left_at`). Leaving sets `left_at`; always allowed. |
-| `send_event_chat_message` | A message: account, then the retry check (the same `client_id`: `duplicate` with the first message, nothing used), then the event, the membership (key share), mute, ticket, then the chat row for no key update (off or locked: `chat_off`), `posting_closed`, a member's link (`link`), then the allowances (`event_chat_messages_minute`, `_hour`, the event's `event_chat_messages`) in one block that a refusal rolls back, then `seq = last_seq + 1` and the insert. The chat row's lock is held to commit, so numbers are given out and saved in order: a poll that has seen `n` has seen everything up to `n`. |
-| `set_event_chat_message_hidden`, `mute_event_chat_member` | The host's (`is_event_chat_host`: the event's organiser's account, approved) or an admin's moderation; anyone else is `not_found`. Hiding writes a removal and the log; a host can't show what an admin or reports hid (`hidden_by_sheltuh`). A timeout is never the host's or the actor's own (`host`, `self`). Lock only the message or the member row. |
+| `join_event_chat`, `leave_event_chat` | Joining an event chat (see "Event chat"): key-share-locks the account first (as `delete_account`), refuses `suspended`, `not_found` (not published, or tickets sold elsewhere), `chat_off`, `not_open`, `ended`, then for anyone but the host (never null: an event with no organiser account has none) `no_profile` and `no_ticket` (`member_held_tickets`); already in it is `joined` with nothing used; otherwise the `event_chat_joins` allowance, then the row (a rejoin clears `left_at`). Leaving sets `left_at`; always allowed. |
+| `send_event_chat_message` | A message: account, then the retry check (the same `client_id`: `duplicate` with the first message, nothing used), then the event, the membership (key share: a profile or account deletion waits; a leave or timeout doesn't, so one racing the send can land just after it), mute, ticket, then the chat row for no key update (off or locked: `chat_off`), `posting_closed`, a member's link (`link`), then the allowances (`event_chat_messages_minute`, `_hour`, and the event's `event_chat_messages`, which the host and admins skip) in one block that a refusal rolls back, then `seq = last_seq + 1` and the insert. The chat row's lock is held to commit, so numbers are given out and saved in order: a poll that has seen `n` has seen everything up to `n`. |
+| `set_event_chat_message_hidden`, `mute_event_chat_member` | The host's (`is_event_chat_host`: the event's organiser's account, approved) or an admin's moderation; anyone else is `not_found`. Hiding writes a removal and the log; a host can't show what an admin or reports hid (`hidden_by_sheltuh`). A timeout is never the host's or the actor's own (`host`, `self`). The host's changes share an allowance (`event_chat_moderation`, 120 an hour: `rate_limited`; a no-op uses none; admins' aren't limited). Lock only the message or the member row (then the host's rate-limit row). |
 | `set_event_chat_settings`, `set_event_chat_lock` | The host's switch (share-locks the organiser: approved, else `not_approved`; `external`; `locked`; the `event_chat_settings` allowance, not for admins), and an admin's lock (off, and the switch refuses to turn it on) and unlock (stays off). Both logged. |
-| `file_event_chat_report` | A report about a chat message by someone who is or was in that chat (else `not_found`; their own: `self`): copies of the message, up to `p_context` either side and display names; one open per reporter and message (`already_open`, `add_to_open_report`); `p_auto_hide` different reporters (reports not dismissed) hide it (`hidden_by = 'reports'`, logged `auto_hide`). |
-| `create_block_by_chat_member` | `create_block` for a `chatMemberId` in a chat the blocker is (or was) in; the same 404 rules (suspended either side, already blocked either way) and rate limit. |
+| `file_event_chat_report` | A report about a chat message by someone who is or was in that chat (else `not_found`; their own: `self`): copies of the message, up to `p_context` either side and display names; one open per reporter and message (`already_open`, `add_to_open_report`); `p_auto_hide` different reporters (reports not dismissed) hide it (`hidden_by = 'reports'`, logged `auto_hide`), counting only those in the chat now, since before the message was sent, not suspended and (`p_needs_ticket`) holding a ticket by their confirmed email or a transfer; never the host's own message (its reports stay open in the queue). |
+| `create_block_by_chat_member` | `create_block` for a `chatMemberId` in a chat the blocker is (or was) in; the same 404 rules (suspended either side, already blocked either way) and rate limit; never that chat's host (`host`: 400 `cannot_block_host`). |
 | `purge_event_media` | Daily (`purge-event-media`, `20270107000100_retention_jobs_event_media.sql`): every chat whose event ended more than 90 days ago (members, messages, removals with it), removals after 2 days, the moderation log after 2 years. |
 | `request_conversation_by_profile` | A first message by `profileId`: the profile must be visible to the sender (`unavailable` otherwise, 404); picks the soonest open event both are opted in to (`not_going` if none) and hands over to `request_conversation` with that attendeeId, so every other rule is the same code. |
 | `admin_remove_profile_content` | An admin removes a member's photo, bio, Instagram handle, username, cover and/or links (Spotify included): locks the account (`auth.users`, key share, so its deletion waits rather than deadlocks), then the profile (no key update), then the photo, then the username clock and name; removes only what's there; a username is held for 30 days and the member's clock restarts (typo window closed); logs the fields, admin and reason in `profile_moderation_log`. Returns `removed` (with the fields), `unchanged` or `not_found`. |
@@ -4412,22 +4412,39 @@ The owner's choices are named constants in `lib/event-chat-rules.ts`
   the verified email, or an accepted transfer; given away or refunded is no
   ticket), accepting the rules (`EVENT_CHAT_RULES`) to join. The host (the
   event's organiser's account, approved) joins without either and posts as
-  the organiser's name. Admins read through the admin route, not as members.
-  A member whose ticket goes keeps reading but can't post.
+  the organiser's name. An event Sheltüh runs for an organiser without an
+  account has no host: everyone in it needs a profile and a ticket, and
+  admins moderate it. Admins read through the admin route, not as members.
+  A member whose ticket goes (refunded, given away) can't post, and the next
+  time they read the chat (`GET …/chat` or a poll) they're taken out of it,
+  as a leave: the poll is a 404, the state `joinBlocked: "no_ticket"`.
 - **Links** only from the host (`EVENT_CHAT_MEMBER_LINKS_ALLOWED`), found as
   first messages' are. `EVENT_CHAT_BLOCKED_WORDS` (empty until the owner
   fills it) refuses whole words, lookalikes folded.
 - **Limits** per member: 10 messages a minute, 120 an hour, 30 joins an hour,
-  600 reads per 10 minutes; per event 60 messages a minute (429 `busy`).
-  Refused sends use nothing; a retried send (the same `clientId`) is the
-  first message back at 200.
+  600 reads per 10 minutes; per event 60 messages a minute (429 `busy`),
+  which the host and admins skip (and don't use), so a busy chat can't
+  drown out an announcement. The host's hides, shows and timeouts: 120 an
+  hour together (`EVENT_CHAT_MODERATION_LIMIT`; admins unlimited). Refused
+  sends use nothing; a retried send (the same `clientId`) is the first
+  message back at 200.
 - **Reports**: `POST /reports {chatMessageId, reason, details?}` with the
   member reasons, from someone who is or was in the chat. 3 different members
-  (`EVENT_CHAT_AUTO_HIDE_REPORTERS`) hide it until an admin looks; the queue
-  shows "Event chat message" with up to 5 messages either side by name.
+  (`EVENT_CHAT_AUTO_HIDE_REPORTERS`) hide it until an admin looks, counting
+  only those still in the chat, in it since before the message was sent,
+  not suspended and still holding a ticket, so accounts that join (or leave
+  with a refund) to pile on hide nothing. Never the host's own messages:
+  their reports stay open in the queue for an admin. The queue shows "Event
+  chat message" with up to 5 messages either side by name. The author can't
+  delete a message an admin or reports hid (`DELETE` leaves it, still 204)
+  until an admin shows it again, so the evidence isn't destroyed under
+  review; one the host hid they can.
 - **Blocks**: `POST /blocks {chatMemberId}`. Blocks hide each one's messages
-  from the other, both ways, here as everywhere; a suspended member's
-  messages are hidden and they can't read (403).
+  from the other, both ways, here as everywhere, except in the host's own
+  view of their event's chat: the host sees every member, so nobody can hide
+  from its moderation by blocking them. Blocking the host by `chatMemberId`
+  is refused (400 `cannot_block_host`). A suspended member's messages are
+  hidden and they can't read (403).
 
 **Ordering.** Each message gets the chat's next `seq` under the chat row's
 lock, held to commit, so numbers have no gaps and are visible in order. A
@@ -4435,9 +4452,26 @@ poll (`GET …/messages?after=n&since=t`) is one statement: the read allowance,
 the membership, the page and the removals since `t` (less
 `EVENT_CHAT_REMOVALS_OVERLAP_SECONDS`, so a clock edge drops nothing); its
 `nextAfter` is the chat's `last_seq` in that snapshot. Hidden and deleted
-messages come back as ids in `removedSince` for 2 days. Clients poll at
+messages come back as ids in `removedSince` for 2 days: a `since` older than
+that (or over 5 minutes ahead) is 400 `since_out_of_range`, and more than
+500 (`EVENT_CHAT_REMOVALS_CAP`) is `reload: true` with none listed; either
+way the client loads the newest page again. Clients poll at
 `eventChatPollInterval` (3 s while busy, 8 s, 15 s idle; paused in the
 background).
+
+**Clients.** The website and the app share one feed, `lib/event-chat-feed.ts`
+(no React; `mobile/shared-modules.json`): it polls one request at a time,
+follows `hasMore`, drops removals (keeping on the host's screen what they hid
+there), loads the newest page again on `reload: true` or
+`since_out_of_range`, waits out a 429's Retry-After (a busy room's sends then
+go by themselves), queues sends while offline or signed out, and treats a 404
+as "read the state again". The server doesn't echo a send's `clientId`, so
+when a poll brings back one of your messages before its send has answered,
+the feed matches it to the unsent bubble by exact text, saved after the
+bubble was made (its `seq` past the newest the screen had then), and drops
+the bubble; the send's answer then merges by id. Identical words sent at the
+same moment from another device can take that bubble's place (accepted). The
+https-only linking of the host's text is `lib/text-links.ts`, also shared.
 
 **Privacy.** Members appear as display names and a per-chat `chatMemberId`;
 no user id, profile id or email. Every response is `private, no-store`. Only
@@ -4450,9 +4484,14 @@ events they host; reports keep their copies.
 
 ### Accepted risks (event chat)
 
-- **A host's block hides that member from the host too.** Blocks work the
-  same everywhere; a host who blocks a member no longer sees their
-  messages. Admins still do.
+- **Blocks and the host.** In their own event's chat the host sees every
+  member's messages whoever blocked whom, so a member can't hide from the
+  chat's moderation; a member can't block the host by `chatMemberId`
+  (`cannot_block_host`). Elsewhere blocks work as always, so a block made
+  from a profile or a conversation (either way) still hides the host's
+  messages, announcements included, from that member: their choice, or the
+  host's. The host who blocked a member can time them out or hide their
+  messages; admins see everything.
 - **A timeout can be shed by deleting the profile.** The member row (and its
   `muted_until`) goes with the profile; a new profile can join again. The
   join allowance and a ticket are still needed, and the host can time them

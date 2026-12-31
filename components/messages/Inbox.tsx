@@ -14,6 +14,7 @@ import { useInboxVersion } from "./InboxSync";
 import { loadErrorMessage, threadHref } from "./shared";
 import { useUnread } from "./UnreadProvider";
 import { LoadingState } from "@/components/ui/ProgressLoader";
+import EventChatsGroup from "@/components/event-chat/EventChatsGroup";
 
 const LOAD_ERROR = "Couldn’t load your messages.";
 const MORE_ERROR = "Couldn’t load more conversations.";
@@ -34,7 +35,18 @@ type LoadState =
  * received, requests they've sent and accepted conversations share one list
  * (the API pages them by activity), each labelled, with unread ones marked.
  */
-export default function Inbox({ getToken, selectedId }: { getToken: GetToken; selectedId?: string | null }) {
+export default function Inbox({
+  getToken,
+  selectedId,
+  selectedEventId,
+}: {
+  getToken: GetToken;
+  selectedId?: string | null;
+  /** The event chat open beside the list (its row in the "Event chats" group above the conversations). */
+  selectedEventId?: string | null;
+}) {
+  /** The "Event chats" group is showing: the conversations under it are labelled "Messages". */
+  const [eventChatsShown, setEventChatsShown] = useState(false);
   const unread = useUnread();
   const refreshUnread = unread?.refresh;
   const [attempt, setAttempt] = useState(0);
@@ -176,6 +188,8 @@ export default function Inbox({ getToken, selectedId }: { getToken: GetToken; se
 
   return (
     <div aria-busy={state.status === "loading" ? true : undefined} className={CONVERSATIONS_PANEL_CLASS}>
+      <EventChatsGroup getToken={getToken} selectedEventId={selectedEventId} onShown={setEventChatsShown} />
+      {eventChatsShown && <p className="eyebrow px-4 pt-4 text-muted">Messages</p>}
       {state.status === "loading" && <LoadingState text="Loading your messages…" />}
 
       {state.status === "error" && (

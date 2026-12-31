@@ -12,7 +12,7 @@ import MessagesFrame from "@/components/messages/MessagesFrame";
 let segment: string | null = null;
 vi.mock("next/navigation", () => ({
   usePathname: () => (segment ? `/messages/${segment}` : "/messages"),
-  useSelectedLayoutSegment: () => segment,
+  useSelectedLayoutSegments: () => (segment ? segment.split("/") : []),
   useRouter: () => ({ push: vi.fn() }),
 }));
 

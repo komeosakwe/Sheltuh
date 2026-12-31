@@ -32,6 +32,7 @@ import SoonTag from "@/components/ui/SoonTag";
 import { Panel } from "@/components/ui/Section";
 import ExternalGoing from "@/components/ExternalGoing";
 import WhosGoing from "@/components/WhosGoing";
+import { EventCommunityLinks } from "@/components/event-chat/EventChatLinks";
 import { WhosGoingProvider } from "@/components/whos-going/WhosGoingProvider";
 import type { PreviewMissing } from "@/components/dashboard/editor/preview-event";
 import WhosGoingCard from "@/components/whos-going/WhosGoingCard";
@@ -592,7 +593,13 @@ export default function EventDetailsView({
 
           <div className="flex min-w-0 flex-col gap-10 max-lg:pt-4 lg:col-span-7 lg:row-start-2 lg:gap-12 xl:col-span-8">
             {/* Owner's order (24 Dec 2026): Who's Going, before the tickets; then About, Location, Refunds and Good to know. */}
-            {!external && !preview && <WhosGoing source={goingFillerSource(event)} />}
+            {!external && !preview && (
+              <div className="flex flex-col gap-6">
+                <WhosGoing source={goingFillerSource(event)} />
+                {/* The event's chat, for ticket holders who can join it (absent otherwise; components/event-chat). */}
+                {!demo && <EventCommunityLinks timeZone={event.timeZone} />}
+              </div>
+            )}
             {external && !preview && <ExternalGoing event={event} />}
 
             {/* The buy bar's and the panel's target: focusable, so jumping here moves keyboard and

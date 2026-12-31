@@ -24,8 +24,14 @@ import type {
  * Polling: GET messages with no cursor first, then every few seconds with
  * `after: page.nextAfter` and `since: page.serverTime`
  * (lib/event-chat-rules.ts eventChatPollInterval; pause while the tab is
- * hidden), dropping `removedSince` ids. Send with a uuid `clientId` made once
- * per message and reused on a retry.
+ * hidden), dropping `removedSince` ids. Start again from the newest page
+ * (no `after` / `since`, replacing what's shown) when a page says
+ * `reload: true`, or on ApiError 400 `since_out_of_range` (a `since` over 2
+ * days old). A 404 mid-poll means they're no longer in it (left, or their
+ * ticket has gone): read the state again. Send with a uuid `clientId` made
+ * once per message and reused on a retry. A 429's Retry-After is
+ * ApiError.retryAfterMs. lib/event-chat-feed.ts does all of this (shared with
+ * the app).
  */
 
 const chat = (eventId: string) => `/events/${encodeURIComponent(eventId)}/chat`;
@@ -53,7 +59,9 @@ export async function leaveEventChat(eventId: string, getToken: GetToken) {
 
 /**
  * Messages, oldest first: the newest 50 by default, `after` a seq the next ones (polling), `before` the 50 before
- * it. `since`: the previous answer's serverTime, for `removedSince`. ApiError 404 not in the chat, 429 with a wait.
+ * it. `since`: the previous answer's serverTime, for `removedSince` (`reload: true` when there are too many: load
+ * the newest page again). ApiError 400 `since_out_of_range` (load without it), 404 not in the chat (or their ticket
+ * has gone), 429 with a wait.
  */
 export async function getEventChatMessages(
   eventId: string,
@@ -86,7 +94,7 @@ export async function markEventChatRead(eventId: string, seq: number, getToken: 
   await apiFetch<void>(`${chat(eventId)}/read`, { method: "POST", body: { seq }, token });
 }
 
-/** Deletes the caller's own message, for everyone. Idempotent. */
+/** Deletes the caller's own message, for everyone. Idempotent; one Sheltüh hid stays until reviewed (still 204). */
 export async function deleteEventChatMessage(eventId: string, messageId: string, getToken: GetToken) {
   const token = await getToken();
   await apiFetch<void>(`${chat(eventId)}/messages/${encodeURIComponent(messageId)}`, { method: "DELETE", token });
@@ -100,7 +108,7 @@ export async function reportEventChatMessage(input: EventChatReportInput, getTok
 
 // Host (the event's organiser) or admin.
 
-/** Hides a message from members (`hidden: true` comes back). */
+/** Hides a message from members (`hidden: true` comes back). ApiError 429 past the host's 120 changes an hour. */
 export async function hideEventChatMessage(eventId: string, messageId: string, input: EventChatHideInput, getToken: GetToken) {
   const token = await getToken();
   return apiFetch<EventChatMessage>(`${chat(eventId)}/messages/${encodeURIComponent(messageId)}/hide`, {
@@ -120,7 +128,7 @@ export async function unhideEventChatMessage(eventId: string, messageId: string,
   });
 }
 
-/** Times a member out of posting (`minutes: null` lets them post again). */
+/** Times a member out of posting (`minutes: null` lets them post again). ApiError 429 as hiding (shared allowance). */
 export async function muteEventChatMember(eventId: string, chatMemberId: string, input: EventChatMuteInput, getToken: GetToken) {
   const token = await getToken();
   return apiFetch<EventChatMuteResult>(`${chat(eventId)}/members/${encodeURIComponent(chatMemberId)}/mute`, {

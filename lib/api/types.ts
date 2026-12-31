@@ -2877,7 +2877,8 @@ export interface UnreadCount {
 /**
  * POST /api/blocks: exactly one of these. `chatMemberId`: a sender in an event
  * chat both are in (EventChatSender.chatMemberId; 503 `event_chat_unavailable`
- * on a server without event chat).
+ * on a server without event chat), but never that chat's host (`isHost`): 400
+ * `cannot_block_host`, so don't offer it.
  */
 export type BlockInput = { conversationId: string } | { attendeeId: string } | { profileId: string } | { chatMemberId: string };
 
@@ -3025,7 +3026,10 @@ export type EventChatJoinBlocked =
 
 /** The caller in an event's chat (EventChatState.me). */
 export interface EventChatMe {
-  /** In the chat now (joined and not left). */
+  /**
+   * In the chat now (joined and not left). A member whose ticket has gone (refunded, given away) is
+   * taken out the next time they read it: false, with `joinBlocked: "no_ticket"`.
+   */
   member: boolean;
   /** The event's host (its organiser's account): no ticket or profile needed; can hide and time out. */
   isHost: boolean;
@@ -3096,9 +3100,21 @@ export interface EventChatMessagePage {
   nextAfter?: number;
   /** More beyond this page: newer ones on an `after` page (poll again now), older ones otherwise. */
   hasMore: boolean;
-  /** Messages hidden or deleted since `since` (a little before it, to be safe): drop them. */
+  /**
+   * Messages hidden or deleted since `since` (a little before it, to be safe): drop them. At most
+   * EVENT_CHAT_REMOVALS_CAP; past that it's empty and `reload` is set.
+   */
   removedSince: string[];
-  /** The server's time for this answer: send it as `since` next time. */
+  /**
+   * More was removed since `since` than fits in `removedSince`: drop every message shown and load the
+   * newest page again (no `after` / `since`). Absent otherwise.
+   */
+  reload?: true;
+  /**
+   * The server's time for this answer: send it as `since` next time. A `since` more than 2 days old
+   * (EVENT_CHAT_SINCE_MAX_AGE_SECONDS) or 5 minutes ahead is ApiError 400 `since_out_of_range`: load the
+   * newest page again without it.
+   */
   serverTime: string;
 }
 

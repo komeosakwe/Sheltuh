@@ -43,7 +43,7 @@ vi.mock("@/lib/api/messages", () => ({
 let segment: string | null = "c1";
 vi.mock("next/navigation", () => ({
   usePathname: () => (segment ? `/messages/${segment}` : "/messages"),
-  useSelectedLayoutSegment: () => segment,
+  useSelectedLayoutSegments: () => (segment ? segment.split("/") : []),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 

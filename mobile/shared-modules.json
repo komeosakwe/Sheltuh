@@ -71,7 +71,10 @@
     "lib/person-name.ts",
     "lib/ticket-transfer-rules.ts",
     "lib/member-profile-extras.ts",
-    "lib/event-chat-rules.ts"
+    "lib/event-chat-rules.ts",
+    "lib/text-links.ts",
+    "lib/event-chat-view.ts",
+    "lib/event-chat-feed.ts"
   ],
   "typeOnly": ["lib/api/public-events.ts"]
 }

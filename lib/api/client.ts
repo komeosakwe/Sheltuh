@@ -25,6 +25,8 @@ export class ApiError extends Error {
     public fieldErrors?: Record<string, string>,
     /** The whole error body, for routes that send more than `error` and `fieldErrors` (e.g. SeatErrorDetails). */
     public body?: Record<string, unknown>,
+    /** A 429's or 503's Retry-After, in milliseconds from when it arrived; null when it wasn't sent (as the app's ApiError). */
+    public retryAfterMs: number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -125,8 +127,22 @@ async function send<T>(
 
   if (!res.ok) {
     const message = (data && typeof data.error === "string" && data.error) || `Request failed (${res.status}).`;
-    throw new ApiError(res.status, message, data?.fieldErrors, data && typeof data === "object" ? data : undefined);
+    const retryAfterMs = res.status === 429 || res.status === 503 ? parseRetryAfter(res.headers.get("retry-after"), Date.now()) : null;
+    throw new ApiError(res.status, message, data?.fieldErrors, data && typeof data === "object" ? data : undefined, retryAfterMs);
   }
 
   return data as T;
+}
+
+/**
+ * A Retry-After header in milliseconds from `now`: delta-seconds ("60") or an HTTP date. Null when absent or not
+ * understood.
+ */
+export function parseRetryAfter(value: string | null | undefined, now: number): number | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  if (!/[a-z]/i.test(trimmed)) return null;
+  const at = Date.parse(trimmed);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
 }

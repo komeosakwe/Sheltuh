@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { type GetToken } from "@/lib/api/client";
 import WhosGoingOption from "@/components/dashboard/editor/manage/WhosGoingOption";
+import EventChatOption from "@/components/dashboard/editor/manage/EventChatOption";
 import { InsightsBox } from "@/components/dashboard/editor/manage/ManageInsights";
 import { CoverCard, OPTION_CONTROL_CLASS, OptionRow } from "@/components/dashboard/editor/manage/ManageParts";
 import DashSelect from "@/components/dashboard/ui/DashSelect";
@@ -228,6 +229,8 @@ export function ManageOptions({
           onSaved={(setting) => setVersion(setting.updatedAt)}
         />
       )}
+      {/* "Event chat": the host's switch for the event's group chat, saved at once (absent while event chat is switched off). */}
+      {!external && current && published && <EventChatOption eventId={current.eventId} slug={current.slug} getToken={saveToken} />}
       <InsightsBox
         insightsHref={`/dashboard/events/${eventPath}/analytics`}
         sold={places.sold}

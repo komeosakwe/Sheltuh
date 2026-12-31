@@ -80,6 +80,9 @@ export default defineConfig({
         `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_e2e_placeholder ` +
         // Event clips' uploads on (e2e/event-clips.spec.ts): the editor's clip field and the admin queue's clip row.
         `NEXT_PUBLIC_EVENT_CLIPS=1 ` +
+        // Event chat on (off by default, lib/event-chat-flag.ts): e2e/event-chat.spec.ts. Elsewhere its ways in stay
+        // hidden, as the specs don't answer the chat's endpoints.
+        `NEXT_PUBLIC_EVENT_CHAT=1 ` +
         // Support Sheltüh on (paused by default, lib/support.ts isSupportSheltuhEnabled): e2e/support-sheltuh.spec.ts tests the
         // chooser; tests/SupportSheltuh.test.tsx checks it's hidden while the flag is off.
         `NEXT_PUBLIC_SUPPORT_SHELTUH=1 ` +
