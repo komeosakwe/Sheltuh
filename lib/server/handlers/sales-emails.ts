@@ -10,13 +10,14 @@ import { withSalesPipeline } from "../sales-pipeline";
 import { stoppedField } from "../sales-privacy";
 import { fail } from "../validation";
 import { NOT_FOUND, salesCard } from "./sales-board";
-import { DO_NOT_CONTACT, EMAIL_TAKEN } from "./sales";
+import { DO_NOT_CONTACT, EMAIL_TAKEN, mayGiveAddress } from "./sales";
 
 /**
  * Someone's other addresses (docs/architecture.md, "Sales tracker", "More than
  * one address"): each with a short name for who it reaches and where it was
  * found. Their main one stays `sales_people.email`, changed with the rest of
- * them (./sales.ts). Admins and the sales role. Every answer is the person as they are now,
+ * them (./sales.ts). Admins and the sales role; a new address on someone is an
+ * admin's to give, or whoever added them (403, mayGiveAddress). Every answer is the person as they are now,
  * `private, no-store`; addresses are never logged. One address is one
  * person's, main or not, however it's written (409); one that asked us to stop
  * can't be given to anyone who may be contacted (409). 503 until
@@ -75,10 +76,11 @@ async function personFor(db: Parameters<typeof salesCard>[0], personId: string):
 
 /** POST /api/admin/sales/people/[personId]/emails {email, label?, emailSource?} — adds another address, last. 201 with the person. 400 without a main one, or with the most. 404; 409. */
 export const adminAddSalesEmail: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
-  await requireSalesOrAdmin(req, verifyAccessToken);
+  const caller = await requireSalesOrAdmin(req, verifyAccessToken);
   const input = parseEmail(await readJson(req));
   if (!input.email) fail({ email: "Enter a valid email address." });
   const person = await personFor(db, personId);
+  await mayGiveAddress(db, caller, person.id);
   if (!person.email) fail({ email: "Add their main email first." });
   if (person.emails.length >= MAX_SALES_EMAILS) fail({ email: MOST });
   const [row] = await db
@@ -95,12 +97,15 @@ export const adminAddSalesEmail: Handler<{ personId: string }> = withSalesPipeli
  * person. 404 when either is gone; 409.
  */
 export const adminUpdateSalesEmail: Handler<{ personId: string; emailId: string }> = withSalesPipeline(async (req, { personId, emailId }, { db, verifyAccessToken }) => {
-  await requireSalesOrAdmin(req, verifyAccessToken);
+  const caller = await requireSalesOrAdmin(req, verifyAccessToken);
   const body = await readJson(req);
   if (body.main !== undefined && body.main !== true) fail({ main: "Send main: true." });
   const input = body.main ? {} : parseEmail(body);
   const person = await personFor(db, personId);
-  if (!isUuid(emailId) || !person.emails.some(({ id }) => id === emailId.toLowerCase())) throw new HttpError(404, EMAIL_GONE);
+  const current = isUuid(emailId) ? person.emails.find(({ id }) => id === emailId.toLowerCase()) : undefined;
+  if (!current) throw new HttpError(404, EMAIL_GONE);
+  // Making one main, its name or where it was found adds no address.
+  if (input.email && input.email !== current.email) await mayGiveAddress(db, caller, person.id);
   if (body.main) {
     if (person.doNotContact) throw new HttpError(409, DO_NOT_CONTACT);
     const [row] = await db.query<{ done: boolean }>(`select private.make_sales_email_main($1, $2) as done`, [person.id, emailId]).catch(refused);

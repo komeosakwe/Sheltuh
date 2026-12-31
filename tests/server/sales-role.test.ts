@@ -220,11 +220,58 @@ describe("the sales role in the tracker", () => {
     expect(team).not.toContain(former.userId);
   });
 
-  it("links an approved organiser by id as an admin does (searching for one is the admin's organisers list, which it can't use)", async () => {
+  it("can't link someone to an organiser account (that shows their ticket sales): an admin does; it can unlink", async () => {
     const person: SalesCard = (await addOne(sales.token)).body.people[0];
     const host = await approvedOrganiser(api, admin);
-    const linked = await api.call(adminUpdateSalesPerson, { token: sales.token, method: "PATCH", params: { personId: person.id }, body: { organiserId: host.organiserId } });
+    const link = (organiserId: string | null, token = sales.token, extra: Body = {}) =>
+      api.call(adminUpdateSalesPerson, { token, method: "PATCH", params: { personId: person.id }, body: { organiserId, ...extra } });
+    const refused = await link(host.organiserId);
+    expect([refused.status, refused.body.error, refused.body.fieldErrors]).toEqual([
+      403,
+      "Only an admin can link someone to an organiser account.",
+      { organiserId: "Only an admin can link someone to an organiser account." },
+    ]);
+    expect((await api.call(adminGetSalesPerson, { token: admin.token, params: { personId: person.id } })).body.person.organiserId).toBeNull();
+
+    const linked = await link(host.organiserId, admin.token);
     expect([linked.status, linked.body.organiserId]).toEqual([200, host.organiserId]);
+    // Sending the link it already has, with another change, isn't linking.
+    expect((await link(host.organiserId, sales.token, { phone: "0400 000 000" })).body).toMatchObject({ organiserId: host.organiserId, phone: "0400 000 000" });
+    const unlinked = await link(null);
+    expect([unlinked.status, unlinked.body.organiserId]).toEqual([200, null]);
+  });
+
+  it("gives a new email address only to someone it added; an admin gives one to anyone", async () => {
+    const NOT_YOURS = "Only an admin, or whoever added this person, can give them a new email address.";
+    const adminsPerson: SalesCard = (await addOne(admin.token)).body.people[0];
+    const patch = (personId: string, body: Body, token = sales.token) => api.call(adminUpdateSalesPerson, { token, method: "PATCH", params: { personId }, body });
+    const addEmail = (personId: string, email: string, token = sales.token) =>
+      api.call(adminAddSalesEmail, { token, method: "POST", params: { personId }, body: { email } });
+    const changeEmail = (personId: string, emailId: string, body: Body, token = sales.token) =>
+      api.call(adminUpdateSalesEmail, { token, method: "PATCH", params: { personId, emailId }, body });
+
+    for (const res of [await patch(adminsPerson.id, { email: "friend@outside.test" }), await addEmail(adminsPerson.id, "friend@outside.test")]) {
+      expect([res.status, res.body.error, res.body.fieldErrors]).toEqual([403, NOT_YOURS, { email: NOT_YOURS }]);
+    }
+    const other = (await addEmail(adminsPerson.id, "jo@night.test", admin.token)).body.emails[0];
+    expect((await changeEmail(adminsPerson.id, other.id, { email: "friend@outside.test" })).status).toBe(403);
+    expect((await changeEmail(adminsPerson.id, other.id, { email: "Jo@Night.test", label: "Booker" })).body.emails).toMatchObject([{ email: "jo@night.test", label: "Booker" }]);
+    // Swapping two it already has adds none, and nor does removing one.
+    expect((await changeEmail(adminsPerson.id, other.id, { main: true })).body).toMatchObject({ email: "jo@night.test", emails: [{ email: "hi@night.test" }] });
+    expect((await api.call(adminDeleteSalesEmail, { token: sales.token, method: "DELETE", params: { personId: adminsPerson.id, emailId: other.id } })).body.emails).toEqual([]);
+    expect((await patch(adminsPerson.id, { email: "" })).body.email).toBe("");
+    // A person that's gone is still a 404.
+    expect((await addEmail(SOME_ID, "friend@outside.test")).status).toBe(404);
+
+    // Another sales account's person is no more its own than an admin's.
+    const colleague = await api.signUp({ sales: true, email: "sam.wu@sheltuh.test" });
+    const theirs: SalesCard = (await addOne(colleague.token, { org: "Rooftop", email: "rooftop@bar.test" })).body.people[0];
+    expect((await patch(theirs.id, { email: "friend@outside.test" })).status).toBe(403);
+    expect((await addEmail(theirs.id, "friend@outside.test")).status).toBe(403);
+    expect((await patch(theirs.id, { email: "new@bar.test" }, colleague.token)).body.email).toBe("new@bar.test");
+    expect((await addEmail(theirs.id, "two@bar.test", colleague.token)).status).toBe(201);
+    expect((await addEmail(theirs.id, "three@bar.test", admin.token)).status).toBe(201);
+    expect((await patch(theirs.id, { email: "four@bar.test" }, admin.token)).body.email).toBe("four@bar.test");
   });
 
   it("an admin's own sales calls are unchanged", async () => {
@@ -243,7 +290,7 @@ describe("granting it (docs/supabase-setup.md, \"Give someone the sales role\")"
   const roleOf = async (userId: string) =>
     (await api.db.query<{ role: string | null }>(`select raw_app_meta_data ->> 'role' as role from auth.users where id = $1`, [userId]))[0].role;
 
-  it("grants the role to a verified account with none, and revokes only it; an admin is never touched", async () => {
+  it("grants the role to a verified account with none that isn't deleted, and revokes only it; an admin is never touched", async () => {
     expect([grant, revoke].every(Boolean)).toBe(true);
     const someone = await api.signUp({ email: "New.Starter@sheltuh.test" });
     expect(await api.db.query(forEmail(grant, "new.starter@sheltuh.test"))).toEqual([{ id: someone.userId, email: "New.Starter@sheltuh.test", role: "sales" }]);
@@ -255,6 +302,11 @@ describe("granting it (docs/supabase-setup.md, \"Give someone the sales role\")"
     const unverified = await api.signUp({ email: "later@sheltuh.test", emailVerified: false });
     expect(await api.db.query(forEmail(grant, "later@sheltuh.test"))).toEqual([]);
     expect(await roleOf(unverified.userId)).toBeNull();
+    // Nor a deleted one.
+    const deleted = await api.signUp({ email: "gone@sheltuh.test" });
+    await api.db.query(`update auth.users set deleted_at = now() where id = $1`, [deleted.userId]);
+    expect(await api.db.query(forEmail(grant, "gone@sheltuh.test"))).toEqual([]);
+    expect(await roleOf(deleted.userId)).toBeNull();
 
     expect(await api.db.query(forEmail(revoke, "alex.kim@sheltuh.test"))).toEqual([]);
     expect(await roleOf(admin.userId)).toBe("admin");

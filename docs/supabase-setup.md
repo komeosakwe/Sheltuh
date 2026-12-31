@@ -421,7 +421,11 @@ build on production:
 
 3. Sign out and back in. The Admin link appears in the nav.
 
-`--revoke` removes admin access. This script is the only way anyone becomes
+`--revoke` removes admin access (or the sales role, whichever the account
+has). Supabase Auth merges what the script sends into the account's
+`app_metadata`, so leaving `role` out would keep it: the script sends
+`role: null`, which removes it, then reads the account back and fails if a
+role is still there. This script is the only way anyone becomes
 an admin: no API route or form can grant it. When offboarding an admin, also
 remove their address from `ADMIN_NOTIFY_EMAILS` if it's there (it gets the
 "waiting for your review" emails whatever the account's role). Any invites
@@ -438,17 +442,24 @@ banners, invites or emails (docs/architecture.md, "Sales tracker"). It's
 `app_metadata.role = "sales"`, which only the service role can write, so the
 person can't give it to themselves.
 
-1. They sign up through the site and verify their email.
+Give it to a dedicated account at the company's own domain (for example
+`dana@sheltuh.com.au`), made for the job, not to someone's personal address
+or an account they also use as a member or organiser: it can then be
+switched off or deleted when they leave without touching anything of
+theirs, and the Gmail mailbox it links is the company's.
+
+1. They sign up through the site, with that address, and verify their email.
 2. In the Supabase dashboard, SQL Editor, with their address in place of
    `someone@sheltuh.com.au`:
 
    ```sql
-   -- Grant: only a verified account with no role. An admin (or any other
-   -- role) is never changed: then it says "UPDATE 0".
+   -- Grant: only a verified account that isn't deleted and has no role. An
+   -- admin (or any other role) is never changed: then it says "UPDATE 0".
    update auth.users
       set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role": "sales"}'::jsonb
     where lower(email) = lower('someone@sheltuh.com.au')
       and email_confirmed_at is not null
+      and deleted_at is null
       and raw_app_meta_data ->> 'role' is null
    returning id, email, raw_app_meta_data ->> 'role' as role;
    ```
@@ -467,10 +478,14 @@ update auth.users
 returning id, email;
 ```
 
-The API refuses them from their next request. Before revoking, disconnect
-the mailbox they linked on the sales page (as an admin) if they linked one:
-it's read until it's disconnected. The people they own stay theirs until an
-admin gives them to someone else. To check who has it:
+The API refuses them from their next request, and from the next Gmail run
+nothing in a mailbox they linked is read, nor anyone they added in any
+mailbox (docs/architecture.md, "Sales tracker: Gmail"); the same goes for an
+account that's banned or deleted. Still disconnect their mailbox on the sales
+page (as an admin) if they linked one: that deletes its token and takes back
+Google's permission, and until then the page shows it as not read for over
+an hour. The people they own stay theirs until an admin gives them to
+someone else. To check who has it:
 `select email from auth.users where raw_app_meta_data ->> 'role' = 'sales';`.
 Making them an admin instead (`npm run promote-admin`) replaces the role, and
 `promote-admin --revoke` removes either.

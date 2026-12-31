@@ -19,12 +19,13 @@ import {
   type SalesPersonInput,
 } from "@/lib/sales";
 import { ALL_EVENT_CATEGORIES } from "@/lib/types";
-import { requireSalesOrAdmin } from "../auth";
+import { requireSalesOrAdmin, type Caller } from "../auth";
 import { PG_CHECK_VIOLATION, PG_UNIQUE_VIOLATION, pgConstraint, pgErrorCode, type Db } from "../db";
 import { isPlainEmailAddress } from "../email-address";
 import { createdPrivate, HttpError, noContentPrivate, okPrivate, readJson } from "../http";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
+import { deleteSalesPerson } from "../sales-history";
 import { withSalesPipeline } from "../sales-pipeline";
 import { salesPrivacyMissing, STOPPED, stoppedField } from "../sales-privacy";
 import { fail } from "../validation";
@@ -43,7 +44,23 @@ const CANT_REMEMBER = "Someone who asked us to stop can’t be deleted until the
 const MAIN_NEEDED = "Make one of their other emails the main one first, or remove them.";
 
 const CHANGED = "Someone else changed this person. Look again before you save.";
+/** A linked account shows its ticket sales (salesCards, ./sales-board.ts): only an admin links one, as only an admin can search organisers. */
+const ADMIN_LINKS = "Only an admin can link someone to an organiser account.";
 export const DO_NOT_CONTACT = "They asked us not to contact them.";
+
+/**
+ * Gmail reads someone's addresses in a mailbox by who added them (searchedIn,
+ * ../sales-sync.ts): a sales account giving an admin's person a new address
+ * would have an admin's mailbox read for it.
+ */
+export const NOT_YOUR_PERSON = "Only an admin, or whoever added this person, can give them a new email address.";
+
+/** Refuses (403) a new address on this person from someone else with only the sales role. */
+export async function mayGiveAddress(db: Db, caller: Caller, personId: string): Promise<void> {
+  if (caller.isAdmin) return;
+  const [theirs] = await db.query(`select 1 from private.sales_people where id = $1 and created_by = $2`, [personId, caller.userId]);
+  if (!theirs) throw new HttpError(403, NOT_YOUR_PERSON, { email: NOT_YOUR_PERSON });
+}
 
 const TEXT_FIELDS = { name: 200, org: 200, link: 500, nextStep: 200, emailSource: 500, emailLabel: SALES_EMAIL_LABEL_MAX, notes: 5000, phone: 50, closeNote: 200, eventName: 200, eventLink: 500 } as const;
 /** The values each of these can have, and what to say to any other. */
@@ -318,6 +335,8 @@ function completeChanges(before: SalesCard, given: Partial<SalesPersonInput>): P
  * email and phone of someone marked, before or by this change, are remembered
  * as stopped. The database sees to all of these as it saves. An owner must be
  * on the sales team (an admin or the sales role) and a linked organiser approved.
+ * Only an admin links an organiser account (403), and only an admin or whoever
+ * added them gives them a new main address (403; clearing it is anyone's).
  */
 export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
   const admin = await requireSalesOrAdmin(req, verifyAccessToken);
@@ -339,7 +358,9 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
   const notesUnseen = changes.notes !== undefined && was.notes === undefined;
   if (notesUnseen && changes.notes !== before.notes && [...before.notes].length > BOARD_NOTES) throw changed();
   if (changes.ownerId && changes.ownerId !== before.ownerId && !(await isSalesTeam(db, changes.ownerId))) fail({ ownerId: ID_FIELDS.ownerId });
+  if (changes.email && changes.email !== before.email) await mayGiveAddress(db, admin, before.id);
   if (changes.organiserId && changes.organiserId !== before.organiserId) {
+    if (!admin.isAdmin) throw new HttpError(403, ADMIN_LINKS, { organiserId: ADMIN_LINKS });
     const approved = await db.query(`select 1 from public.organisers where id = $1 and status = 'approved'`, [changes.organiserId]);
     if (approved.length === 0) fail({ organiserId: ID_FIELDS.organiserId });
   }
@@ -383,13 +404,14 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
  * about them (private.delete_sales_person). Already gone is fine. Only a hash
  * of their address stays, and of their phone if they asked us to stop: enough
  * not to offer them again, or let either be used again if they asked. Before the migration nothing can be kept, so
- * someone who asked us to stop isn't deleted: 409.
+ * someone who asked us to stop isn't deleted: 409. Who deleted them is kept
+ * (private.sales_people_history), once 20270106000000 is applied.
  */
 export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
-  await requireSalesOrAdmin(req, verifyAccessToken);
+  const caller = await requireSalesOrAdmin(req, verifyAccessToken);
   if (!isUuid(personId)) return noContentPrivate();
   try {
-    await db.query(`select private.delete_sales_person($1)`, [personId]);
+    await deleteSalesPerson(db, personId, caller.userId);
   } catch (err) {
     if (!(await salesPrivacyMissing(db, err))) throw err;
     await db.query(

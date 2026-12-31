@@ -6917,8 +6917,12 @@ filters) and Numbers. Every admin sees the same people.
   browser `AdminShell` frames `/admin/sales` and the pages under it for the
   role, with Sales as the only place, and refuses every other admin page as
   it does a member's. What it can't do there: search organisers to link an
-  account, or open one (both the admin's: an admin links them), and
-  disconnect a mailbox someone else linked (404). It counts as the team: it
+  account, open one, or link one by id (403: a linked account shows its
+  ticket sales; an admin links them, and it can unlink), give a new email
+  address, main or other, to someone it didn't add (403: Gmail reads an
+  address in a mailbox by who added the person, below; naming, swapping,
+  removing or clearing one is fine), and disconnect a mailbox someone else
+  linked (404). It counts as the team: it
   can own people and is listed with the admins as an owner
   (`SALES_TEAM`, `handlers/sales-board.ts`; the board's field is still
   `admins`). It gets no review emails (`adminReviewRecipients` is admins only).
@@ -7048,6 +7052,17 @@ filters) and Numbers. Every admin sees the same people.
 - **Personal details:** names and work contact details of people we approach.
   Deleting a person (`private.delete_sales_person`) deletes their history and
   any offer of them from Gmail. Nothing is deleted by itself.
+- **Who added and deleted whom** (`20270106000000_sales_people_history.sql`):
+  `private.sales_people_history` keeps one row for each person added (a
+  trigger, `sales_people_added`, by `created_by`, however they were added) and
+  each deleted (`private.delete_sales_person(person, by)`, in the same
+  transaction as the deletion; `lib/server/sales-history.ts`): when, by which
+  account, their track and a keyed hash of their main address
+  (`private.sales_address_hash`), never the address or a name. It's never
+  changed or removed (a trigger refuses both) and no API reads it: the owner
+  reads it in the SQL editor. The one-argument `delete_sales_person`, which the
+  code from before it calls, records a deletion by nobody known. Without that
+  migration people are deleted as before and nothing is recorded (logged once).
 - **What outlives a deletion** is a hash of the address, in
   `private.sales_found` (`20261229000400_sales_mail_privacy.sql`), so Gmail
   doesn't offer them again. If they were marked do not contact it's marked
@@ -7111,10 +7126,25 @@ the week's counts and the cron does nothing.
   sales emails sent from the `SMTP_USER` mailbox with another mail app aren't
   counted, as they look like the site's; and an out-of-office reply without the
   usual headers counts as a reply until Claude sorts it.
+- **Whose emails a mailbox is read for** (`searchedIn`,
+  `lib/server/sales-sync.ts`): by who added each person (`created_by`), as
+  they are at the time of the run. A mailbox is searched for someone its
+  linker (`connected_by`) added, and, when an admin linked it, for anyone an
+  admin added. So a sales account's people are read only in its own mailbox,
+  and an admin's mailbox is never read for an address a sales account chose:
+  only an admin, or whoever added someone, can give them a new address
+  (`mayGiveAddress`, `handlers/sales.ts`). That covers the cron and the runs
+  straight after linking or adding someone from "found in Gmail" (someone a
+  sales account adds from an admin mailbox's offers isn't read in that
+  mailbox). Logging, bounces and Claude's sorting all go by it. Someone whose
+  adder is no longer on the team (another role, banned, deleted, or gone so
+  `created_by` is null) isn't read in any mailbox, and a mailbox whose linker
+  isn't on the team isn't opened at all: disconnect it, or it shows as not
+  read for over an hour (below).
 - **Each run** (`runSalesMail`, `lib/server/sales-sync.ts`; the `sales-mail`
   cron, and right after linking) takes one mailbox at a time under a lease:
-  1. logs emails to and from the addresses in the tracker (a year back the
-     first time), matched on the headers, once per person by Message-ID
+  1. logs emails to and from the addresses in the tracker it's read for (a
+     year back the first time), matched on the headers, once per person by Message-ID
      (`private.log_sales_mail`), and moves the person on. An email to several
      of them is logged for each, and counts as one in the week's total. An
      entry logged by hand takes on its email instead of being counted twice;

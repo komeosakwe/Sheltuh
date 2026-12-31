@@ -41,11 +41,11 @@ const google = (async (input: string) => {
 
 let api: TestApi;
 let applyMissing: () => Promise<void>;
-let admin: { token: string };
+let admin: { token: string; userId: string };
 
 beforeAll(async () => {
   for (const level of ["warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
-  const testDb = await createTestDb({ without: ["20261229000500_sales_pipeline.sql", "20261230000200_sales_event_cycle.sql", "20261231000060_sales_named_emails.sql"] });
+  const testDb = await createTestDb({ without: ["20261229000500_sales_pipeline.sql", "20261230000200_sales_event_cycle.sql", "20261231000060_sales_named_emails.sql", "20270106000000_sales_people_history.sql"] });
   applyMissing = testDb.applyMissing;
   api = new TestApi(testDb.db);
   admin = await signUpAdmin(api);
@@ -64,7 +64,8 @@ const answer = (foundId: string, track: string | null) => api.call(adminAnswerSa
 
 describe("before the migration", () => {
   it("a venue is offered as a sponsor, a reply is logged and sorted, and the mailbox's run doesn't fail", async () => {
-    await api.db.query(`insert into private.sales_people (track, email) values ('host', $1)`, [REPLY.from]);
+    // Added by the admin who links the mailbox: only then is it searched for them (searchedIn, lib/server/sales-sync.ts).
+    await api.db.query(`insert into private.sales_people (track, email, created_by) values ('host', $1, $2)`, [REPLY.from, admin.userId]);
     const { url } = (await api.call(adminStartSalesMailbox, { token: admin.token, method: "POST" })).body;
     const state = new URL(url).searchParams.get("state");
     expect((await api.call(adminConnectSalesMailbox, { token: admin.token, method: "POST", body: { code: "c", state } })).status).toBe(201);
