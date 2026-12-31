@@ -140,6 +140,7 @@ describe("Data API lock-out", () => {
         where n.nspname = 'private' and c.relkind = 'r' order by 1`,
     );
     expect(tables).toEqual([
+      { table_name: "account_deletion_requests", rls: true },
       { table_name: "account_invites", rls: true },
       { table_name: "analytics_settings", rls: true },
       { table_name: "checkout_attempts", rls: true },
@@ -870,6 +871,25 @@ describe("Data API lock-out", () => {
     expect(definers).toEqual([]);
     const [policies] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_policy p where p.polrelid in ('private.host_plans'::regclass, 'private.host_plan_comps'::regclass)`,
+    );
+    expect(policies.n).toBe(0);
+  });
+
+  it("the account deletion functions pin search_path, aren't security definer or client-executable; the table has no policies", async () => {
+    const names = [
+      "request_account_deletion",
+      "withdraw_account_deletion",
+      "complete_account_deletion",
+      "account_deletion_requests_close_on_user_delete",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const [policies] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_policy p where p.polrelid = 'private.account_deletion_requests'::regclass`,
     );
     expect(policies.n).toBe(0);
   });

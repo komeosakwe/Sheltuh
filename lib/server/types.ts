@@ -46,6 +46,7 @@ export type {
   EmailJobStatus,
   FeaturedVideo,
   AccountSummary,
+  AccountDeletionRequest,
   FollowedOrganiser,
   FollowingIds,
   FollowStatus,
