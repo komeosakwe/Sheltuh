@@ -1743,6 +1743,39 @@ row, and the server refuses new uploads (503) without it, whatever a
 browser sends. Existing clips still play, and can be re-described or
 removed, either way.
 
+### Event chat (optional)
+
+A group chat per event for its ticket holders and host (docs/architecture.md,
+"Event chat"). Run `20270107000000_event_chat.sql`, then
+`20270107000100_retention_jobs_event_media.sql` (it schedules the daily
+`purge-event-media` job; without Cron, enable it and run that file again),
+after `20270101000300_account_deletion_requests.sql`. Check with
+`scripts/check-applied-migrations.sql`: both rows read true. Then deploy the
+app. Until the first file is applied every chat route answers 503
+`event_chat_unavailable`; nothing else changes.
+
+Chat stays off until `NEXT_PUBLIC_EVENT_CHAT=1` is set in Vercel (and
+redeployed). Even then each event's chat is off until its host switches it on.
+
+Locking an event's chat (off, and its host can't turn it back on) is the
+admin route `PUT /api/admin/events/{eventId}/chat/lock {"locked": true,
+"reason": "…"}`; `{"locked": false}` unlocks it (it stays off until the host
+switches it on). Every admin read of a chat is logged in
+`private.event_chat_moderation_log` (`admin_read`). To see an event's
+moderation history (ids only, never message text):
+
+```sql
+select created_at, action, host_user_id, admin_id, message_id, member_public_id, reason
+  from private.event_chat_moderation_log
+ where event_id = '<event id>'
+ order by id desc
+ limit 100;
+```
+
+Chats are deleted 90 days after their event ends (`purge_event_media`);
+reports about chat messages keep their copies for the usual 2 years after
+they're resolved.
+
 ### Account invites (optional)
 
 Admins invite people who asked to join, as an organiser or a member, from

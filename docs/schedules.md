@@ -106,7 +106,8 @@ These run inside the database. Check what's scheduled with
 
 `supabase/migrations/20261231000100_retention_jobs.sql` schedules the daily
 purges (`20270101000200_retention_jobs_account_deletions.sql` adds the fourth,
-the account deletion log's, the same way), by name, with `cron.schedule(name, schedule, command)`, which
+the account deletion log's, and `20270107000100_retention_jobs_event_media.sql`
+the fifth, event chats', the same way), by name, with `cron.schedule(name, schedule, command)`, which
 creates the job or updates the one of that name (its id and run history are
 kept). So a job made earlier by hand under the same name (the
 `cron.schedule(...)` commands in `docs/supabase-setup.md`) is taken over in
@@ -122,11 +123,12 @@ job).
 | `purge-analytics` | `27 3 * * *` (daily 03:27) | 2:27 pm | 1:27 pm | `private.purge_analytics()`: view counters after 25 months, idle view rate limits, check-in records 25 months after the event. |
 | `purge-operational-data` | `37 3 * * *` (daily 03:37) | 2:37 pm | 1:37 pm | `private.purge_operational_data()`: expired unconfirmed guest free orders, idle platform counters, old refusal counts, old outbox jobs, idle per-client counters, account invites 90 days after they were accepted, revoked or expired, early refunds and refund status marks after 35 days, checkout attempts after 2 days, resolved payment exceptions after 2 years (open ones never). |
 | `purge-account-deletions` | `47 3 * * *` (daily 03:47) | 2:47 pm | 1:47 pm | `private.purge_account_deletions()`: the account deletion log (an account id and a time) after 35 days, and the outbox jobs of the notes that confirm a deletion after 7 days (sent or not, with any address still on them). Added to the list by `20270101000200_retention_jobs_account_deletions.sql`, after `20270101000000_account_deletion.sql` made the function; with account deletion switched off it deletes nothing. |
+| `purge-event-media` | `57 3 * * *` (daily 03:57) | 2:57 pm | 1:57 pm | `private.purge_event_media()`: every event chat (members, messages, removal markers) 90 days after its event ends, removal markers after 2 days, the chat moderation log after 2 years. Added to the list by `20270107000100_retention_jobs_event_media.sql`, after `20270107000000_event_chat.sql` made the function; with event chat switched off there's nothing to delete. |
 
 Daily is what the Privacy Policy's periods need (conversations 12 months
 after their last message, reports 2 years after they're resolved): each run
 deletes whatever is past its period that day, so nothing is kept more than a
-day over. The four are ten minutes apart so they don't run at once.
+day over. The five are ten minutes apart so they don't run at once.
 
 - **It needs Supabase Cron.** On a database without `pg_cron` (the tests'
   PGlite, CI's Postgres, a project where Integrations → Cron hasn't been

@@ -180,7 +180,7 @@ iframe served by Stripe), with the publishable key
 | `private.event_curation` | `event_id` | An admin's trending curation (see "Trending"): `boost` (0.5 to 2, default 1, check constraint) and `excluded`, with who changed it last and when (null until changed). Written only by `set_event_curation`. Deleted with the event. |
 | `private.trending_snapshot` | `rank` | The ranked trending list (at most 24): rank, event (unique), score and when it was computed. Rebuilt as a whole by `refresh_trending`; holds no counts. Deleted with the event. |
 | `private.analytics_settings` | single row | `views_tracked_since`: the Melbourne day view counting started (when its migration ran), so reports show earlier days as "not counted" rather than 0. |
-| `private.user_reports` | `id` | A member's report, about another member or an event: copies of the reported message, up to 20 messages of context and the reported display name; `target_type` (`conversation`, `attendee`, `profile` or `event`); for an event report (see "Event reports"), a copy of the title (`reported_event_title`), its own reasons and nobody named (`user_reports_event_check`, `user_reports_reason_check`), at most one open per reporter and event (`user_reports_open_event_key`); for a profile report, copies of the username (`reported_username`), the links (`reported_links`, Spotify's first), the cover (`reported_cover_sha256`, also into `private.report_photos`), bio, Instagram handle and photo (512 px WebP: `reported_avatar_sha256`, a key into `private.report_photos`; reports made before that keep the copy inline in `reported_avatar`, never both: `user_reports_one_avatar_copy`). At most one open profile report per reporter and reported member (partial unique index `user_reports_open_profile_key`). Every reference is `on delete set null`, so the evidence survives the messages and both accounts. `status`: open → actioned (suspended; for an event, dealt with) / dismissed. Resolved reports are deleted 2 years after resolution. |
+| `private.user_reports` | `id` | A member's report, about another member or an event: copies of the reported message, up to 20 messages of context and the reported display name; `target_type` (`conversation`, `attendee`, `profile`, `event` or `event_message`); for an event chat message (see "Event chat"), `chat_message_id`, the message and up to 5 messages either side with each sender's display name in `context`, at most one open per reporter and message (`user_reports_open_chat_message_key`, `user_reports_event_message_check`); for an event report (see "Event reports"), a copy of the title (`reported_event_title`), its own reasons and nobody named (`user_reports_event_check`, `user_reports_reason_check`), at most one open per reporter and event (`user_reports_open_event_key`); for a profile report, copies of the username (`reported_username`), the links (`reported_links`, Spotify's first), the cover (`reported_cover_sha256`, also into `private.report_photos`), bio, Instagram handle and photo (512 px WebP: `reported_avatar_sha256`, a key into `private.report_photos`; reports made before that keep the copy inline in `reported_avatar`, never both: `user_reports_one_avatar_copy`). At most one open profile report per reporter and reported member (partial unique index `user_reports_open_profile_key`). Every reference is `on delete set null`, so the evidence survives the messages and both accounts. `status`: open → actioned (suspended; for an event, dealt with) / dismissed. Resolved reports are deleted 2 years after resolution. |
 | `private.account_invites` | `id` | Admin invites (see "Account invites"): `kind` (`organiser`, with `organiser_profile`: the application's fields, the organisers columns as keys; or `member`, without), the address as typed, `token_hash` (SHA-256 of the emailed token, never the token; unique), `status` pending → accepted / revoked / expired (a pending invite past `expires_at` reads as expired), who invited, last sent, accepted and revoked it (each `on delete set null`), `expires_at` (14 days from the last send), `last_sent_at`, `last_send_failed_at`, `send_count`, `links_issued` (sign-up tokens requested with the current link), `accepted_organiser_id`. At most one pending invite per address, ignoring case (`account_invites_pending_email_key`). Check constraints tie a profile to organiser invites and `accepted_at` / `revoked_at` to their statuses. Deleted 90 days after it was accepted, revoked or expired (`purge_operational_data`). |
 | `private.organiser_invite_links` | `id` | Organiser links (see "Organiser links"): `token_hash` (SHA-256 of the link's token, never the token; unique), `status` active → used / cancelled (an active link past `expires_at` reads as expired), who created, used and cancelled it (each `on delete set null`; cancelled with no canceller: its creator stopped being an admin), `expires_at` (7 days from creation, after `created_at`: check), `used_at`, `organiser_id` (the organiser it created or approved, `on delete set null`), `cancelled_at`. Check constraints tie `used_at` / `cancelled_at` to their statuses. `organiser_invite_links_created_idx` (created_at desc, id desc) serves the admin list. Deleted 90 days after it was used or cancelled, or expired (`purge_operational_data`). |
 | `private.user_report_additions` | `id` | What the same person reported again while their event or profile report was open (`20261231000500_profile_extras_event_reports.sql`; see "Event reports"): `report_id`, `reason`, `details`, `created_at`. Deleted with the report. Index `(report_id, id)`. |
@@ -192,6 +192,11 @@ iframe served by Stripe), with the publishable key
 | `private.member_follows` | `(follower_id, followed_id)` | A member following a member (`20261231000400_member_social.sql`; see "Following members"): `status` `requested`, `accepted` or `declined`, `status_at`, and `withdrawn` (the follower took a declined request back, or a block or a profile's deletion ended it). Both reference `auth.users`, `on delete cascade`; not yourself (check). Withdrawn declines are deleted 30 days after the decline (`purge_social_data`). Index `(followed_id, status, status_at desc)`. Separate from `organiser_follows` |
 | `private.order_accounts` | `order_id` | The account that made an order (`20261231000400_member_social.sql`; see "Been to"): `user_id`, `created_at`. Written after a signed-in checkout for the account's own confirmed email (`lib/server/order-account.ts`, best effort); none for guests or for orders from before the file. Used only to decide which events other members may see on a Been to. Deleted with the order or the account (index on `user_id`) |
 | `private.ticket_transfer_tokens` | `token_hash` | SHA-256 hashes of an offer link's tokens (32 random bytes, base64url), one per offer email sent (PR-2), never the tokens. Deleted with the offer, and 30 days after it was decided. |
+| `private.event_chats` | `event_id` | One event's chat (`20270107000000_event_chat.sql`; see "Event chat"): `chat_enabled` (null: `EVENT_CHAT_ON_BY_DEFAULT`), an admin's lock (`locked_at`, `locked_reason`; a locked chat is off: `event_chats_locked_off`), `last_seq` (the last message number given out). Made by the first switch or join. Deleted with the event, and 90 days after it ends (`purge_event_media`). |
+| `private.event_chat_members` | `(event_id, user_id)` | Who's in a chat: `public_id` (the `chatMemberId`, unique), `rules_accepted_at`, `joined_at`, `left_at` (leaving keeps the row, so a timeout and the id survive a rejoin), `last_read_seq`, `muted_until`. Keyed on the account (`on delete cascade`; the host may have no profile); deleting a profile deletes the member's rows except in the events they host (`profiles_end_event_chats`). Index `(user_id)`. |
+| `private.event_chat_messages` | `id` (the `messageId`) | `seq` (unique per event, given out under the chat row's lock), `sender_id`, `client_id` (unique per event and sender: a retried send finds the first), `body` (1–500), `created_at`, `hidden_at` / `hidden_by` (`host`, `admin` or `reports`; both or neither). `(event_id, sender_id)` references the membership (`on delete cascade`): an account or membership gone takes its messages. Deleting one adds a removal (`event_chat_messages_removed`). |
+| `private.event_chat_removals` | `(event_id, message_id)` | What polls must drop: messages hidden or deleted, and when (`removed_at`). No foreign key to the message (it may be gone). Showing one again deletes its row. Deleted after 2 days (`purge_event_media`). Index `(event_id, removed_at)`. |
+| `private.event_chat_moderation_log` | `id` (identity) | Every host and admin action on a chat (`hide`, `unhide`, `auto_hide`, `mute`, `unmute`, `chat_on`, `chat_off`, `lock`, `unlock`, `admin_read`): event, the host's or the admin's account (at most one; `on delete set null`), the message or `chatMemberId` acted on, an optional reason. Never message text. An admin's entries make deleting their account a job for support (`account_closed_by_support`). Deleted after 2 years. |
 
 Timestamps are `timestamptz`. Organisers enter an event's times as local
 times in the event's own zone (`events.time_zone`; Melbourne by default),
@@ -299,6 +304,13 @@ admin and message times) is in the platform's zone, Australia/Melbourne.
 | `member_profile_visible` | The one rule for seeing a member profile (stable SQL): the member behind a `profileId` if the viewer has a profile, neither is suspended, neither blocks the other, and the profile is visible or the viewer's own; else null. Used by every read and write by `profileId`; the API also requires a verified email. |
 | `file_profile_report` | A report about a profile: key-share-locks both accounts, then the profile; only one the reporter can see now (`member_profile_visible`) or a member they've blocked (else `not_found`, the unknown-id answer); an open profile report by the same reporter about the same member is returned with this added to it (`already_open`, `add_to_open_report`; the copies stay as first taken; two at once: the unique index makes the second find the first); then the reports rate limit, the photo and cover copied once per distinct image (`report_photos`, upserted in hash order so a concurrent purge skips them and two reports can't deadlock), and the insert (`target_type` `profile`). Returns `filed`, `already_open`, `not_found`, `self` or `rate_limited`. |
 | `create_block_by_profile` | `create_block` for a profile the blocker can see now (`member_profile_visible`); same snapshot, rate limit and results. |
+| `join_event_chat`, `leave_event_chat` | Joining an event chat (see "Event chat"): key-share-locks the account first (as `delete_account`), refuses `suspended`, `not_found` (not published, or tickets sold elsewhere), `chat_off`, `not_open`, `ended`, then for anyone but the host `no_profile` and `no_ticket` (`member_held_tickets`); already in it is `joined` with nothing used; otherwise the `event_chat_joins` allowance, then the row (a rejoin clears `left_at`). Leaving sets `left_at`; always allowed. |
+| `send_event_chat_message` | A message: account, then the retry check (the same `client_id`: `duplicate` with the first message, nothing used), then the event, the membership (key share), mute, ticket, then the chat row for no key update (off or locked: `chat_off`), `posting_closed`, a member's link (`link`), then the allowances (`event_chat_messages_minute`, `_hour`, the event's `event_chat_messages`) in one block that a refusal rolls back, then `seq = last_seq + 1` and the insert. The chat row's lock is held to commit, so numbers are given out and saved in order: a poll that has seen `n` has seen everything up to `n`. |
+| `set_event_chat_message_hidden`, `mute_event_chat_member` | The host's (`is_event_chat_host`: the event's organiser's account, approved) or an admin's moderation; anyone else is `not_found`. Hiding writes a removal and the log; a host can't show what an admin or reports hid (`hidden_by_sheltuh`). A timeout is never the host's or the actor's own (`host`, `self`). Lock only the message or the member row. |
+| `set_event_chat_settings`, `set_event_chat_lock` | The host's switch (share-locks the organiser: approved, else `not_approved`; `external`; `locked`; the `event_chat_settings` allowance, not for admins), and an admin's lock (off, and the switch refuses to turn it on) and unlock (stays off). Both logged. |
+| `file_event_chat_report` | A report about a chat message by someone who is or was in that chat (else `not_found`; their own: `self`): copies of the message, up to `p_context` either side and display names; one open per reporter and message (`already_open`, `add_to_open_report`); `p_auto_hide` different reporters (reports not dismissed) hide it (`hidden_by = 'reports'`, logged `auto_hide`). |
+| `create_block_by_chat_member` | `create_block` for a `chatMemberId` in a chat the blocker is (or was) in; the same 404 rules (suspended either side, already blocked either way) and rate limit. |
+| `purge_event_media` | Daily (`purge-event-media`, `20270107000100_retention_jobs_event_media.sql`): every chat whose event ended more than 90 days ago (members, messages, removals with it), removals after 2 days, the moderation log after 2 years. |
 | `request_conversation_by_profile` | A first message by `profileId`: the profile must be visible to the sender (`unavailable` otherwise, 404); picks the soonest open event both are opted in to (`not_going` if none) and hands over to `request_conversation` with that attendeeId, so every other rule is the same code. |
 | `admin_remove_profile_content` | An admin removes a member's photo, bio, Instagram handle, username, cover and/or links (Spotify included): locks the account (`auth.users`, key share, so its deletion waits rather than deadlocks), then the profile (no key update), then the photo, then the username clock and name; removes only what's there; a username is held for 30 days and the member's clock restarts (typo window closed); logs the fields, admin and reason in `profile_moderation_log`. Returns `removed` (with the fields), `unchanged` or `not_found`. |
 | `member_username_key` · `member_username_ok` | Usernames' lookalike key (`.` and `_` dropped, then i/1 → l, 0 → o, rn → m: the ASCII part of `skeleton()` in `lib/lookalikes.ts`) and the database's structural floor of a name (3–20 of a–z 0–9 _ ., no leading or trailing `.`, no `..`, a letter, at most 4 digits, no "sheltuh" in the key). Immutable. |
@@ -4370,6 +4382,83 @@ as member reports (`private.file_event_report`).
   Nobody is suspended.
 - **Retention** as other reports: 2 years after resolution. The title is
   copied, so a report outlives its event.
+
+## Event chat
+
+One group chat per event for its ticket holders and its host, slice 1:
+text only, no photos, no push (`lib/server/handlers/event-chat.ts`,
+`lib/server/event-chat.ts`, `lib/event-chat-rules.ts`,
+`lib/event-chat-flag.ts`, `supabase/migrations/20270107000000_event_chat.sql`).
+Behind `NEXT_PUBLIC_EVENT_CHAT=1` (off by default): with it off, the state,
+join, read, send and switch routes answer 503 `event_chat_off`; leaving,
+deleting your own message, hiding, timeouts, reports, blocks and the admin
+routes don't depend on it. Before the migration every route (and reports and
+blocks by `chatMessageId` / `chatMemberId`) answers 503
+`event_chat_unavailable`.
+
+The owner's choices are named constants in `lib/event-chat-rules.ts`
+(shared with the app), each with its default from the plan:
+
+- **When.** It opens `EVENT_CHAT_OPENS_BEFORE_START_HOURS` (24) before the
+  start; posting closes `EVENT_CHAT_POSTING_CLOSES_AFTER_END_HOURS` (24)
+  after the end; it can be joined and read until `EVENT_MEDIA_KEEP_DAYS`
+  (90) after the end, when `purge_event_media` deletes it.
+- **Switch.** Off until the host turns it on (`EVENT_CHAT_ON_BY_DEFAULT`);
+  `PUT /events/{id}/chat/settings`. An admin can lock it (off, and the host
+  can't turn it on: 409 `chat_locked`). Events whose tickets are sold
+  elsewhere have none.
+- **Who.** A verified email, a member profile (and so its 18+ tick) and a
+  ticket held for the event (`EVENT_CHAT_TICKET_REQUIRED`: a paid order under
+  the verified email, or an accepted transfer; given away or refunded is no
+  ticket), accepting the rules (`EVENT_CHAT_RULES`) to join. The host (the
+  event's organiser's account, approved) joins without either and posts as
+  the organiser's name. Admins read through the admin route, not as members.
+  A member whose ticket goes keeps reading but can't post.
+- **Links** only from the host (`EVENT_CHAT_MEMBER_LINKS_ALLOWED`), found as
+  first messages' are. `EVENT_CHAT_BLOCKED_WORDS` (empty until the owner
+  fills it) refuses whole words, lookalikes folded.
+- **Limits** per member: 10 messages a minute, 120 an hour, 30 joins an hour,
+  600 reads per 10 minutes; per event 60 messages a minute (429 `busy`).
+  Refused sends use nothing; a retried send (the same `clientId`) is the
+  first message back at 200.
+- **Reports**: `POST /reports {chatMessageId, reason, details?}` with the
+  member reasons, from someone who is or was in the chat. 3 different members
+  (`EVENT_CHAT_AUTO_HIDE_REPORTERS`) hide it until an admin looks; the queue
+  shows "Event chat message" with up to 5 messages either side by name.
+- **Blocks**: `POST /blocks {chatMemberId}`. Blocks hide each one's messages
+  from the other, both ways, here as everywhere; a suspended member's
+  messages are hidden and they can't read (403).
+
+**Ordering.** Each message gets the chat's next `seq` under the chat row's
+lock, held to commit, so numbers have no gaps and are visible in order. A
+poll (`GET …/messages?after=n&since=t`) is one statement: the read allowance,
+the membership, the page and the removals since `t` (less
+`EVENT_CHAT_REMOVALS_OVERLAP_SECONDS`, so a clock edge drops nothing); its
+`nextAfter` is the chat's `last_seq` in that snapshot. Hidden and deleted
+messages come back as ids in `removedSince` for 2 days. Clients poll at
+`eventChatPollInterval` (3 s while busy, 8 s, 15 s idle; paused in the
+background).
+
+**Privacy.** Members appear as display names and a per-chat `chatMemberId`;
+no user id, profile id or email. Every response is `private, no-store`. Only
+the host and admins see hidden messages (marked). Every admin read is logged
+(`event_chat_moderation_log` `admin_read`, and the server log) by ids, never
+content. The member count shows only to members and the host, and only from
+3 (`EVENT_CHAT_MEMBER_COUNT_THRESHOLD`). Deleting an account deletes its
+messages; deleting a profile ends its memberships (and messages) except in
+events they host; reports keep their copies.
+
+### Accepted risks (event chat)
+
+- **A host's block hides that member from the host too.** Blocks work the
+  same everywhere; a host who blocks a member no longer sees their
+  messages. Admins still do.
+- **A timeout can be shed by deleting the profile.** The member row (and its
+  `muted_until`) goes with the profile; a new profile can join again. The
+  join allowance and a ticket are still needed, and the host can time them
+  out again.
+- **Polling, not realtime.** Up to the poll interval of delay; acceptable for
+  slice 1 and cheap on the database (one indexed statement per poll).
 
 ## Member photos
 
