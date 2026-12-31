@@ -71,11 +71,17 @@ describe("event drafts", () => {
     ]);
   });
 
-  it("gives a clashing title a unique slug instead of failing", async () => {
-    const first = await draftEvent(api, organiser);
-    const second = await draftEvent(api, organiser);
-    expect(first.slug).toBe("neon-static");
-    expect(second.slug).toMatch(/^neon-static-[0-9a-f]{6}$/);
+  it("gives a clashing title a unique slug instead of failing: readable first (slugCandidates), then a random ending", async () => {
+    const slugs = [];
+    for (let i = 0; i < 5; i += 1) slugs.push((await draftEvent(api, organiser)).slug);
+    // The fixture's event: Collingwood, starting 6 Mar 2027 (Melbourne).
+    expect(slugs.slice(0, 4)).toEqual([
+      "neon-static",
+      "neon-static-collingwood",
+      "neon-static-6-mar-2027",
+      "neon-static-collingwood-6-mar-2027",
+    ]);
+    expect(slugs[4]).toMatch(/^neon-static-[0-9a-f]{6}$/);
   });
 
   it("rejects invalid input with field errors", async () => {

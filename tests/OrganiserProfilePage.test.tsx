@@ -399,6 +399,18 @@ describe("/organisers/[organiserId] (live)", () => {
     );
   });
 
+  it("at their address (slug): loads the profile by it, and the report names the address, not the id", async () => {
+    getOrganiserProfile.mockResolvedValue(profile({ slug: "northside-noise" }));
+    await renderPage("northside-noise");
+    // The server's read failed here (no database), so the browser loads it, by the address in the URL.
+    expect(await screen.findByRole("heading", { level: 1, name: "Northside Noise" })).toBeInTheDocument();
+    expect(getOrganiserProfile).toHaveBeenCalledWith("northside-noise");
+    const href = screen.getByRole("link", { name: "Report this organiser" }).getAttribute("href") ?? "";
+    expect(new URLSearchParams(href.slice(href.indexOf("?") + 1)).get("subject")).toMatch(
+      /^Report: Northside Noise \((https?:\/\/[^/]+)?\/organisers\/northside-noise\)$/,
+    );
+  });
+
   it("shows the organiser's logo (decorative) before the strap and name when they have one", async () => {
     getOrganiserProfile.mockResolvedValue(profile({ logoUrl: `/api/organisers/${ORGANISER_ID}/logo?v=42` }));
     const { container } = render(await renderTree());

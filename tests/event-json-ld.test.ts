@@ -85,6 +85,10 @@ describe("eventJsonLd", () => {
     });
   });
 
+  it("the organiser's url is their page's address (slug) when the event carries it", () => {
+    expect(build({ organiserSlug: "static-collective" }).organizer).toMatchObject({ url: "https://sheltuh.test/organisers/static-collective" });
+  });
+
   it("prices are what a buyer pays, booking fee included, exactly as the page's ticket rows say them", () => {
     const offers = build().offers as JsonLdObject[];
     const tickets = event().ticketTypes;

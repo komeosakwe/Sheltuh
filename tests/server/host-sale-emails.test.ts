@@ -447,12 +447,22 @@ describe("grouping and the ceiling", () => {
 });
 
 describe("one host's bookings don't hold up another's", () => {
-  /** `n` more published events of the host's, copied in the database, each with one booking. */
+  /**
+   * `n` more published events of the host's, copied in the database, each with one booking. Every column but the
+   * generated ones (events.city), which can't be written.
+   */
   async function busyHost(n: number, priceCents: number) {
+    const [{ columns }] = await api.db.query<{ columns: string }>(
+      `select string_agg(quote_ident(column_name), ', ' order by ordinal_position) as columns
+         from information_schema.columns
+        where table_schema = 'public' and table_name = 'events' and is_generated = 'NEVER'`,
+    );
     const copies = await api.db.query<{ id: string }>(
-      `insert into public.events
-       select (jsonb_populate_record(e, jsonb_build_object('id', gen_random_uuid(), 'slug', e.slug || '-' || n, 'is_free', $3::boolean))).*
-         from public.events e, generate_series(1, $2::int) n where e.id = $1 returning id::text as id`,
+      `insert into public.events (${columns})
+       select ${columns} from (
+         select (jsonb_populate_record(e, jsonb_build_object('id', gen_random_uuid(), 'slug', e.slug || '-' || n, 'is_free', $3::boolean))).*
+           from public.events e, generate_series(1, $2::int) n where e.id = $1) copy
+       returning id::text as id`,
       [event.eventId, n, priceCents === 0],
     );
     await api.db.query(`delete from private.email_outbox`);

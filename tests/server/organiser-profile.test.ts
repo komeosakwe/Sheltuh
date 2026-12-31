@@ -40,6 +40,8 @@ const PUBLIC_EVENT_KEYS = [
   "eventId",
   "organiserId",
   "organiserName",
+  // Their page's address: the organiser is approved (20270104000000_organiser_slugs.sql).
+  "organiserSlug",
   "slug",
   "startsAt",
   "suburb",
@@ -62,6 +64,8 @@ const PUBLIC_EVENT_KEYS = [
   "location",
   // Who's Going's switch: always sent.
   "whosGoingShown",
+  // The city its pin is in (the fixture's: Collingwood, so Melbourne); only when it's in one.
+  "city",
 ].sort();
 
 function profile(organiserId: string) {
@@ -373,11 +377,14 @@ describe("GET /organisers/{organiserId}/profile", () => {
       "organiserId",
       "profileTags",
       "recentEvents",
+      "slug",
       "socialLinks",
       "upcomingEvents",
       "websiteUrl",
     ]);
     expect(res.body).toMatchObject({
+      // Their page's address, from their name (20270104000000_organiser_slugs.sql).
+      slug: expect.stringMatching(/^static-collective(-\d+)?$/),
       featuredVideo: null,
       followerCount: null,
       eventsHosted: 0,
@@ -441,7 +448,7 @@ describe("GET /organisers/{organiserId}/profile", () => {
     }
   });
 
-  it("is a 404 for an id that isn't a uuid, without touching the database", async () => {
+  it("is a 404 for a segment that is neither a uuid nor an address, without touching the database", async () => {
     let queries = 0;
     const counting = new TestApi({
       query: async (text, params) => {
@@ -449,7 +456,8 @@ describe("GET /organisers/{organiserId}/profile", () => {
         return api.db.query(text, params);
       },
     });
-    for (const organiserId of ["me", "not-a-uuid", "1 or 1=1", ""]) {
+    // "Not-A-Slug": an address is lower case; "a--b" has an empty word; the last is too long (81).
+    for (const organiserId of ["Not-A-Slug", "a--b", "-a", "1 or 1=1", "", "a".repeat(81)]) {
       const res = await counting.call(getPublicOrganiserProfile, { params: { organiserId } });
       expect(res.status).toBe(404);
     }

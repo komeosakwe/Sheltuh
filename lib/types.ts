@@ -1,4 +1,5 @@
 import type { BeforeYouGoItem } from "./before-you-go";
+import type { CitySlug } from "./cities";
 import type { EventExtraPhoto } from "./event-extra-photos";
 import type { EventSection } from "./event-sections";
 import type { OrganiserSocialLinks } from "./api/types";
@@ -289,6 +290,12 @@ export interface SheltuhEvent {
    */
   organiserLogoThumbUrl?: string;
   /**
+   * The organiser's page address (PublicEvent.organiserSlug): only on a live
+   * event whose organiser is approved and has one. Links use it over
+   * `organiserId` (lib/organiser-profile.ts organiserProfilePath).
+   */
+  organiserSlug?: string;
+  /**
    * How many people are going (PublicEvent.goingCount): only on a live feed
    * event with at least 3 going, absent in the demo and otherwise. On the
    * web, only the card of an event ticketed elsewhere shows it.
@@ -373,6 +380,15 @@ export interface SheltuhEvent {
    * escaped; links open with rel="noopener noreferrer nofollow ugc".
    */
   sections?: EventSection[];
+  /**
+   * The listing fields (PublicEvent.city, summary, accessDetails, postcode):
+   * live events only, each absent when there is none (and in the demo). Plain
+   * text, show it escaped. Not shown anywhere yet.
+   */
+  city?: CitySlug;
+  summary?: string;
+  accessDetails?: string;
+  postcode?: string;
   /**
    * Optional organiser-supplied context — shown on the details page only
    * when present. Never inferred or invented: the live API doesn't collect

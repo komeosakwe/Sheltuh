@@ -248,6 +248,8 @@ describe("listing", () => {
     expect(Object.keys(item).sort()).toEqual(
       [
         "organiserId",
+        // Their page's address: the organiser is approved (20270104000000_organiser_slugs.sql).
+        "organiserSlug",
         "eventId",
         "slug",
         "title",
@@ -275,6 +277,8 @@ describe("listing", () => {
         "location",
         // Who's Going's switch: always sent (cards leave their going row out when it's off).
         "whosGoingShown",
+        // The city its pin is in (the fixture's: Collingwood, so Melbourne); only when it's in one.
+        "city",
         "favouritedAt",
       ].sort(),
     );

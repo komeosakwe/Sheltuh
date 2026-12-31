@@ -2,13 +2,15 @@
  * Live edits (docs/architecture.md, "Live edits";
  * supabase/migrations/20261219000300_event_live_edit.sql): an approved
  * organiser changes the description, category, Before you go rows, ticket
- * line, age restriction (only relaxed once it has orders) or sections of
- * their own published event while it's on sale. No re-review. Everything is
- * rechecked, under locks, in private.organiser_edit_live_event.
+ * line, age restriction (only relaxed once it has orders), sections, summary
+ * or access details of their own published event while it's on sale. No
+ * re-review. Everything is rechecked, under locks, in
+ * private.organiser_edit_live_event.
  */
 import { requireCaller } from "../auth";
 import { parseLiveEventEdit } from "../event-input";
 import { HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
+import { withListingFieldsSupported } from "../listing-fields";
 import { isUuid } from "../pagination";
 import type { Handler } from "../route";
 import { requireEvent, requireOwnEvent } from "./event-queries";
@@ -37,9 +39,12 @@ const RATE_LIMITED = "Too many changes. Try again later.";
 /**
  * PATCH /api/events/[eventId]/live — body: `expectedUpdatedAt` (required: the
  * EventRecord.updatedAt the client read) and at least one of `description`,
- * `category`, `beforeYouGo`, `ticketNote`, `ageRestriction`, `sections`
- * (each as on PATCH /api/events/{id}; absent: kept; null clears the optional
- * ones). Any other field is a 400 (fieldErrors[field]: it can't change live).
+ * `category`, `beforeYouGo`, `ticketNote`, `ageRestriction`, `sections`,
+ * `summary`, `accessDetails` (each as on PATCH /api/events/{id}; absent:
+ * kept; null clears the optional ones; a summary or access details before
+ * 20270105000000_event_listing_fields.sql: 503 `listing_fields_unavailable`).
+ * Any other field, the postcode included, is a 400 (fieldErrors[field]: it
+ * can't change live).
  * 200 with the EventRecord (also when nothing changed: nothing logged); 400
  * fieldErrors; 401; 403 not an approved organiser; 404 not theirs; 409 with
  * `code`: `event_not_published` (not live: use the editor), `event_ended`,
@@ -60,7 +65,9 @@ export const updateLiveEvent: Handler<{ eventId: string }> = async (req, { event
   // between this read and the write moves updatedAt, so the write is then stale.
   const current = await requireOwnEvent(deps.db, organiser.organiserId, eventId);
   const body = await readJson(req);
-  const { fields, expectedUpdatedAt } = parseLiveEventEdit(body, current.ticketingMode ?? "sheltuh");
+  const parsed = parseLiveEventEdit(body, current.ticketingMode ?? "sheltuh");
+  const { expectedUpdatedAt } = parsed;
+  const fields = await withListingFieldsSupported(deps.db, parsed.fields);
 
   const [row] = await deps.db.query<{ result: string; updated_at: Date | string | null }>(
     `select result, updated_at

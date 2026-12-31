@@ -122,6 +122,12 @@ describe("the organiser page's structured data", () => {
     });
   });
 
+  it("their page is the slug's address once they have one (the id's 308s there)", () => {
+    expect(organiserJsonLd({ ...profile, slug: "static-collective" }, "https://sheltuh.test").url).toBe(
+      "https://sheltuh.test/organisers/static-collective",
+    );
+  });
+
   it("leaves out what they don't have", () => {
     const bare = organiserJsonLd({ ...profile, description: "", logoUrl: undefined, websiteUrl: undefined, socialLinks: {} }, undefined);
     expect(bare).toEqual({

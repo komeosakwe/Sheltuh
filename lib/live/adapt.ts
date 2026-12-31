@@ -36,6 +36,8 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
     organiserName: event.organiserName,
     // Only while the organiser has a logo (and is approved): absent means initials.
     ...(event.organiserLogoThumbUrl ? { organiserLogoThumbUrl: event.organiserLogoThumbUrl } : {}),
+    // Only while the organiser is approved and has an address: absent means their page is linked by id.
+    ...(event.organiserSlug ? { organiserSlug: event.organiserSlug } : {}),
     // Only on feed events with at least 3 going: absent means no count to show.
     ...(typeof event.goingCount === "number" ? { goingCount: event.goingCount } : {}),
     // Only with other dates: an event without them adapts exactly as before.
@@ -98,6 +100,11 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
           }),
         }
       : {}),
+    // The listing fields, each only when set: an event without them adapts exactly as before.
+    ...(event.city ? { city: event.city } : {}),
+    ...(event.summary ? { summary: event.summary } : {}),
+    ...(event.accessDetails ? { accessDetails: event.accessDetails } : {}),
+    ...(event.postcode ? { postcode: event.postcode } : {}),
     // Only with a clip: an event without one adapts exactly as before.
     ...(event.clip
       ? {

@@ -30,7 +30,7 @@ import { isEventSlug, readPublicEventShare } from "./share-metadata";
  *   - an event: readPublicEventBySlug, as GET /api/events/slug/{slug}
  *     (`slug = $1 and status = 'published'`);
  *   - an organiser: readPublicOrganiserProfile, as
- *     GET /api/organisers/{id}/profile (`status = 'approved'`).
+ *     GET /api/organisers/{id or slug}/profile (`status = 'approved'`).
  *
  * So the HTML holds exactly what that route answers to anyone, signed in or
  * not: nothing about the visitor, no attendee, buyer or contact details. The
@@ -81,13 +81,16 @@ export async function readEventPage(slug: string, deps: () => PageReadDeps = get
   return readPage("Event", deps, (d) => readPublicEventBySlug(slug, pageRequest(`/events/${slug}`), d));
 }
 
-/** An approved organiser's public profile for its page's server render (anything else: `not-found`). */
+/**
+ * An approved organiser's public profile for its page's server render, by the
+ * id or the slug in the page's address (anything else: `not-found`).
+ */
 export async function readOrganiserPage(
-  organiserId: string,
+  idOrSlug: string,
   deps: () => PageReadDeps = getDeps,
 ): Promise<PageRead<PublicOrganiserProfile>> {
   return readPage("Organiser", deps, (d) =>
-    readPublicOrganiserProfile(organiserId, pageRequest(`/organisers/${encodeURIComponent(organiserId)}`), d),
+    readPublicOrganiserProfile(idOrSlug, pageRequest(`/organisers/${encodeURIComponent(idOrSlug)}`), d),
   );
 }
 
@@ -95,7 +98,7 @@ export async function readOrganiserPage(
 export const readLiveEventPage = cache((slug: string) => readEventPage(slug));
 
 /** readOrganiserPage, once per server render (React `cache`). */
-export const readLiveOrganiserPage = cache((organiserId: string) => readOrganiserPage(organiserId));
+export const readLiveOrganiserPage = cache((idOrSlug: string) => readOrganiserPage(idOrSlug));
 
 /** An organiser's public profile as read for an event page's rows (null: none to show), and when it was read. */
 interface OrganiserProfileRead {

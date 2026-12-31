@@ -171,6 +171,13 @@ describe("adaptPublicEvent: organiser logo", () => {
   });
 });
 
+describe("adaptPublicEvent: organiser address", () => {
+  it("carries the organiser's slug when the API sends one, and nothing without", () => {
+    expect(adaptPublicEvent({ ...base, organiserSlug: "mkay-presents" }).organiserSlug).toBe("mkay-presents");
+    expect(adaptPublicEvent(base)).not.toHaveProperty("organiserSlug");
+  });
+});
+
 describe("adaptPublicEvent: going count (feed only)", () => {
   it("carries it when the API sends one", () => {
     expect(adaptPublicEvent({ ...base, goingCount: 12 }).goingCount).toBe(12);

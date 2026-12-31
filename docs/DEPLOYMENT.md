@@ -1962,6 +1962,76 @@ host uploads work as before. Then upload the supplied banner artwork at
 `/admin/banners` (each needs a name and alt text); nothing ships with the
 code (docs/architecture.md, "Banner library").
 
+## Organiser addresses
+
+Run `20270104000000_organiser_slugs.sql` (after
+`20270103000000_cover_library.sql`), **before** merging the code that
+links organiser pages by their address. It adds `public.organisers.slug`, gives
+every approved organiser an address from their name (oldest application
+first: a second organiser of the same name gets `-2`), and from
+then on every approval gets one (docs/architecture.md, "Organiser addresses").
+Additive; `updated_at` isn't touched. If the code goes first, nothing breaks:
+pages, links and the sitemap stay on `/organisers/<id>` and a slug address is a
+404 until it's run (the logs say once that it's missing). Once it's run, old
+`/organisers/<id>` links redirect (308) to the new address.
+
+Check it before deploying (expect no rows from the first, and the second to
+list the live organisers' new addresses):
+
+```sql
+select id, display_name from public.organisers where status = 'approved' and slug is null;
+select display_name, slug from public.organisers where status = 'approved' order by slug;
+```
+
+Undo (before the code that uses it is deployed, or after it's rolled back):
+drop the triggers `organisers_assign_slug` and `organisers_slug_stable`, the
+constraints `organisers_slug_key`, `organisers_slug_format` and
+`organisers_approved_slug`, the functions `private.organisers_assign_slug`,
+`private.organisers_slug_stable`, `private.next_organiser_slug`,
+`private.organiser_slug_base` and `private.organiser_slug_ok`, then the
+column.
+Shared slug addresses stop working; id addresses keep working.
+## Event listing fields
+
+Run `20270105000000_event_listing_fields.sql` **before** the change that makes
+the API read and send the new fields (the city filter, summary, access
+details, postcode). The app before that change never touches them, so it can
+go any time before. If the API change deploys first, it still works: the
+fields are absent, `?city=` lists nothing, and a save that sends one is a 503
+(`listing_fields_unavailable`) until the migration is in (docs/architecture.md,
+"Event listing fields"). It adds the generated `public.events.city` (the city a
+venue pin is within 25 km of), `summary`, `access_details`, `postcode` with
+their checks, `private.event_city` and `events_city_starts_idx`, and replaces
+`create_event_draft`, `edit_event_draft`, `admin_edit_event` and
+`organiser_edit_live_event` (same signatures). Adding the generated column
+rewrites `public.events` under a lock that holds event reads and writes for
+its duration: a moment at today's size, but run it at a quiet time.
+
+Check it, in the SQL editor:
+
+```sql
+-- Its row in scripts/check-applied-migrations.sql reads true.
+select city, count(*) from public.events group by city order by city;
+select count(*) as pinned_without_city from public.events
+ where venue_lat is not null and city is null;  -- pins more than 25 km from all four cities
+```
+
+Undo (nothing reads the columns until the API change; deploy a build without
+it first if it's out): run the four functions' earlier definitions again
+(`create_event_draft`, `edit_event_draft` and `admin_edit_event` from
+`20261219000100_event_age_sections.sql`, `organiser_edit_live_event` from
+`20261219000400_live_edit_log_digest.sql`), then
+
+```sql
+drop index public.events_city_starts_idx;
+alter table public.events drop column city, drop column summary,
+  drop column access_details, drop column postcode;
+drop function private.event_city(double precision, double precision);
+```
+
+Dropping the columns loses any summaries, access details and postcodes
+organisers have written (docs/architecture.md, "Event listing fields").
+
 ## Sales tracker's Gmail link
 
 Optional (docs/architecture.md, "Sales tracker: Gmail"). Run
