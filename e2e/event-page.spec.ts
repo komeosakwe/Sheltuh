@@ -461,7 +461,12 @@ test.describe("Save and Share on the photo at 1440×900", () => {
     await page.goto("/events/neon-static");
     await expect(page.getByRole("heading", { level: 1, name: "Neon Static" })).toBeVisible({ timeout: 30_000 });
     await page.evaluate(() => document.fonts.ready);
-    await expect(page.getByRole("link", { name: "Back to all events" })).toBeVisible();
+    // The breadcrumb where the back link was: Home › the category's page › the event.
+    const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+    await expect(breadcrumb).toBeVisible();
+    await expect(breadcrumb.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    await expect(breadcrumb.getByRole("link", { name: "Live music" })).toHaveAttribute("href", "/live-music");
+    await expect(breadcrumb.getByText("Neon Static")).toHaveAttribute("aria-current", "page");
 
     const actions = page.locator("[data-event-actions]");
     const photo = await actions.locator("xpath=..").boundingBox();
@@ -1214,8 +1219,10 @@ for (const width of [320, 390, 430]) {
         expect(await control.evaluate((el) => getComputedStyle(el.firstElementChild as Element).backgroundColor)).toBe("rgb(255, 255, 255)");
       }
       await expect(page.locator("[data-date-chip]")).toHaveCount(0);
-      // No back link on a phone (from 640px only), and the photo 8px under the header.
-      await expect(page.getByRole("link", { name: "Back to all events" })).toBeHidden();
+      // No breadcrumb above the photo on a phone (from 640px only: a phone's is at the end of the details), and the
+      // photo 8px under the header.
+      await expect(page.locator("[data-event-breadcrumb]").first()).toBeHidden();
+      await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(1);
       const header = await page.locator("header").first().boundingBox();
       if (!header) throw new Error("no header");
       expect(Math.round(photo.y - (header.y + header.height))).toBe(8);

@@ -5,28 +5,15 @@ import { ApiError } from "@/lib/api/client";
 import { getOrganiserProfile } from "@/lib/api/organisers";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import { getSampleOrganiser, sampleOrganiserId } from "@/lib/sample-organisers";
+import type { EventOrganiserRead } from "@/lib/event-page-related";
 import type { SheltuhEvent } from "@/lib/types";
 
 /**
  * What the event page knows about its organiser beyond the event's own fields, from their public
- * profile: their upcoming events (this one included, soonest first), their follower count (only
- * once it's 10 or more: the API sends null below that) and whether they're a checked organiser.
+ * profile (lib/event-page-related.ts EventOrganiserRead): their upcoming events, their follower count
+ * and whether they're a checked organiser; or that it's loading, or failed.
  */
-export type EventOrganiserLoad =
-  | { status: "loading" }
-  /** No public profile to read (a live organiser the API doesn't show: 404), or no sample organiser in the demo. */
-  | { status: "none" }
-  | { status: "error" }
-  | {
-      status: "ready";
-      upcoming: SheltuhEvent[];
-      followerCount: number | null;
-      /**
-       * "✓ Checked": every organiser with a public profile was approved by a person (docs/architecture.md,
-       * "Organiser profiles"). Live only: the demo's organisers are made up, so nobody checked them.
-       */
-      checked: boolean;
-    };
+export type EventOrganiserLoad = { status: "loading" } | { status: "error" } | EventOrganiserRead;
 
 interface EventOrganiserValue {
   load: EventOrganiserLoad;
@@ -41,26 +28,35 @@ const EventOrganiserContext = createContext<EventOrganiserValue | null>(null);
 
 /**
  * One read of the event's organiser profile, shared by the "by {organiser}" line (its upcoming count),
- * the Organiser card (followers, "✓ Checked") and "More from {organiser}". It starts after the first
- * paint, so the page never waits for it: live, the public profile (lib/api/organisers.ts, CDN-cacheable);
- * in the demo, the sample organiser (lib/sample-organisers.ts). Never used in the editor's preview.
+ * the Organiser card (followers, "✓ Checked") and "More from {organiser}". With `initial` (the page's
+ * server render read it: app/events/[slug]/page.tsx) it's on the page from the HTML on and isn't read
+ * again. Otherwise it starts after the first paint, so the page never waits for it: live, the public
+ * profile (lib/api/organisers.ts, CDN-cacheable); in the demo, the sample organiser
+ * (lib/sample-organisers.ts). Never used in the editor's preview.
  */
 export function EventOrganiserProvider({
   event,
   demo,
+  initial,
   children,
 }: {
   event: Pick<SheltuhEvent, "organiserId" | "organiserName">;
   demo: boolean;
+  initial?: EventOrganiserRead;
   children: ReactNode;
 }) {
   const organiserId = event.organiserId;
   const organiserName = event.organiserName;
   const [attempt, setAttempt] = useState(0);
   const key = `${organiserId ?? ""}|${organiserName}|${demo}|${attempt}`;
-  const [result, setResult] = useState<{ key: string; load: EventOrganiserLoad } | null>(null);
+  const [result, setResult] = useState<{ key: string; load: EventOrganiserLoad } | null>(() =>
+    initial ? { key, load: initial } : null,
+  );
+  // Settled for this key already (the server's read): nothing to load.
+  const settled = result?.key === key;
 
   useEffect(() => {
+    if (settled) return;
     let cancelled = false;
     const settle = (load: EventOrganiserLoad) => {
       if (!cancelled) setResult({ key, load });
@@ -87,7 +83,7 @@ export function EventOrganiserProvider({
     return () => {
       cancelled = true;
     };
-  }, [key, organiserId, organiserName, demo]);
+  }, [key, settled, organiserId, organiserName, demo]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const retrying = result !== null && result.key !== key && result.load.status === "error";

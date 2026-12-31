@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import LiveOrganiserProfile from "@/components/organisers/LiveOrganiserProfile";
 import { OrganiserProfileFrame } from "@/components/organisers/OrganiserProfileLayout";
 import OrganiserProfileView from "@/components/organisers/OrganiserProfileView";
+import JsonLd from "@/components/seo/JsonLd";
 import { isApiConfigured } from "@/lib/api/client";
+import { organiserJsonLd } from "@/lib/organiser-json-ld";
 import { getSampleOrganiser } from "@/lib/sample-organisers";
 import { readLiveOrganiserPage } from "@/lib/server/event-page";
 import { liveOrganiserMetadata } from "@/lib/server/share-metadata";
@@ -48,10 +50,14 @@ export default async function OrganiserProfilePage({ params }: PageProps<"/organ
   const read = await readLiveOrganiserPage(organiserId);
   if (read.status === "not-found") notFound();
   return (
-    <LiveOrganiserProfile
-      key={organiserId}
-      organiserId={organiserId}
-      initial={read.status === "found" ? { profile: read.value, renderedAt: read.readAt } : undefined}
-    />
+    <>
+      {/* Their structured data (lib/organiser-json-ld.ts), from the same read the page shows. */}
+      {read.status === "found" && <JsonLd data={organiserJsonLd(read.value, siteOrigin())} />}
+      <LiveOrganiserProfile
+        key={organiserId}
+        organiserId={organiserId}
+        initial={read.status === "found" ? { profile: read.value, renderedAt: read.readAt } : undefined}
+      />
+    </>
   );
 }

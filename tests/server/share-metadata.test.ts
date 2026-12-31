@@ -42,7 +42,9 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
     return mode.configured;
   },
 }));
-vi.mock("@/lib/server/deps", () => ({
+vi.mock("@/lib/server/deps", async (importOriginal) => ({
+  // The rest as it is (the event page's reads name the feed's cache tag: lib/server/events-page.ts).
+  ...(await importOriginal<typeof import("@/lib/server/deps")>()),
   getDeps: () => {
     if (!mode.deps) throw new Error("Missing required environment variable: DATABASE_URL");
     return mode.deps;

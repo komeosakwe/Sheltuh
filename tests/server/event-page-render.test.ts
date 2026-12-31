@@ -29,6 +29,11 @@ import { createTestDb } from "./helpers/test-db";
 
 /** Demo or live, as the pages decide it, and the live pages' deps (as tests/server/share-metadata.test.ts). */
 const mode = vi.hoisted(() => ({ deps: undefined as Deps | undefined }));
+// Next's data cache needs a running server: here each cached read (the event page's rows) reads afresh.
+vi.mock("next/cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/cache")>()),
+  unstable_cache: <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => fn,
+}));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/client")>()),
   isApiConfigured: true,
@@ -205,9 +210,24 @@ describe("/events/[slug]: the page's HTML from the server", () => {
     }
     expect(html).not.toContain("Loading event");
 
-    // And as structured data, with the same all-inclusive prices.
-    const [data, ...more] = jsonLdIn(html);
+    // And as structured data, with the same all-inclusive prices; then the breadcrumb's.
+    const [data, breadcrumb, ...more] = jsonLdIn(html);
     expect(more).toEqual([]);
+    expect(breadcrumb).toEqual({
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+        { "@type": "ListItem", position: 2, name: "Live music", item: `${SITE_URL}/live-music` },
+        { "@type": "ListItem", position: 3, name: "Neon Static", item: `${SITE_URL}/events/${event.slug}` },
+      ],
+    });
+    // The same trail on the page, as links.
+    expect(html).toMatch(/<nav aria-label="Breadcrumb"/);
+    expect(html).toContain('href="/live-music"');
+    // No photo here: the 1200 × 630 link-preview card is its image.
+    expect(data.image).toEqual([expect.stringMatching(new RegExp(`^${SITE_URL}/events/${event.slug}/opengraph-image/[0-9a-z]+$`))]);
+    expect(data).not.toHaveProperty("performer");
     expect(data).toMatchObject({
       "@type": "Event",
       name: "Neon Static",
@@ -277,6 +297,53 @@ describe("/events/[slug]: the page's HTML from the server", () => {
   });
 });
 
+describe("/events/[slug]: other events in the HTML (SEO audit M4)", () => {
+  /** The event pages linked from the page's HTML, without this one. */
+  function eventLinks(html: string, own: string): string[] {
+    return [...new Set([...html.matchAll(/href="\/events\/([a-z0-9-]+)"/g)].map(([, slug]) => slug))].filter((slug) => slug !== own);
+  }
+
+  it("More from the organiser and Similar nearby are links in the server's HTML", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const sameHost = await publishedEvent(api, organiser, admin, { title: "Static Again", start: { date: "2027-04-03", time: "20:00" }, end: { date: "2027-04-03", time: "23:00" } });
+    const other = await approvedOrganiser(api, admin, { displayName: "Fitzroy Sound", contactEmail: "fs@fs.example" });
+    const near = await publishedEvent(api, other, admin, { title: "Round The Corner", venueName: "Bar Open", venueAddress: "317 Brunswick St", suburb: "Fitzroy" });
+    const html = await eventPageHtml(event.slug);
+    expect(html).toContain("More from Static Collective");
+    expect(html).toContain("Similar nearby");
+    expect(eventLinks(html, event.slug).sort()).toEqual([sameHost.slug, near.slug].sort());
+  });
+
+  it("with nothing near and no other event by the organiser: More events, from the rest of the site", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const other = await approvedOrganiser(api, admin, { displayName: "Perth Paint", contactEmail: "pp@pp.example" });
+    const far = await publishedEvent(api, other, admin, {
+      title: "West Coast Opening",
+      category: "art",
+      venueName: "PICA",
+      venueAddress: "51 James St",
+      suburb: "Northbridge",
+      state: "WA",
+      timeZone: "Australia/Perth",
+    });
+    const html = await eventPageHtml(event.slug);
+    expect(html).toContain("More events");
+    expect(html).not.toContain("Similar nearby");
+    expect(eventLinks(html, event.slug)).toEqual([far.slug]);
+  });
+
+  it("the line-up's names are its performers in the structured data; never the organiser", async () => {
+    const event = await publishedEvent(api, organiser, admin, {
+      sections: [{ type: "lineup", items: [{ name: "Mia Rose", detail: "Headliner" }, { name: "DJ Static" }] }],
+    });
+    const [data] = jsonLdIn(await eventPageHtml(event.slug));
+    expect(data.performer).toEqual([
+      { "@type": "PerformingGroup", name: "Mia Rose" },
+      { "@type": "PerformingGroup", name: "DJ Static" },
+    ]);
+  });
+});
+
 describe("readOrganiserPage and /organisers/[organiserId]", () => {
   it("an approved organiser's profile is exactly what GET /api/organisers/{id}/profile answers, and is in the page's HTML", async () => {
     const upcoming = await publishedEvent(api, organiser, admin, { title: "Coming Up Loud" });
@@ -290,6 +357,15 @@ describe("readOrganiserPage and /organisers/[organiserId]", () => {
 
     const html = renderToString(await organiserPage(organiser.organiserId));
     expect(html).toMatch(/<h1[^>]*>[\s\S]*Static Collective[\s\S]*<\/h1>/);
+    // Their structured data, from the same read.
+    expect(jsonLdIn(html)).toEqual([
+      expect.objectContaining({
+        "@type": "Organization",
+        name: "Static Collective",
+        url: `${SITE_URL}/organisers/${organiser.organiserId}`,
+        description: "Warehouse gigs in Collingwood.",
+      }),
+    ]);
     for (const text of ["Warehouse gigs in Collingwood.", "Coming Up Loud"]) expect(html, text).toContain(text);
     // Their contact email and account are never part of a public profile.
     for (const secret of [application.contactEmail, organiser.email, organiser.userId]) expect(html, secret).not.toContain(secret);
