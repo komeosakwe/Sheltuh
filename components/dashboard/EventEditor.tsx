@@ -2833,7 +2833,7 @@ export default function EventEditor(props: Props) {
 
   if (locked && !liveEdit) {
     const lockedNotice = outcome ? (
-      <PublishOutcomeView outcome={outcome} ref={outcomeRef} />
+      <PublishOutcomeView outcome={outcome} event={previewEvent} ref={outcomeRef} />
     ) : manage ? (
       // The Manage page draws no notice (the stage pill says Live or In review): a screen reader still hears why
       // nothing here can be changed.
@@ -4404,7 +4404,7 @@ export default function EventEditor(props: Props) {
             // Just published here: the outcome (focused) stays on the page, now the live event's editor.
             outcome || moderationNote || alerts ? (
               <>
-                {outcome && <PublishOutcomeView outcome={outcome} editable={liveEdit} ref={outcomeRef} />}
+                {outcome && <PublishOutcomeView outcome={outcome} editable={liveEdit} event={previewEvent} ref={outcomeRef} />}
                 {moderationNote}
                 {alerts}
               </>

@@ -1,5 +1,6 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import BrandSvg from "@/components/brand/BrandSvg";
+import DotsMark from "@/components/brand/DotsMark";
 import { DOTS_MARK } from "@/components/brand/marks";
 import SeatLine from "@/components/seating/SeatLine";
 import TicketQr, { PLAIN_SIZES } from "@/components/tickets/TicketQr";
@@ -17,6 +18,9 @@ import { ticketNameWithGroup } from "@/lib/ticket-groups";
  * - `screen`: the full-screen ticket on phones, large for scanning (the QR at 225 / 250, a short photo strip).
  */
 export type FullTicketSize = "page" | "screen";
+
+/** The check-in stamp's dots start joining once the stamp has begun to fade in (docs/design/motion.md). */
+const STAMP_JOIN = { "--join-d": "100ms" } as CSSProperties;
 
 /**
  * Which ticket this is (Latte's "UI / Ticket · 1201" sheet): `active`, one its holder can use (the QR and backup
@@ -336,12 +340,12 @@ export default function FullTicket(props: FullTicketProps) {
                 aria-haspopup="dialog"
                 aria-label={numbered ? `Show ticket ${numbered}` : "Show ticket"}
                 data-show-ticket=""
-                className={`cursor-zoom-in rounded-sm outline-offset-4 print:pointer-events-none ${checkedIn ? "opacity-15" : ""}`.trim()}
+                className={`cursor-zoom-in rounded-sm outline-offset-4 print:pointer-events-none ${checkedIn ? "stamp-dim opacity-15" : ""}`.trim()}
               >
                 <TicketQr code={code} size={size} mark={false} />
               </button>
             ) : hasQr ? (
-              <div className={checkedIn ? "opacity-15" : undefined}>
+              <div className={checkedIn ? "stamp-dim opacity-15" : undefined}>
                 <TicketQr code={code} size={size} mark={false} />
               </div>
             ) : active ? null : (
@@ -350,11 +354,12 @@ export default function FullTicket(props: FullTicketProps) {
             {checkedIn && checkedInAt && (
               <div
                 data-ticket-stamp=""
-                className={`flex w-fit flex-col items-center rounded-control bg-signal px-6 py-4 text-center text-ink ${hasQr ? "absolute inset-x-0 top-1/2 mx-auto -translate-y-1/2" : ""}`.trim()}
+                className={`stamp-in flex w-fit flex-col items-center rounded-control bg-signal px-6 py-4 text-center text-ink ${hasQr ? "absolute inset-x-0 top-1/2 mx-auto -translate-y-1/2" : ""}`.trim()}
               >
-                <p className="text-xl leading-7 font-semibold">
-                  <span aria-hidden="true">✓ </span>Checked in
-                </p>
+                {/* The stamp's dots join as it lands (docs/design/motion.md, "Check-in stamp"); joined and still with
+                    reduced motion. Its words are there from the first frame, for whoever's checking. */}
+                <DotsMark size="md" joined data-stamp-dots="" className="dots-join mb-1" style={STAMP_JOIN} />
+                <p className="text-xl leading-7 font-semibold">Checked in</p>
                 <p className="text-sm leading-5 font-semibold">{formatMessageTime(checkedInAt, new Date(), eventZone(timeZone))} · Enjoy the night</p>
               </div>
             )}

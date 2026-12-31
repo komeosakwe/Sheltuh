@@ -1,9 +1,12 @@
 "use client";
 
 import type { Ref } from "react";
+import DotsMark from "@/components/brand/DotsMark";
 import { Button, ButtonLink } from "@/components/ui/Button";
+import EventCard from "@/components/ui/EventCard";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { PUBLISH_REVIEW_GENERAL, PUBLISH_REVIEW_REASON_TEXT, type PublishReviewReason } from "@/lib/organiser-events";
+import type { SheltuhEvent } from "@/lib/types";
 
 export const PUBLISH_CONFIRM_ID = "publish-confirm";
 export const PUBLISH_REFUSAL_ID = "publish-refusal";
@@ -103,11 +106,17 @@ export function PublishConfirm({
 export function PublishOutcomeView({
   outcome,
   editable = false,
+  event,
   ref,
 }: {
   outcome: PublishOutcome;
   /** Published, and the page is now the live event's editor (its Save changes is there). */
   editable?: boolean;
+  /**
+   * The event as it's listed (the editor's preview of it): published, its own card rises into the panel and the dots
+   * beside "Published" join once (docs/design/motion.md, "Event is live"). Never for review: nothing's live yet.
+   */
+  event?: SheltuhEvent;
   ref: Ref<HTMLDivElement>;
 }) {
   const titleId = `${PUBLISH_OUTCOME_ID}-title`;
@@ -124,7 +133,9 @@ export function PublishOutcomeView({
       data-publish-outcome={outcome.kind}
       className="flex flex-col items-start gap-3 rounded-card border border-foreground bg-card p-4 text-foreground outline-offset-2 sm:p-5"
     >
-      <h2 id={titleId} className="font-heading text-xl">
+      <h2 id={titleId} className="font-heading flex items-center gap-3 text-xl">
+        {/* Decorative (aria-hidden): the dots join once, as the card rises. Reduced motion: joined and still. */}
+        {published && <DotsMark size="md" joined data-publish-dots="" className="dots-join text-signal" />}
         {published ? "Published" : "Sent for review"}
       </h2>
       {published ? (
@@ -132,6 +143,13 @@ export function PublishOutcomeView({
           <p id={textId} className="text-sm">
             It&rsquo;s live on Sheltüh now, and your followers are being emailed about it.
           </p>
+          {event && (
+            // A picture of the listing, not a second way to it (View your event page is): inert, so it's neither a tab
+            // stop nor read twice. The actions below are there at once; nothing waits for the rise.
+            <div inert data-publish-preview="" className="rise w-full max-w-sm">
+              <EventCard event={event} showSave={false} />
+            </div>
+          )}
           <ButtonLink href={`/events/${encodeURIComponent(outcome.slug)}`} variant="solid" className="min-h-11 w-fit">
             View your event page
           </ButtonLink>

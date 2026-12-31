@@ -236,6 +236,12 @@ describe("EventEditor — what publishing did", () => {
     expect(screen.queryByLabelText("Event name")).toBeNull();
     expect(publishEvent).toHaveBeenCalledWith("evt-1", expect.any(Function));
     expect(onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ status: "published" }));
+    // docs/design/motion.md, "Event is live": the dots join by the heading, and its card rises below, inert.
+    expect(outcome.querySelector("[data-publish-dots]")).toHaveClass("dots-join");
+    const preview = outcome.querySelector("[data-publish-preview]");
+    expect(preview).toHaveClass("rise");
+    expect(preview).toHaveAttribute("inert");
+    expect(preview).toHaveTextContent("Night Market");
   });
 
   it("sent for review with no reason known here (the daily limit): the general reason", async () => {
@@ -249,6 +255,9 @@ describe("EventEditor — what publishing did", () => {
     expect(outcome).toHaveAccessibleDescription(PUBLISH_REVIEW_GENERAL);
     expect(outcome).toHaveTextContent("You can’t edit it while it’s waiting.");
     expect(within(outcome).queryByRole("link")).toBeNull();
+    // Not live yet: no dots joining, no card.
+    expect(outcome.querySelector("[data-publish-dots]")).toBeNull();
+    expect(outcome.querySelector("[data-publish-preview]")).toBeNull();
   });
 
   it.each([
