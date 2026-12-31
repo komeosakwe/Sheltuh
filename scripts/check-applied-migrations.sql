@@ -491,7 +491,7 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from fn where proname = 'next_organiser_slug')
       and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.organisers') and tgname = 'organisers_assign_slug')
       and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.organisers') and tgname = 'organisers_slug_stable')
-      and exists (select 1 from pg_constraint where conrelid = to_regclass('public.organisers') and conname = 'organisers_approved_slug'))
+      and exists (select 1 from pg_constraint where conrelid = to_regclass('public.organisers') and conname = 'organisers_approved_slug')),
     ('20270105000000', 'event_listing_fields',
       exists (select 1 from fn where proname = 'event_city')
       and exists (select 1 from pg_attribute where attrelid = to_regclass('public.events') and attname = 'city'
