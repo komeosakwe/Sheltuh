@@ -47,7 +47,7 @@ export type BlockTarget = MemberTarget | { chatMemberId: string };
 
 /**
  * Blocks a member (they aren't told). ApiError 404 when they're blocked already or can't be seen, 429 past 30 a day;
- * 503 by chatMemberId on a server without event chat.
+ * by chatMemberId, 400 `cannot_block_host` for the chat's host (don't offer it) and 503 on a server without event chat.
  */
 export function blockMember(api: ApiClient, target: BlockTarget): Promise<BlockRecord> {
   const body: BlockInput = target;

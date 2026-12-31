@@ -1,7 +1,7 @@
 import { requireAdmin, requireCaller, type Caller } from "../auth";
 import type { Db } from "../db";
 import { createdPrivate, HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
-import { EVENT_CHAT_AUTO_HIDE_REPORTERS, EVENT_CHAT_REPORT_CONTEXT } from "@/lib/event-chat-rules";
+import { EVENT_CHAT_AUTO_HIDE_REPORTERS, EVENT_CHAT_REPORT_CONTEXT, EVENT_CHAT_TICKET_REQUIRED } from "@/lib/event-chat-rules";
 import { isEventChatReport, requireEventChatTables } from "../event-chat";
 import { isEventReport, parseEventChatReport, parseEventReport, parseReport, parseResolveReport } from "../message-input";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
@@ -54,7 +54,7 @@ async function fileEventReport(db: Db, caller: Caller, body: Record<string, unkn
 async function fileEventChatReport(db: Db, caller: Caller, body: Record<string, unknown>): Promise<ReportRow> {
   const input = parseEventChatReport(body, CHAT_MESSAGE_NOT_FOUND);
   await requireEventChatTables(db);
-  const [row] = await db.query<ReportRow>(`select * from private.file_event_chat_report($1, $2, $3, $4, $5, $6::interval, $7, $8)`, [
+  const [row] = await db.query<ReportRow>(`select * from private.file_event_chat_report($1, $2, $3, $4, $5, $6::interval, $7, $8, $9)`, [
     caller.userId,
     input.chatMessageId,
     input.reason,
@@ -63,6 +63,7 @@ async function fileEventChatReport(db: Db, caller: Caller, body: Record<string, 
     REPORT_RATE_LIMIT.window,
     EVENT_CHAT_AUTO_HIDE_REPORTERS,
     EVENT_CHAT_REPORT_CONTEXT,
+    EVENT_CHAT_TICKET_REQUIRED,
   ]);
   return row;
 }
@@ -116,7 +117,8 @@ async function fileMemberReport(db: Db, caller: Caller, body: Record<string, unk
  * chat"). Copies the message, up to 5 messages either side and the sender's
  * display name; one open report per reporter and message (another adds to
  * it); EVENT_CHAT_AUTO_HIDE_REPORTERS different members hide it until an admin
- * looks. 404 for a message they can't have seen, 400 their own; 503
+ * looks (counting only reporters in the chat since before it was sent, still
+ * holding a ticket, not suspended; never the host's own message). 404 for a message they can't have seen, 400 their own; 503
  * `event_chat_unavailable` before the migration.
  */
 export const createReport: Handler = async (req, _params, { db, verifyAccessToken }) => {

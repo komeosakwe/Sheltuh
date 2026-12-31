@@ -108,7 +108,9 @@ export async function listBlocks(getToken: GetToken, cursor?: string) {
 /**
  * Blocks a member, by a conversation with them or their attendeeId. Silent:
  * they aren't told. Each disappears from the other's conversations and
- * Who's Going lists, and neither can message the other. Idempotent.
+ * Who's Going lists, and neither can message the other. Idempotent. By an
+ * event chat's chatMemberId, never that chat's host (ApiError 400
+ * `cannot_block_host`).
  */
 export async function blockMember(input: BlockInput, getToken: GetToken) {
   const token = await getToken();

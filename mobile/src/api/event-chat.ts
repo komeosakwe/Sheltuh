@@ -19,8 +19,11 @@ import { isUuid } from "./ids";
  * `event_chat_unavailable` (not ready yet): isEventChatUnavailable; hide the chat for either.
  *
  * Poll getEventChatMessages with `after: page.nextAfter` and `since: page.serverTime` at eventChatPollInterval (shared),
- * paused in the background; drop `removedSince` ids. Send with a uuid clientId made once per message and reused on a
- * retry: the first send comes back, nothing is posted twice.
+ * paused in the background; drop `removedSince` ids. When a page says `reload: true`, or the poll is ApiError 400
+ * `since_out_of_range` (a `since` over 2 days old: EVENT_CHAT_SINCE_MAX_AGE_SECONDS), load the newest page again
+ * without `after` / `since`, replacing what's shown. NotFoundError mid-poll: no longer in it (left, or their ticket
+ * has gone); read the state again. Send with a uuid clientId made once per message and reused on a retry: the first
+ * send comes back, nothing is posted twice.
  */
 
 /** The server has no event chat for now (switched off, or not set up yet), or no such route: hide every way in. */
@@ -65,7 +68,10 @@ export async function leaveEventChat(api: ApiClient, eventId: string): Promise<v
   await api.request<void>(`${chat(eventId)}/me`, { method: "DELETE", noContent: true });
 }
 
-/** Messages, oldest first: the newest 50, or `after` / `before` a seq. NotFoundError when not in the chat. */
+/**
+ * Messages, oldest first: the newest 50, or `after` / `before` a seq. NotFoundError when not in the chat (or their
+ * ticket has gone); ApiError 400 `since_out_of_range`; `reload: true` on the page: load the newest page again.
+ */
 export async function getEventChatMessages(
   api: ApiClient,
   eventId: string,
@@ -93,7 +99,7 @@ export async function markEventChatRead(api: ApiClient, eventId: string, seq: nu
   await found(api.request<void>(`${chat(eventId)}/read`, { method: "POST", body: { seq }, noContent: true }));
 }
 
-/** Deletes the account's own message, for everyone. Idempotent. */
+/** Deletes the account's own message, for everyone. Idempotent; one Sheltüh hid stays until reviewed (still 204). */
 export async function deleteEventChatMessage(api: ApiClient, eventId: string, messageId: string): Promise<void> {
   await api.request<void>(`${chat(eventId)}/messages/${checked(messageId)}`, { method: "DELETE", noContent: true });
 }
@@ -106,7 +112,7 @@ export async function reportEventChatMessage(api: ApiClient, report: EventChatRe
 
 // The host's.
 
-/** Hides a message from members. NotFoundError for anyone but the host. */
+/** Hides a message from members. NotFoundError for anyone but the host; ApiError 429 past 120 changes an hour. */
 export async function hideEventChatMessage(api: ApiClient, eventId: string, messageId: string, reason?: string): Promise<EventChatMessage> {
   return found(
     api.request<EventChatMessage>(`${chat(eventId)}/messages/${checked(messageId)}/hide`, { method: "POST", body: reason ? { reason } : {} }),

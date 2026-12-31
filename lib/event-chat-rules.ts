@@ -70,6 +70,8 @@ export const EVENT_CHAT_SEND_PER_HOUR = 120;
 export const EVENT_CHAT_EVENT_SEND_PER_MINUTE = 60;
 /** The host's switch changes per account. */
 export const EVENT_CHAT_SETTINGS_LIMIT = { hits: 30, window: "1 hour" } as const;
+/** The host's hides, shows and timeouts together, per account (an admin's aren't limited; a no-op uses nothing). */
+export const EVENT_CHAT_MODERATION_LIMIT = { hits: 120, window: "1 hour" } as const;
 /** The longest timeout a host or admin can give, in minutes (7 days). */
 export const EVENT_CHAT_MAX_MUTE_MINUTES = 7 * 24 * 60;
 /** Below this many members the member count is withheld (null): small numbers can identify people. */
@@ -85,6 +87,16 @@ export const EVENT_CHAT_REPORT_CONTEXT = 5;
  * isn't missed. Removals are kept 2 days: a screen away longer reloads.
  */
 export const EVENT_CHAT_REMOVALS_OVERLAP_SECONDS = 60;
+/**
+ * How old a poll's `since` may be: removals are kept 2 days
+ * (private.purge_event_media), less the overlap above. Older (or more than
+ * EVENT_CHAT_SINCE_MAX_AHEAD_SECONDS ahead of the server's clock) is 400
+ * `since_out_of_range`: load the newest page again, without `since`.
+ */
+export const EVENT_CHAT_SINCE_MAX_AGE_SECONDS = 2 * 24 * 60 * 60 - EVENT_CHAT_REMOVALS_OVERLAP_SECONDS;
+export const EVENT_CHAT_SINCE_MAX_AHEAD_SECONDS = 5 * 60;
+/** At most this many ids in a poll's `removedSince`; past it the page says `reload: true` instead. */
+export const EVENT_CHAT_REMOVALS_CAP = 500;
 
 /**
  * How often a client polls GET …/chat/messages?after=: fast while things are

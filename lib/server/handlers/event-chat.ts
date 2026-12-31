@@ -11,9 +11,11 @@ import {
   EVENT_CHAT_EVENT_SEND_PER_MINUTE,
   EVENT_CHAT_JOIN_LIMIT,
   EVENT_CHAT_MEMBER_LINKS_ALLOWED,
+  EVENT_CHAT_MODERATION_LIMIT,
   EVENT_CHAT_ON_BY_DEFAULT,
   EVENT_CHAT_PAGE_SIZE,
   EVENT_CHAT_READ_LIMIT,
+  EVENT_CHAT_REMOVALS_CAP,
   EVENT_CHAT_REMOVALS_OVERLAP_SECONDS,
   EVENT_CHAT_SEND_PER_HOUR,
   EVENT_CHAT_SEND_PER_MINUTE,
@@ -34,6 +36,7 @@ import {
 } from "../http";
 import {
   CHAT_MESSAGE_JOINS,
+  chatHostSql,
   chatMessageJson,
   chatMessageVisible,
   EVENT_NOT_FOUND,
@@ -88,6 +91,7 @@ async function readState(db: Db, caller: Caller, eventId: string): Promise<Event
     EVENT_CHAT_ON_BY_DEFAULT,
     caller.emailVerified && caller.email ? caller.email : null,
     EVENT_CHAT_UNREAD_CAP + 1,
+    EVENT_CHAT_TICKET_REQUIRED,
   ]);
   if (!row?.listed) throw new HttpError(404, EVENT_NOT_FOUND);
   return toEventChatState(eventId, row, EVENT_CHAT_UNREAD_CAP);
@@ -96,7 +100,9 @@ async function readState(db: Db, caller: Caller, eventId: string): Promise<Event
 /**
  * GET /api/events/[eventId]/chat — the chat's state and the caller's place in
  * it (EventChatState). Verified email (403); a published, Sheltüh-ticketed
- * event (404 otherwise). The member count only for members and the host.
+ * event (404 otherwise). The member count only for members and the host. A
+ * member whose ticket has gone is taken out of the chat (as a leave) and
+ * answered `member: false`, `joinBlocked: "no_ticket"`.
  */
 export const getEventChat: Handler<EventParams> = async (req, { eventId }, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);
@@ -179,8 +185,11 @@ interface PollRow {
  * (404 for anyone else, 403 `suspended`). Oldest first: by default the newest
  * 50; `after` (a seq) the next ones, for polling; `before` the 50 before it.
  * `since` (the previous answer's serverTime): what was hidden or deleted since
- * then comes back in `removedSince`. One statement, rate-limited per member
- * (429 with Retry-After).
+ * then comes back in `removedSince`, up to EVENT_CHAT_REMOVALS_CAP (past it,
+ * `reload: true` and none); a `since` more than 2 days old or 5 minutes ahead
+ * is 400 `since_out_of_range`. A member (not the host) whose ticket has gone
+ * is taken out of the chat (as a leave) and gets the 404. One statement,
+ * rate-limited per member (429 with Retry-After).
  */
 export const getEventChatMessages: Handler<EventParams> = async (req, { eventId }, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);
@@ -192,36 +201,49 @@ export const getEventChatMessages: Handler<EventParams> = async (req, { eventId 
   const since = parseSinceParam(qs.get("since"));
   const id = pathId(eventId, EVENT_NOT_FOUND);
 
-  const host = "v.is_host";
   const page = after !== undefined ? "m.seq > $4::bigint" : before !== undefined ? "m.seq < $4::bigint" : "$4::bigint is null";
   const order = after !== undefined ? "asc" : "desc";
   const [row] = await db.query<PollRow>(
     `with allowance as (select private.take_rate_limit($2, 'event_chat_reads', $5, $6::interval) as ok),
      v as (
-       select o.owner_user_id as host_id, o.display_name as host_name,
-              (o.owner_user_id = $2 and o.status = 'approved') as is_host,
-              c.last_seq, (x.user_id is not null and x.left_at is null) as member,
+       select o.owner_user_id as host_id, o.display_name as host_name, ${chatHostSql("$2")} as is_host,
+              c.last_seq, (x.user_id is not null and x.left_at is null) as in_chat,
               exists (select 1 from private.social_suspensions s where s.user_id = $2) as suspended
          from public.events e
          join public.organisers o on o.id = e.organiser_id
          join private.event_chats c on c.event_id = e.id
          left join private.event_chat_members x on x.event_id = e.id and x.user_id = $2
         where e.id = $1 and e.status = 'published' and e.ticketing_mode = 'sheltuh'
+     ),
+     -- Still holding a ticket (members only; the host needs none): one whose ticket has gone is taken out.
+     w as (
+       select v.*, v.in_chat and (v.is_host or not $10::boolean
+                or exists (select 1 from private.member_held_tickets($2, $11::text) h where h.event_id = $1)) as member
+         from v
+     ),
+     gone as (
+       update private.event_chat_members x set left_at = now()
+         from w
+        where x.event_id = $1 and x.user_id = $2 and x.left_at is null and w.in_chat and not w.member
+       returning 1
      )
-     select a.ok, v.member, v.suspended, v.last_seq,
+     select a.ok, w.member, w.suspended, w.last_seq,
             (select coalesce(json_agg(pg.msg order by pg.seq), '[]'::json) from (
-               select m.seq, ${chatMessageJson("$2", "v.host_id", "v.host_name")} as msg
+               select m.seq, ${chatMessageJson("$2", "w.host_id", "w.host_name")} as msg
                  from private.event_chat_messages m ${CHAT_MESSAGE_JOINS}
-                where v.member and not v.suspended and m.event_id = $1 and ${page}
-                  and ${chatMessageVisible("$2", host)}
+                where w.member and not w.suspended and m.event_id = $1 and ${page}
+                  and ${chatMessageVisible("$2", "w.is_host")}
                 order by m.seq ${order}
                 limit $3) pg) as items,
-            (select coalesce(json_agg(r.message_id order by r.removed_at), '[]'::json)
-               from private.event_chat_removals r
-              where v.member and not v.suspended and r.event_id = $1
-                and r.removed_at > coalesce($7::timestamptz, now()) - make_interval(secs => $8)) as removed,
+            (select coalesce(json_agg(r.message_id order by r.removed_at), '[]'::json) from (
+               select r.message_id, r.removed_at
+                 from private.event_chat_removals r
+                where w.member and not w.suspended and r.event_id = $1
+                  and r.removed_at > coalesce($7::timestamptz, now()) - make_interval(secs => $8)
+                order by r.removed_at
+                limit $9) r) as removed,
             now() as server_time
-       from allowance a left join v on true`,
+       from allowance a left join w on true`,
     [
       id,
       caller.userId,
@@ -231,10 +253,13 @@ export const getEventChatMessages: Handler<EventParams> = async (req, { eventId 
       EVENT_CHAT_READ_LIMIT.window,
       since?.toISOString() ?? null,
       EVENT_CHAT_REMOVALS_OVERLAP_SECONDS,
+      EVENT_CHAT_REMOVALS_CAP + 1,
+      EVENT_CHAT_TICKET_REQUIRED,
+      caller.emailVerified && caller.email ? caller.email : null,
     ],
   );
   if (!row.ok) throw tooManyRequests("You're checking this chat very often. Try again in a few minutes.", windowSeconds(EVENT_CHAT_READ_LIMIT.window));
-  if (!row.member) throw new HttpError(404, EVENT_NOT_FOUND);
+  if (row.member !== true) throw new HttpError(404, EVENT_NOT_FOUND);
   if (row.suspended) throw new HttpError(403, SUSPENDED, undefined, { code: "suspended" });
 
   const hasMore = row.items.length > EVENT_CHAT_PAGE_SIZE;
@@ -246,11 +271,14 @@ export const getEventChatMessages: Handler<EventParams> = async (req, { eventId 
   let nextAfter: number | undefined;
   if (after !== undefined) nextAfter = hasMore ? items[items.length - 1].seq : Math.max(after, lastSeq);
   else if (before === undefined) nextAfter = lastSeq;
+  // Too many removals to list: the client starts again from the newest page.
+  const reload = row.removed.length > EVENT_CHAT_REMOVALS_CAP;
   const body: EventChatMessagePage = {
     items,
     ...(nextAfter !== undefined ? { nextAfter } : {}),
     hasMore,
-    removedSince: row.removed,
+    removedSince: reload ? [] : row.removed,
+    ...(reload ? { reload: true as const } : {}),
     serverTime: new Date(row.server_time).toISOString(),
   };
   return okPrivate(body);
@@ -277,7 +305,7 @@ async function readMessage(db: Db, viewerId: string, eventId: string, messageId:
  * word); 403 `suspended`, `muted` (with `mutedUntil`) or `no_ticket`; 404 not
  * in the chat; 409 `chat_closed` (off or locked) or `posting_closed` (before it
  * opens or after posting closed); 429 past 10 a minute or 120 an hour, or
- * `busy` (the event's 60 a minute).
+ * `busy` (the event's 60 a minute, which the host and admins skip).
  */
 export const sendEventChatMessage: Handler<EventParams> = async (req, { eventId }, { db, verifyAccessToken }) => {
   const caller = await requireVerifiedCaller(req, verifyAccessToken);
@@ -286,7 +314,7 @@ export const sendEventChatMessage: Handler<EventParams> = async (req, { eventId 
   const id = pathId(eventId, EVENT_NOT_FOUND);
   const [{ result, new_message_id: messageId }] = await db.query<{ result: string; new_message_id: string | null }>(
     `select result, new_message_id from private.send_event_chat_message(
-       $1, $2, $3, $4, $5, $6, $7, $8::interval, $9::interval, $10, $11, $12, $13, $14)`,
+       $1, $2, $3, $4, $5, $6, $7, $8::interval, $9::interval, $10, $11, $12, $13, $14, $15)`,
     [
       id,
       caller.userId,
@@ -302,6 +330,7 @@ export const sendEventChatMessage: Handler<EventParams> = async (req, { eventId 
       EVENT_CHAT_SEND_PER_MINUTE,
       EVENT_CHAT_SEND_PER_HOUR,
       EVENT_CHAT_EVENT_SEND_PER_MINUTE,
+      caller.isAdmin,
     ],
   );
   switch (result) {
@@ -365,7 +394,12 @@ export const markEventChatRead: Handler<EventParams> = async (req, { eventId }, 
 /**
  * DELETE /api/events/[eventId]/chat/messages/[messageId] — deletes the
  * caller's own message (for everyone; reports keep their copy). 204,
- * idempotent; someone else's id is a no-op too. Always allowed.
+ * idempotent; someone else's id is a no-op too. Always allowed, but a
+ * message an admin or members' reports hid (hidden_by 'admin' / 'reports')
+ * is left as it is (still 204), so what Sheltüh is reviewing isn't destroyed
+ * under it. Nobody but the host and admins sees it meanwhile; it can be
+ * deleted once an admin shows it again, and it goes with the chat's purge or
+ * its author's account or profile.
  */
 export const deleteEventChatMessage: Handler<EventParams & { messageId: string }> = async (
   req,
@@ -374,13 +408,20 @@ export const deleteEventChatMessage: Handler<EventParams & { messageId: string }
 ) => {
   const caller = await requireCaller(req, verifyAccessToken);
   await requireEventChatTables(db);
-  await db.query(`delete from private.event_chat_messages m where m.id = $1 and m.event_id = $2 and m.sender_id = $3`, [
-    pathId(messageId, MESSAGE_NOT_FOUND),
-    pathId(eventId, EVENT_NOT_FOUND),
-    caller.userId,
-  ]);
+  await db.query(
+    `delete from private.event_chat_messages m
+      where m.id = $1 and m.event_id = $2 and m.sender_id = $3 and (m.hidden_by is null or m.hidden_by = 'host')`,
+    [
+      pathId(messageId, MESSAGE_NOT_FOUND),
+      pathId(eventId, EVENT_NOT_FOUND),
+      caller.userId,
+    ],
+  );
   return noContentPrivate();
 };
+
+const moderationLimited = () =>
+  tooManyRequests("You've made a lot of moderation changes. Try again later.", windowSeconds(EVENT_CHAT_MODERATION_LIMIT.window));
 
 function setHidden(hidden: boolean): Handler<EventParams & { messageId: string }> {
   return async (req, { eventId, messageId }, { db, verifyAccessToken }) => {
@@ -390,8 +431,17 @@ function setHidden(hidden: boolean): Handler<EventParams & { messageId: string }
     const event = pathId(eventId, EVENT_NOT_FOUND);
     const message = pathId(messageId, MESSAGE_NOT_FOUND);
     const [{ result }] = await db.query<{ result: string }>(
-      `select result from private.set_event_chat_message_hidden($1, $2, $3, $4, $5, $6)`,
-      [event, message, caller.userId, caller.isAdmin, hidden, input.reason ?? null],
+      `select result from private.set_event_chat_message_hidden($1, $2, $3, $4, $5, $6, $7, $8::interval)`,
+      [
+        event,
+        message,
+        caller.userId,
+        caller.isAdmin,
+        hidden,
+        input.reason ?? null,
+        EVENT_CHAT_MODERATION_LIMIT.hits,
+        EVENT_CHAT_MODERATION_LIMIT.window,
+      ],
     );
     switch (result) {
       case "hidden":
@@ -404,6 +454,8 @@ function setHidden(hidden: boolean): Handler<EventParams & { messageId: string }
         throw new HttpError(409, "Sheltüh hid this message. Contact support to have it shown again.", undefined, {
           code: "hidden_by_sheltuh",
         });
+      case "rate_limited":
+        throw moderationLimited();
     }
     throw new Error(`Unexpected set_event_chat_message_hidden result: ${result}`);
   };
@@ -413,7 +465,8 @@ function setHidden(hidden: boolean): Handler<EventParams & { messageId: string }
  * POST /api/events/[eventId]/chat/messages/[messageId]/hide {reason?} — the
  * event's host or an admin hides a message from members (logged). 200 with
  * the message (`hidden: true`), also when it already was; 404 for anyone
- * else, or an unknown message. Works whether the feature is on or off.
+ * else, or an unknown message. Works whether the feature is on or off. The
+ * host's hides, shows and timeouts share 120 an hour (429; a no-op uses none).
  */
 export const hideEventChatMessage = setHidden(true);
 
@@ -427,7 +480,8 @@ export const unhideEventChatMessage = setHidden(false);
  * POST /api/events/[eventId]/chat/members/[chatMemberId]/mute {minutes, reason?}
  * — the host or an admin times a member out of posting in this chat for
  * `minutes` (null lets them post again). Logged. 200 EventChatMuteResult; 400
- * the host themselves or bad minutes; 404 for anyone else, or an unknown member.
+ * the host themselves or bad minutes; 404 for anyone else, or an unknown member;
+ * 429 past the host's moderation allowance (shared with hiding).
  */
 export const muteEventChatMember: Handler<EventParams & { chatMemberId: string }> = async (
   req,
@@ -441,8 +495,18 @@ export const muteEventChatMember: Handler<EventParams & { chatMemberId: string }
   const member = pathId(chatMemberId, MEMBER_NOT_FOUND);
   const [row] = await db.query<{ result: string; muted_until: Date | string | null }>(
     `select result, muted_until from private.mute_event_chat_member(
-       $1, $2, $3, $4, case when $5::integer is null then null else now() + make_interval(mins => $5::integer) end, $6)`,
-    [event, member, caller.userId, caller.isAdmin, input.minutes, input.reason ?? null],
+       $1, $2, $3, $4, case when $5::integer is null then null else now() + make_interval(mins => $5::integer) end, $6,
+       $7, $8::interval)`,
+    [
+      event,
+      member,
+      caller.userId,
+      caller.isAdmin,
+      input.minutes,
+      input.reason ?? null,
+      EVENT_CHAT_MODERATION_LIMIT.hits,
+      EVENT_CHAT_MODERATION_LIMIT.window,
+    ],
   );
   switch (row.result) {
     case "muted":
@@ -459,6 +523,8 @@ export const muteEventChatMember: Handler<EventParams & { chatMemberId: string }
     case "self":
       fail({ chatMemberId: "You can't pause yourself." });
       break;
+    case "rate_limited":
+      throw moderationLimited();
   }
   throw new Error(`Unexpected mute_event_chat_member result: ${row.result}`);
 };
