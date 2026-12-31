@@ -62,6 +62,8 @@ const PUBLIC_EVENT_KEYS = [
   "location",
   // Who's Going's switch: always sent.
   "whosGoingShown",
+  // The city its pin is in (the fixture's: Collingwood, so Melbourne); only when it's in one.
+  "city",
 ].sort();
 
 function profile(organiserId: string) {

@@ -1,5 +1,6 @@
 import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { CitySlug } from "@/lib/cities";
 import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection, EventSectionInput } from "@/lib/event-sections";
 import { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
@@ -416,6 +417,12 @@ export interface EventEditChanges {
   ageRestriction?: TicketingFieldChange<AgeRestriction>;
   /** An admin changed the sections: the old and new lists (null: none). */
   sections?: TicketingFieldChange<EventSection[] | LoggedValueDigest>;
+  /** The one-line summary changed (an admin's edit, or the organiser's live edit; null: none). */
+  summary?: TicketingFieldChange<string | LoggedValueDigest>;
+  /** The access details changed (an admin's edit, or the organiser's live edit; null: none). */
+  accessDetails?: TicketingFieldChange<string | LoggedValueDigest>;
+  /** An admin changed the postcode (null: none). */
+  postcode?: TicketingFieldChange<string>;
   /** The organiser turned Who's Going off (old true, new false) or on again (PUT /events/{id}/whos-going). */
   whosGoing?: TicketingFieldChange<boolean>;
 }
@@ -712,6 +719,25 @@ export interface EventRecord {
    * when there are none. Plain text: show it escaped.
    */
   sections?: EventSection[];
+  /**
+   * The city the event is in (lib/cities.ts: its venue pin within 25 km of
+   * Melbourne's, Sydney's, Brisbane's or Perth's centre; the database works
+   * it out, nothing sets it). Absent with no pin or none near, and before
+   * 20270105000000_event_listing_fields.sql. Read only: not an input.
+   */
+  city?: CitySlug;
+  /**
+   * The one-line summary (lib/listing-fields.ts): plain text, 1–100
+   * characters, never links (show it escaped). Absent when there is none.
+   */
+  summary?: string;
+  /**
+   * The access details (lib/listing-fields.ts): plain text over one or more
+   * lines ("\n"), 1–300 characters, never links. Absent when there is none.
+   */
+  accessDetails?: string;
+  /** The venue's four-digit postcode. Absent when there is none. */
+  postcode?: string;
   /**
    * Whether the event shows Who's Going (organiser and admin records only,
    * never public). Always sent by the API; optional so older fixtures stay
@@ -4336,6 +4362,30 @@ export interface EventInput {
    * `sections[2].body`; positions as sent, from 0).
    */
   sections?: EventSectionInput[] | null;
+  /**
+   * The one-line summary (lib/listing-fields.ts: validateSummary checks it as
+   * the API does). Absent: none when creating; when editing, the stored one
+   * is kept. null, "" or blank: cleared. Cleaned (NFC, every whitespace run,
+   * line breaks too, to one space, trimmed), then 1–100 characters, no links,
+   * web or email addresses, no control, invisible or text-direction
+   * characters: ApiError 400 fieldErrors.summary otherwise. Before the
+   * database has 20270105000000_event_listing_fields.sql, a summary, access
+   * details or postcode is ApiError 503 `code: "listing_fields_unavailable"`
+   * (clearing one isn't).
+   */
+  summary?: string | null;
+  /**
+   * The access details (validateAccessDetails): as `summary`, but lines are
+   * kept (each cleaned, at most one empty line in a row) and up to 300
+   * characters. ApiError 400 fieldErrors.accessDetails otherwise.
+   */
+  accessDetails?: string | null;
+  /**
+   * The venue's postcode: four digits (surrounding spaces trimmed). Absent:
+   * kept (none when creating); null or "": cleared. Anything else, a number
+   * included: ApiError 400 fieldErrors.postcode.
+   */
+  postcode?: string | null;
 }
 
 /**
@@ -4365,7 +4415,7 @@ export const EVENT_EDIT_CONFLICT_CODE = "event_edit_conflict";
  * `expectedUpdatedAt` is required (EventRecord.updatedAt as read; a Who's
  * Going change returns the new one). Send at least one of the other fields;
  * each absent is kept, and null clears `beforeYouGo`, `ticketNote`,
- * `ageRestriction` and `sections`. They're checked as on the editor's save
+ * `ageRestriction`, `sections`, `summary` and `accessDetails`. They're checked as on the editor's save
  * (EventInput). Nothing else can change live: any other field is ApiError 400
  * with fieldErrors on it.
  */
@@ -4378,6 +4428,10 @@ export interface LiveEventUpdateInput {
   /** Only relaxed (or kept) once the event has orders: stricter is ApiError 409 `code: "age_restriction_tightened"`. */
   ageRestriction?: AgeRestriction | null;
   sections?: EventSectionInput[] | null;
+  /** As EventInput.summary. */
+  summary?: string | null;
+  /** As EventInput.accessDetails. (The postcode is part of the address: never live.) */
+  accessDetails?: string | null;
 }
 
 /** The 409 codes of a live edit (besides `age_restriction_tightened`). */

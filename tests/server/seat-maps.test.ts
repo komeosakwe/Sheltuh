@@ -431,6 +431,8 @@ describe("public reads", () => {
       "refundPolicy",
       // The fixture's venue pin (a GA event's payload is otherwise unchanged).
       "location",
+      // The city its pin is in (the fixture's: Collingwood, so Melbourne); only when it's in one.
+      "city",
       // Who's Going's switch: always sent.
       "whosGoingShown",
       // The Organiser card, on this route only (the fixture's organiser has a website and a bio, no socials).

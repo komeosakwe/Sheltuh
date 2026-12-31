@@ -312,7 +312,8 @@ describe("POST /admin/events", () => {
     const first = await adminEvent(organiser.organiserId);
     const second = await adminEvent(organiser.organiserId);
     expect(first.slug).toBe("neon-static");
-    expect(second.slug).toMatch(/^neon-static-[0-9a-f]{6}$/);
+    // The next readable one (slugCandidates: the suburb), not a random ending.
+    expect(second.slug).toBe("neon-static-collingwood");
   });
 
   it("validates the event like an organiser's, plus the organiser and publish, all at once", async () => {

@@ -1,4 +1,5 @@
 import type { BeforeYouGoItem } from "./before-you-go";
+import type { CitySlug } from "./cities";
 import type { EventExtraPhoto } from "./event-extra-photos";
 import type { EventSection } from "./event-sections";
 import type { OrganiserSocialLinks } from "./api/types";
@@ -373,6 +374,15 @@ export interface SheltuhEvent {
    * escaped; links open with rel="noopener noreferrer nofollow ugc".
    */
   sections?: EventSection[];
+  /**
+   * The listing fields (PublicEvent.city, summary, accessDetails, postcode):
+   * live events only, each absent when there is none (and in the demo). Plain
+   * text, show it escaped. Not shown anywhere yet.
+   */
+  city?: CitySlug;
+  summary?: string;
+  accessDetails?: string;
+  postcode?: string;
   /**
    * Optional organiser-supplied context — shown on the details page only
    * when present. Never inferred or invented: the live API doesn't collect

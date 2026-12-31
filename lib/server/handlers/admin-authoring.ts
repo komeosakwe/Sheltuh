@@ -14,6 +14,7 @@ import { attachEventImageSizes } from "../event-image-sizes";
 import { createdPrivate, HttpError, okPrivate, readJson } from "../http";
 import { parseMessageText } from "../message-input";
 import { socialInsertParts } from "../organiser-input";
+import { withListingFieldsSupported } from "../listing-fields";
 import { isUuid } from "../pagination";
 import { ADMIN_EVENT_ONE_SELECT, ADMIN_ORGANISER_SELECT, toAdminEvent, toAdminOrganiser } from "../records";
 import type { Handler } from "../route";
@@ -208,15 +209,17 @@ export const adminCreateEvent: Handler = async (req, _params, deps) => {
   const { db, verifyAccessToken } = deps;
   const admin = await requireAdmin(req, verifyAccessToken);
   const body = await readJson(req);
-  const { input, extra } = parseAdminEventBody(body, (errors) => ({
+  const parsed = parseAdminEventBody(body, (errors) => ({
     organiserId: parseOrganiserId(body.organiserId, errors),
     publish: parsePublish(body.publish, errors),
   }));
+  const { extra } = parsed;
+  const input = await withListingFieldsSupported(db, parsed.input);
   await verifyVenuePlace(deps, admin, input);
 
   let outcome: AdminCreateEventOutcome;
   try {
-    outcome = await withUniqueSlug(input.title, async (slug) => {
+    outcome = await withUniqueSlug(input, db, async (slug) => {
       const [row] = await db.query<AdminCreateEventOutcome>(
         `select result, new_event_id
            from private.admin_create_event($1, $2, $3, $4::text::jsonb, $5::text::jsonb, $6)`,
@@ -290,7 +293,7 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
   // Read first: without `state` and `timeZone`, the times are read in the stored zone. A change to the event
   // between this read and the write moves its updatedAt, so the write is then stale (409).
   const current = await findAdminEvent(db, eventId);
-  const { input, extra } = parseAdminEventBody(
+  const parsed = parseAdminEventBody(
     body,
     (errors) => {
       // Required here (the organiser's form defaults it to sheltuh): an admin
@@ -306,6 +309,8 @@ export const adminUpdateEvent: Handler<{ eventId: string }> = async (req, { even
     },
     current ? { storedPlace: storedPlaceOf(current), storedAdmits: storedAdmitsOf(current) } : {},
   );
+  const { extra } = parsed;
+  const input = await withListingFieldsSupported(db, parsed.input);
 
   // No event, nothing to check: the write answers not_found.
   if (current) {

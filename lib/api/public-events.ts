@@ -1,5 +1,6 @@
 import type { AgeRestriction } from "@/lib/age-restriction";
 import type { BeforeYouGoItem } from "@/lib/before-you-go";
+import type { CitySlug } from "@/lib/cities";
 import type { EventExtraPhoto } from "@/lib/event-extra-photos";
 import type { EventSection } from "@/lib/event-sections";
 import type { RefundPolicy } from "@/lib/refund-policy";
@@ -199,6 +200,22 @@ export interface PublicEvent {
    */
   sections?: EventSection[];
   /**
+   * The city the event is in (EventRecord.city: its venue pin within 25 km of
+   * a city centre, lib/cities.ts), on every list and the single event. Absent
+   * with no pin or none near (it's still on the Australia pages), and
+   * before 20270105000000_event_listing_fields.sql.
+   */
+  city?: CitySlug;
+  /** The organiser's one-line summary (EventRecord.summary), plain text: show it escaped. Absent when there is none. */
+  summary?: string;
+  /**
+   * Access details (EventRecord.accessDetails), plain text over one or more
+   * lines: show it escaped, keeping the line breaks. Absent when there are none.
+   */
+  accessDetails?: string;
+  /** The venue's four-digit postcode (EventRecord.postcode). Absent when there is none. */
+  postcode?: string;
+  /**
    * Only for an event with a seat map (reserved seating): its version, for
    * GET /events/{id}/seat-map?v={version}. Its seated tiers carry
    * `seated: true`; general admission tiers (a mixed event) don't. Absent for
@@ -223,6 +240,12 @@ export interface ListPublicEventsParams {
   pricing?: "free" | "paid";
   /** Free-text search over title, venue, suburb, organiser and description. */
   q?: string;
+  /**
+   * Only events in that city (PublicEvent.city; lib/cities.ts CITIES slugs,
+   * exactly). Anything else is a 400. Matches nothing before
+   * 20270105000000_event_listing_fields.sql.
+   */
+  city?: CitySlug;
   /** Only events that haven't ended yet (in progress included), still soonest first. */
   upcoming?: boolean;
   /**
@@ -243,6 +266,7 @@ export function publicEventsQuery(params: ListPublicEventsParams = {}): URLSearc
   if (params.onOrAfter) qs.set("onOrAfter", params.onOrAfter);
   if (params.pricing) qs.set("pricing", params.pricing);
   if (params.q) qs.set("q", params.q);
+  if (params.city) qs.set("city", params.city);
   if (params.upcoming) qs.set("upcoming", "1");
   if (params.recent) qs.set("recent", "1");
   if (params.limit !== undefined) qs.set("limit", String(params.limit));

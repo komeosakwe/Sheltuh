@@ -98,6 +98,11 @@ export function adaptPublicEvent(event: PublicEvent): SheltuhEvent {
           }),
         }
       : {}),
+    // The listing fields, each only when set: an event without them adapts exactly as before.
+    ...(event.city ? { city: event.city } : {}),
+    ...(event.summary ? { summary: event.summary } : {}),
+    ...(event.accessDetails ? { accessDetails: event.accessDetails } : {}),
+    ...(event.postcode ? { postcode: event.postcode } : {}),
     // Only with a clip: an event without one adapts exactly as before.
     ...(event.clip
       ? {

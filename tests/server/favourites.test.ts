@@ -275,6 +275,8 @@ describe("listing", () => {
         "location",
         // Who's Going's switch: always sent (cards leave their going row out when it's off).
         "whosGoingShown",
+        // The city its pin is in (the fixture's: Collingwood, so Melbourne); only when it's in one.
+        "city",
         "favouritedAt",
       ].sort(),
     );

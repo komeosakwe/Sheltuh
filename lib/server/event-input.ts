@@ -16,6 +16,15 @@ import {
 } from "@/lib/event-sections";
 import { LAST_ENTRY_RANGE_MESSAGE } from "@/lib/last-entry";
 import {
+  isValidPostcode,
+  normaliseAccessDetails,
+  normalisePostcode,
+  normaliseSummary,
+  POSTCODE_INVALID,
+  validateAccessDetails,
+  validateSummary,
+} from "@/lib/listing-fields";
+import {
   isValidRefundDays,
   MAX_REFUND_DAYS,
   MIN_REFUND_DAYS,
@@ -120,6 +129,16 @@ export interface EventInput {
    * null to clear them. Never an empty list.
    */
   sections?: EventSection[] | null;
+  /**
+   * The one-line summary (parseSummary; lib/listing-fields.ts): absent when
+   * the body didn't send the key (create: none; edit: the stored one is
+   * kept); null to clear it. Never blank.
+   */
+  summary?: string | null;
+  /** The access details (parseAccessDetails), as `summary`. */
+  accessDetails?: string | null;
+  /** The venue's four-digit postcode (parsePostcode), as `summary`. */
+  postcode?: string | null;
 }
 
 /** A venue location as the database stores it (events.location_source, venue_place_id, venue_lat / venue_lng). */
@@ -159,6 +178,9 @@ interface RawEventBody {
   lastEntry?: unknown;
   ageRestriction?: unknown;
   sections?: unknown;
+  summary?: unknown;
+  accessDetails?: unknown;
+  postcode?: unknown;
 }
 
 /** The event's refund policy as parseRefundPolicy returns it: nothing sent, or both fields. */
@@ -304,6 +326,72 @@ export function parseLastEntry(
     return undefined;
   }
   return lastEntryAt;
+}
+
+/**
+ * The body's `summary` (lib/listing-fields.ts), errors under that name:
+ * - absent: undefined (create: none; edit: the stored one is kept, so a
+ *   client that predates the field never clears it);
+ * - null, or text that's blank once cleaned: null (cleared);
+ * - text: text-direction controls removed, then cleaned (NFC, every
+ *   whitespace run, line breaks included, to one space, trimmed: always one
+ *   line) and checked by validateSummary with the stacked-marks check: 1 to
+ *   100 code points; no control or invisible characters; no web or email
+ *   addresses. Plain text: anything HTML-like is kept as typed.
+ * The database's events_summary_check holds the same limits.
+ */
+export function parseSummary(value: unknown, errors: Record<string, string>): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") {
+    errors.summary = "Send the summary as text, or null.";
+    return undefined;
+  }
+  const text = stripDirectionControls(value);
+  const problem = validateSummary(text, { tooManyMarks });
+  if (problem) {
+    errors.summary = problem;
+    return undefined;
+  }
+  return normaliseSummary(text);
+}
+
+/**
+ * The body's `accessDetails` (lib/listing-fields.ts), errors under that name:
+ * as parseSummary, but over several lines (a custom section's body rules:
+ * lines kept, each cleaned; at most one empty line in a row) and up to 300
+ * code points. No web or email addresses. The database's
+ * events_access_details_check holds the same limits.
+ */
+export function parseAccessDetails(value: unknown, errors: Record<string, string>): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") {
+    errors.accessDetails = "Send the access details as text, or null.";
+    return undefined;
+  }
+  const text = stripDirectionControls(value);
+  const problem = validateAccessDetails(text, { tooManyMarks });
+  if (problem) {
+    errors.accessDetails = problem;
+    return undefined;
+  }
+  return normaliseAccessDetails(text);
+}
+
+/**
+ * The body's `postcode`, errors under that name: absent: undefined (kept);
+ * null or blank text: null (cleared); otherwise four digits once trimmed
+ * (events_postcode_check). A number is refused: "0800" isn't 800.
+ */
+export function parsePostcode(value: unknown, errors: Record<string, string>): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string" || value.length > 20 || !isValidPostcode(value)) {
+    errors.postcode = POSTCODE_INVALID;
+    return undefined;
+  }
+  return normalisePostcode(value);
 }
 
 /** The message for an age restriction that isn't one of the list. */
@@ -627,6 +715,9 @@ export function parseEventInput(body: RawEventBody, options: ParseEventOptions =
   const lastEntryAt = parseLastEntry(body.lastEntry, zoneForTimes, startsAt, endsAt, errors);
   const ageRestriction = parseAgeRestriction(body.ageRestriction, errors);
   const sections = parseEventSections(body.sections, ticketing.ticketingMode, errors);
+  const summary = parseSummary(body.summary, errors);
+  const accessDetails = parseAccessDetails(body.accessDetails, errors);
+  const postcode = parsePostcode(body.postcode, errors);
   // An empty or unknown suburb already has its own error.
   if (location?.pin && suburb && !errors.suburb && !errors.state && !errors.timeZone) {
     checkPinNearSuburb(location.pin, suburb, place.state, errors);
@@ -669,11 +760,23 @@ export function parseEventInput(body: RawEventBody, options: ParseEventOptions =
     ...(lastEntryAt !== undefined ? { lastEntryAt } : {}),
     ...(ageRestriction !== undefined ? { ageRestriction } : {}),
     ...(sections !== undefined ? { sections } : {}),
+    ...(summary !== undefined ? { summary } : {}),
+    ...(accessDetails !== undefined ? { accessDetails } : {}),
+    ...(postcode !== undefined ? { postcode } : {}),
   };
 }
 
 /** What an organiser may change while their event is live (PATCH /api/events/{id}/live). */
-export const LIVE_EDIT_FIELDS = ["description", "category", "beforeYouGo", "ticketNote", "ageRestriction", "sections"] as const;
+export const LIVE_EDIT_FIELDS = [
+  "description",
+  "category",
+  "beforeYouGo",
+  "ticketNote",
+  "ageRestriction",
+  "sections",
+  "summary",
+  "accessDetails",
+] as const;
 export type LiveEditField = (typeof LIVE_EDIT_FIELDS)[number];
 
 /** A live edit: only the fields sent (each optional; absent is kept), validated as on PATCH /api/events/{id}. */
@@ -694,8 +797,9 @@ const NAMEABLE_KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
  * LIVE_EDIT_FIELDS, each checked exactly as parseEventInput checks it
  * (`description` required text of at most 4000 characters, text-direction
  * controls removed; `category` one of the list; `beforeYouGo`, `ticketNote`,
- * `ageRestriction`, `sections` with null clearing them, and sections checked
- * against the event's own `ticketingMode`). Any other key is refused, never
+ * `ageRestriction`, `sections`, `summary`, `accessDetails` with null
+ * clearing them, and sections checked against the event's own
+ * `ticketingMode`). The postcode is part of the address: never live. Any other key is refused, never
  * ignored: fieldErrors[key] = LIVE_EDIT_LOCKED (`body` for a key that isn't
  * a plain name). 400 with every error at once.
  */
@@ -725,6 +829,10 @@ export function parseLiveEventEdit(
   if (ageRestriction !== undefined) fields.ageRestriction = ageRestriction;
   const sections = parseEventSections(body.sections, ticketingMode, errors);
   if (sections !== undefined) fields.sections = sections;
+  const summary = parseSummary(body.summary, errors);
+  if (summary !== undefined) fields.summary = summary;
+  const accessDetails = parseAccessDetails(body.accessDetails, errors);
+  if (accessDetails !== undefined) fields.accessDetails = accessDetails;
 
   const sent = LIVE_EDIT_FIELDS.some((key) => body[key] !== undefined);
   if (!sent && Object.keys(errors).length === 0) throw new HttpError(400, LIVE_EDIT_EMPTY);
