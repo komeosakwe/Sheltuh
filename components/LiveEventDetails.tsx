@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import EventDetailsView from "@/components/EventDetailsView";
 import EventPageLoading from "@/components/events/EventPageLoading";
 import NotFoundMessage from "@/components/NotFoundMessage";
@@ -9,8 +9,10 @@ import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
 import { ApiError } from "@/lib/api/client";
 import { getPublicEventBySlug, type PublicEvent } from "@/lib/api/public-events";
+import type { EventPageRelated } from "@/lib/event-page-related";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import type { SheltuhEvent } from "@/lib/types";
+import { useHydrating } from "@/lib/use-hydrating";
 
 type State =
   | { status: "loading" }
@@ -40,20 +42,8 @@ export interface InitialEvent {
   renderedAt: number;
   /** The page's title as its metadata has it (lib/share-metadata.ts eventPageTitle). */
   pageTitle?: string;
-}
-
-const neverChanges = () => () => {};
-
-/**
- * True on the server and for the render that takes over its HTML, false ever after (and from the start for a page
- * rendered in the browser): useSyncExternalStore's server snapshot.
- */
-function useHydrating(): boolean {
-  return useSyncExternalStore(
-    neverChanges,
-    () => false,
-    () => true,
-  );
+  /** The rows under the details, as that render read them (lib/event-page-related.ts). */
+  related?: EventPageRelated;
 }
 
 /**
@@ -185,7 +175,15 @@ export default function LiveEventDetails({ slug, initial }: { slug: string; init
         </div>
       ) : (
         // A page of its own per event: another date of the same event never keeps this one's ticket choice.
-        <EventDetailsView key={state.event.id} event={state.event} demo={false} now={now} onTicketsReleased={refresh} />
+        <EventDetailsView
+          key={state.event.id}
+          event={state.event}
+          demo={false}
+          now={now}
+          onTicketsReleased={refresh}
+          // The server's rows are for the event it rendered: never for another one the browser's read found.
+          related={initial && state.event.id === initial.event.eventId ? initial.related : undefined}
+        />
       )}
     </div>
   );

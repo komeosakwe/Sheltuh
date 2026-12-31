@@ -3,7 +3,9 @@ import { notFound, permanentRedirect } from "next/navigation";
 import LiveOrganiserProfile from "@/components/organisers/LiveOrganiserProfile";
 import { OrganiserProfileFrame } from "@/components/organisers/OrganiserProfileLayout";
 import OrganiserProfileView from "@/components/organisers/OrganiserProfileView";
+import JsonLd from "@/components/seo/JsonLd";
 import { isApiConfigured } from "@/lib/api/client";
+import { organiserJsonLd } from "@/lib/organiser-json-ld";
 import { organiserProfilePath } from "@/lib/organiser-profile";
 import { getSampleOrganiser } from "@/lib/sample-organisers";
 import { readLiveOrganiserPage } from "@/lib/server/event-page";
@@ -52,11 +54,15 @@ export default async function OrganiserProfilePage({ params }: PageProps<"/organ
     if (slug && segment !== slug) permanentRedirect(organiserProfilePath(organiserId, slug));
     // key: moving to another organiser starts afresh.
     return (
-      <LiveOrganiserProfile
-        key={organiserId}
-        organiserId={organiserId}
-        initial={{ profile: read.value, renderedAt: read.readAt }}
-      />
+      <>
+        {/* Their structured data (lib/organiser-json-ld.ts), from the same read the page shows. */}
+        <JsonLd data={organiserJsonLd(read.value, siteOrigin())} />
+        <LiveOrganiserProfile
+          key={organiserId}
+          organiserId={organiserId}
+          initial={{ profile: read.value, renderedAt: read.readAt }}
+        />
+      </>
     );
   }
   // Unknown, or not approved (pending, rejected, taken down): a 404 (not-found.tsx).

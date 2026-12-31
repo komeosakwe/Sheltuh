@@ -5,8 +5,8 @@ import { generateMetadata as eventPageMetadata } from "@/app/events/[slug]/page"
 import EventCardImage, { generateImageMetadata as eventCardImages } from "@/app/events/[slug]/opengraph-image";
 import { generateMetadata as organiserPageMetadata } from "@/app/organisers/[organiserId]/page";
 import OrganiserCardImage, { generateImageMetadata as organiserCardImages } from "@/app/organisers/[organiserId]/opengraph-image";
-import { BRAND_CARD_ID } from "@/lib/share-card";
-import { eventCardId, organiserCardId } from "@/lib/server/share-card-data";
+import { BRAND_CARD_ID, eventCardId } from "@/lib/share-card";
+import { organiserCardId } from "@/lib/server/share-card-data";
 import { CARD_CACHE, FALLBACK_CARD_CACHE } from "@/lib/server/share-card-render";
 import type { Db } from "@/lib/server/db";
 import type { Deps } from "@/lib/server/deps";
@@ -52,7 +52,9 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
     return mode.configured;
   },
 }));
-vi.mock("@/lib/server/deps", () => ({
+vi.mock("@/lib/server/deps", async (importOriginal) => ({
+  // The rest as it is (the event page's reads name the feed's cache tag: lib/server/events-page.ts).
+  ...(await importOriginal<typeof import("@/lib/server/deps")>()),
   getDeps: () => {
     if (!mode.deps) throw new Error("Missing required environment variable: DATABASE_URL");
     return mode.deps;

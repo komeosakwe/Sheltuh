@@ -1,3 +1,4 @@
+import { EVENT_PHOTO_DEFAULT_WIDTH, eventPhotoUrl } from "./event-photo-sizes";
 import { isSafeTicketUrl } from "./event-url";
 import { eventZone } from "./format";
 import { plainText } from "./formatted-text";
@@ -120,23 +121,45 @@ function locationOf(event: SheltuhEvent): JsonLdObject {
 }
 
 /**
+ * The names in the organiser's Line-up sections (lib/event-sections.ts), as the page lists them: the only performers
+ * the event names itself. Never the organiser (who hosts, rather than performs). Each once, in order.
+ */
+function performersOf(event: SheltuhEvent): JsonLdObject[] {
+  const names = (event.sections ?? []).flatMap((section) => (section.type === "lineup" ? section.items.map((item) => item.name.trim()) : []));
+  // A line-up entry is a band, a DJ, a designer or a speaker: PerformingGroup is the type Google reads for any of them.
+  return [...new Set(names.filter(Boolean))].map((name) => ({ "@type": "PerformingGroup", name }));
+}
+
+/**
  * A published event as schema.org `Event` JSON-LD. `origin` (the configured
  * site origin) makes its links absolute; without one they stay paths, as the
  * page's canonical does. `now` decides whether anything is still on offer.
+ * `cardImage`: the path of the event's 1200 × 630 link-preview card
+ * (app/events/[slug]/opengraph-image.tsx), listed after its photos: a large
+ * image even when the photo itself is small.
  *
  * Every published event is `EventScheduled` (there is no cancelled or
  * postponed state: an event that is off is unpublished, and has no page) and
  * in person.
  */
-export function eventJsonLd(event: SheltuhEvent, { origin, now }: { origin: string | undefined; now: number }): JsonLdObject {
+export function eventJsonLd(
+  event: SheltuhEvent,
+  { origin, now, cardImage }: { origin: string | undefined; now: number; cardImage?: string },
+): JsonLdObject {
   const zone = eventZone(event.timeZone);
   const url = absoluteUrl(`/events/${encodeURIComponent(event.slug)}`, origin);
   const startDate = isoInZone(event.startsAt, zone);
   const endDate = event.endsAt ? isoInZone(event.endsAt, zone) : null;
   const description = plainExcerpt(plainText(event.description), JSON_LD_DESCRIPTION_MAX);
-  const images = [event.imageUrl, ...(event.extraPhotos ?? []).map((photo) => photo.url)]
-    .filter((image): image is string => Boolean(image))
-    .map((image) => absoluteUrl(image, origin));
+  // Each photo's 1280 px copy (lib/event-photo-sizes.ts: the photo as stored can be small, or very large), then the
+  // card. A URL that isn't an event photo's (the demo's stock photos) is used as it is.
+  const images = [
+    ...[event.imageUrl, ...(event.extraPhotos ?? []).map((photo) => photo.url)]
+      .filter((image): image is string => Boolean(image))
+      .map((image) => eventPhotoUrl(image, EVENT_PHOTO_DEFAULT_WIDTH)),
+    ...(cardImage ? [cardImage] : []),
+  ].map((image) => absoluteUrl(image, origin));
+  const performers = performersOf(event);
   const organiserHref = organiserProfileHref(event);
   const offers = offersOf(event, url, now);
   return {
@@ -151,6 +174,7 @@ export function eventJsonLd(event: SheltuhEvent, { origin, now }: { origin: stri
     eventAttendanceMode: `${SCHEMA}/OfflineEventAttendanceMode`,
     location: locationOf(event),
     ...(images.length > 0 ? { image: images } : {}),
+    ...(performers.length > 0 ? { performer: performers } : {}),
     organizer: {
       "@type": "Organization",
       name: event.organiserName,
