@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays, salesDay, type SalesBoard, type SalesPerson, type SalesRecord } from "@/lib/sales";
 import { adminAddSalesPeople, adminDeleteSalesLog, adminDeleteSalesPerson, adminGetSales, adminLogSales, adminUpdateSalesPerson } from "@/lib/server/handlers/sales";
-import { adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
+import { adminGetSalesCrm, adminGetSalesPerson } from "@/lib/server/handlers/sales-board";
 import { adminAddSalesEmail } from "@/lib/server/handlers/sales-emails";
 import {
   adminAnswerSalesFound,
@@ -1571,16 +1571,42 @@ describe("whose emails each mailbox is searched for: by who added them (searched
     expect(claude.sortReply).toHaveBeenCalledTimes(1);
   });
 
-  it("someone the sales role adds from an admin mailbox's offers isn't read there, also by the run straight after", async () => {
-    google.mails = [ours("Kim <kim@brew.test>", Date.now() - HOUR), theirs("kim@brew.test", Date.now() - 30 * 60_000)];
+  it("a sales account sees and answers only offers found in a mailbox it linked; an admin sees and answers all", async () => {
     claude.findSales.mockImplementation(async (mails) => mails.map(() => ({ track: "sponsor", org: "Brew Co", summary: "Asked them" })));
-    await connect();
+    google.mails = [ours("Kim <kim@brew.test>", Date.now() - HOUR)];
+    await connectAs(admin.token, US);
     await run();
-    const [offer] = (await board()).mail!.found;
+    // Sent before the admin's mailbox was last searched, so only the sales account's, read 90 days back, finds it.
+    google.mails.push(ours("Lee <lee@cafe.test>", Date.now() - 3 * HOUR));
+    await connectAs(sales.token, SALES_BOX);
+    await run();
+    const offers = async (token: string) => {
+      const crm = (await api.call(adminGetSalesCrm, { token })).body;
+      const old = (await api.call(adminGetSales, { token })).body;
+      // The page before the pipeline's answer has the same.
+      expect(old.mail.found).toEqual(crm.mail.found);
+      return new Map<string, string>(crm.mail.found.map(({ id, email }: { id: string; email: string }) => [email, id]));
+    };
+    const all = await offers(admin.token);
+    expect([...all.keys()].sort()).toEqual(["kim@brew.test", "lee@cafe.test"]);
+    expect([...(await offers(sales.token)).keys()]).toEqual(["lee@cafe.test"]);
+
+    const answer = (token: string, foundId: string, track: string | null) =>
+      api.call(adminAnswerSalesFound, { token, method: "POST", params: { foundId }, body: { track } });
+    for (const track of ["sponsor", null]) {
+      const refused = await answer(sales.token, all.get("kim@brew.test")!, track);
+      expect([refused.status, refused.body.error]).toEqual([404, "That one’s already done."]);
+    }
+    expect([...(await offers(admin.token)).keys()].sort()).toEqual(["kim@brew.test", "lee@cafe.test"]);
+    expect(await api.db.query(`select 1 from private.sales_people`)).toEqual([]);
+
     api.deferred.length = 0;
-    expect((await api.call(adminAnswerSalesFound, { token: sales.token, method: "POST", params: { foundId: offer.id }, body: { track: "sponsor" } })).status).toBe(204);
+    expect((await answer(sales.token, all.get("lee@cafe.test")!, "sponsor")).status).toBe(204);
+    // Added by it from its own mailbox: read there straight away, and not in the admin's.
     await api.runDeferred();
-    expect(await searched()).toEqual([]);
-    expect((await board()).log).toEqual([]);
+    expect(await searched()).toEqual([`${SALES_BOX} lee@cafe.test`]);
+    expect((await offers(sales.token)).size).toBe(0);
+    expect((await answer(admin.token, all.get("kim@brew.test")!, null)).status).toBe(204);
+    expect((await offers(admin.token)).size).toBe(0);
   });
 });

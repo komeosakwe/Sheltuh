@@ -220,12 +220,12 @@ async function stoppedAmong(db: Db, emails: (string | undefined)[]): Promise<Rea
  */
 export const adminGetSales: Handler = withSalesPipeline(async (req, _params, deps) => {
   const { db } = deps;
-  await requireSalesOrAdmin(req, deps.verifyAccessToken);
+  const caller = await requireSalesOrAdmin(req, deps.verifyAccessToken);
   const [people, log, targets, mail] = await Promise.all([
     db.query<SalesPerson>(`select ${PERSON_COLUMNS} from private.sales_people order by created_at, id`),
     db.query<SalesLogEntry>(`select ${LOG_COLUMNS} from private.sales_log where not removed order by created_at, id`),
     salesTargets(db),
-    salesMailStatus(deps),
+    salesMailStatus(deps, caller),
   ]);
   const board: SalesBoard = {
     people: people.map(toIso),

@@ -6921,8 +6921,9 @@ filters) and Numbers. Every admin sees the same people.
   ticket sales; an admin links them, and it can unlink), give a new email
   address, main or other, to someone it didn't add (403: Gmail reads an
   address in a mailbox by who added the person, below; naming, swapping,
-  removing or clearing one is fine), and disconnect a mailbox someone else
-  linked (404). It counts as the team: it
+  removing or clearing one is fine), see or answer an offer from "found in
+  Gmail" that wasn't found in a mailbox it linked (not listed; answering one is
+  404), and disconnect a mailbox someone else linked (404). It counts as the team: it
   can own people and is listed with the admins as an owner
   (`SALES_TEAM`, `handlers/sales-board.ts`; the board's field is still
   `admins`). It gets no review emails (`adminReviewRecipients` is admins only).
@@ -7134,9 +7135,7 @@ the week's counts and the cron does nothing.
   and an admin's mailbox is never read for an address a sales account chose:
   only an admin, or whoever added someone, can give them a new address
   (`mayGiveAddress`, `handlers/sales.ts`). That covers the cron and the runs
-  straight after linking or adding someone from "found in Gmail" (someone a
-  sales account adds from an admin mailbox's offers isn't read in that
-  mailbox). Logging, bounces and Claude's sorting all go by it. Someone whose
+  straight after linking or adding someone from "found in Gmail". Logging, bounces and Claude's sorting all go by it. Someone whose
   adder is no longer on the team (another role, banned, deleted, or gone so
   `created_by` is null) isn't read in any mailbox, and a mailbox whose linker
   isn't on the team isn't opened at all: disconnect it, or it shows as not
@@ -7159,7 +7158,11 @@ the week's counts and the cron does nothing.
   4. has Claude look at the start of sent emails (90 days back the first time,
      or from when it was linked for the `SMTP_USER` mailbox) to one person who isn't in the tracker, and offers the sales ones under
      "found in Gmail". Members, buyers and organisers are never looked at.
-     Someone added from there has their emails read straight away.
+     Someone added from there has their emails read straight away. An admin
+     sees and answers every offer; a sales account only those found in a
+     mailbox it linked (`offersOnlyFrom`, `handlers/sales-mail.ts`: the list,
+     and so its count, leaves the others out, and answering one is 404), as
+     an offer sums up someone's sent email.
 - **A lot of mail** is read the oldest first, in stretches of at most 100
   emails (`readSince`). Each finished stretch moves the person's
   `sales_mail_checks.checked_at`, or the mailbox's `searched_at` for sent mail,

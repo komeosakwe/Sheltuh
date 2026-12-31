@@ -1,5 +1,5 @@
 import { SALES_TRACKS, type SalesMailStatus } from "@/lib/sales";
-import { requireSalesOrAdmin } from "../auth";
+import { requireSalesOrAdmin, type Caller } from "../auth";
 import { requireCronSecret } from "../cron-auth";
 import type { Db } from "../db";
 import type { Deps } from "../deps";
@@ -27,18 +27,29 @@ function salesMailOf(deps: Deps): SalesMail {
   return mail;
 }
 
-/** What the page shows about email; undefined while the link is off, or its migration isn't applied. */
-export async function salesMailStatus(deps: Pick<Deps, "salesMail" | "salesClaude"> & { db: Db }): Promise<SalesMailStatus | undefined> {
+/**
+ * Whose offers from "found in Gmail" a caller sees and answers: an admin, all
+ * of them (null); someone with only the sales role, those found in a mailbox
+ * they linked. An offer sums up a sent email, so another's mailbox's stay with
+ * its linker and the admins.
+ */
+const offersOnlyFrom = (caller: Caller): string | null => (caller.isAdmin ? null : caller.userId);
+/** SQL: offer `f` is one that parameter `n` (offersOnlyFrom) may see. */
+const offerFor = (n: number) =>
+  `($${n}::uuid is null or f.mailbox_id in (select b.id from private.sales_mailboxes b where b.connected_by = $${n}::uuid))`;
+
+/** What the page shows about email, to this caller; undefined while the link is off, or its migration isn't applied. */
+export async function salesMailStatus(deps: Pick<Deps, "salesMail" | "salesClaude"> & { db: Db }, caller: Caller): Promise<SalesMailStatus | undefined> {
   if (!deps.salesMail()) return undefined;
   try {
-    return await readStatus(deps);
+    return await readStatus(deps, offersOnlyFrom(caller));
   } catch (err) {
     if (await salesPrivacyMissing(deps.db, err)) return undefined;
     throw err;
   }
 }
 
-async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }): Promise<SalesMailStatus> {
+async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }, onlyFrom: string | null): Promise<SalesMailStatus> {
   // Nor anyone at someone's other address (20261231000060_sales_named_emails.sql).
   const others = (await salesEmailsReady(deps.db))
     ? "and not exists (select 1 from private.sales_person_emails e where private.email_key(e.email) = private.email_key(f.email))"
@@ -59,8 +70,9 @@ async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }): Promise
     deps.db.query<SalesMailStatus["found"][number]>(
       `select f.address_hash as id, f.email, f.name, f.org, f.track, f.summary from private.sales_found f
         where f.state = 'offered' and not exists (select 1 from private.sales_people p where p.email <> '' and private.email_key(p.email) = private.email_key(f.email))
-          ${others}
+          ${others} and ${offerFor(1)}
         order by f.created_at desc, f.address_hash limit 100`,
+      [onlyFrom],
     ),
   ]);
   const sorting = deps.salesClaude() !== undefined;
@@ -160,7 +172,7 @@ export const adminDisconnectSalesMailbox: Handler<{ mailboxId: string }> = async
   return okPrivate({ revoked });
 };
 
-/** POST /api/admin/sales/found/[foundId] {track} adds them to the tracker; {track: null} says they aren't sales. Either way they aren't offered again. 409 if they've since asked us to stop and been deleted. Someone added has their emails read after the response. */
+/** POST /api/admin/sales/found/[foundId] {track} adds them to the tracker; {track: null} says they aren't sales. Either way they aren't offered again. 409 if they've since asked us to stop and been deleted. Someone added has their emails read after the response. Only an offer the caller sees (offersOnlyFrom): another's is a 404, as one already done. */
 export const adminAnswerSalesFound: Handler<{ foundId: string }> = withSalesPipeline(async (req, { foundId }, deps) => {
   const { db, verifyAccessToken } = deps;
   const admin = await requireSalesOrAdmin(req, verifyAccessToken);
@@ -170,7 +182,7 @@ export const adminAnswerSalesFound: Handler<{ foundId: string }> = withSalesPipe
   if (!/^[0-9a-f]{64}$/.test(foundId)) throw new HttpError(404, "That one’s already done.");
   const [row] = await db.query<{ done: number }>(
     `with f as (
-       select * from private.sales_found where address_hash = $1 and state = 'offered' for update
+       select * from private.sales_found f where address_hash = $1 and state = 'offered' and ${offerFor(4)} for update
      ), added as (
        insert into private.sales_people (name, org, email, track, email_source, created_by)
        select f.name, f.org, f.email, $2, 'We were already emailing them', $3 from f where $2::text is not null
@@ -180,7 +192,7 @@ export const adminAnswerSalesFound: Handler<{ foundId: string }> = withSalesPipe
        returning 1
      )
      select count(*)::int as done from closed`,
-    [foundId, track, admin.userId],
+    [foundId, track, admin.userId, offersOnlyFrom(admin)],
   ).catch((err: unknown) => {
     throw stoppedField(err) ? new HttpError(409, STOPPED) : err;
   });

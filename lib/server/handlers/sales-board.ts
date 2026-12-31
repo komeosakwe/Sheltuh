@@ -234,7 +234,7 @@ export const adminGetSalesCrm: Handler = withSalesPipeline(async (req, _params, 
          from private.sales_log
         where not removed and created_at >= date_trunc('week', now() at time zone 'Australia/Melbourne') at time zone 'Australia/Melbourne'`,
     ),
-    salesMailStatus(deps),
+    salesMailStatus(deps, admin),
   ]);
   const crm: SalesCrm = { me: admin.userId, admins, people, targets, emails, mail };
   return okPrivate(crm);
