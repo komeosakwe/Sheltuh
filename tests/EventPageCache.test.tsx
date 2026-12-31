@@ -124,6 +124,11 @@ describe("/events/[slug] caching", () => {
     for (const path of ["/fashion", "/art", "/live-music", "/pop-ups", "/third-spaces", "/free"]) {
       expect(nextCache.revalidatePath).toHaveBeenCalledWith(path, "page");
     }
+    // So does each city page (lib/city-pages.ts): its every-event page and its category pages' one route each.
+    for (const city of ["melbourne", "sydney", "brisbane", "perth"]) {
+      expect(nextCache.revalidatePath).toHaveBeenCalledWith(`/${city}`, "page");
+      expect(nextCache.revalidatePath).toHaveBeenCalledWith(`/${city}/[category]`, "page");
+    }
     // /events' cached first page (lib/server/events-page.ts) holds the same events: dropped at once.
     expect(nextCache.revalidateTag).toHaveBeenCalledWith("events-feed", { expire: 0 });
 

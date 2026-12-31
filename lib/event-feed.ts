@@ -1,5 +1,6 @@
 import type { ListPublicEventsParams, PublicEvent } from "@/lib/api/public-events";
 import type { Paginated } from "@/lib/api/types";
+import type { CitySlug } from "@/lib/cities";
 import type { CategoryFilter, PricingFilter } from "@/lib/event-filter-params";
 import type { SheltuhEvent } from "@/lib/types";
 
@@ -37,10 +38,12 @@ export interface FeedFilterState {
   nearMode: boolean;
   /** An Australia page (/art, /free: lib/listing-pages.ts): only upcoming events, no recently ended tail. */
   upcomingOnly?: boolean;
+  /** A city page (/melbourne, /melbourne/art: lib/city-pages.ts): only events in that city, on every request. */
+  city?: CitySlug;
 }
 
 /** The API parameters (no page size or cursor) the feed asks for under `filters`. */
-export function feedListParams({ category, pricing, onOrAfter, query, nearMode, upcomingOnly = false }: FeedFilterState): ListPublicEventsParams {
+export function feedListParams({ category, pricing, onOrAfter, query, nearMode, upcomingOnly = false, city }: FeedFilterState): ListPublicEventsParams {
   return {
     category: category === "all" ? undefined : category,
     pricing: pricing === "all" ? undefined : pricing,
@@ -51,6 +54,8 @@ export function feedListParams({ category, pricing, onOrAfter, query, nearMode, 
     // Australia page does (the SEO spec: upcoming events only).
     upcoming: true,
     recent: !nearMode && !upcomingOnly,
+    // Only when set, so every other page's request is exactly as before.
+    ...(city ? { city } : {}),
   };
 }
 

@@ -1991,6 +1991,7 @@ constraints `organisers_slug_key`, `organisers_slug_format` and
 `private.organiser_slug_base` and `private.organiser_slug_ok`, then the
 column.
 Shared slug addresses stop working; id addresses keep working.
+
 ## Event listing fields
 
 Run `20270105000000_event_listing_fields.sql` **before** the change that makes
