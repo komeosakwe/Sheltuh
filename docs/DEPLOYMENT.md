@@ -1991,6 +1991,43 @@ constraints `organisers_slug_key`, `organisers_slug_format` and
 `private.organiser_slug_base` and `private.organiser_slug_ok`, then the
 column.
 Shared slug addresses stop working; id addresses keep working.
+## Event listing fields
+
+Run `20270105000000_event_listing_fields.sql` **before** the change that makes
+the API read and send the new fields (the city filter, summary, access
+details, postcode). The app before that change never touches them, so it can
+go any time before. It adds the generated `public.events.city` (the city a
+venue pin is within 25 km of), `summary`, `access_details`, `postcode` with
+their checks, `private.event_city` and `events_city_starts_idx`, and replaces
+`create_event_draft`, `edit_event_draft`, `admin_edit_event` and
+`organiser_edit_live_event` (same signatures). Adding the generated column
+rewrites `public.events` under a lock that holds event reads and writes for
+its duration: a moment at today's size, but run it at a quiet time.
+
+Check it, in the SQL editor:
+
+```sql
+-- Its row in scripts/check-applied-migrations.sql reads true.
+select city, count(*) from public.events group by city order by city;
+select count(*) as pinned_without_city from public.events
+ where venue_lat is not null and city is null;  -- pins more than 25 km from all four cities
+```
+
+Undo (nothing reads the columns until the API change; deploy a build without
+it first if it's out): run the four functions' earlier definitions again
+(`create_event_draft`, `edit_event_draft` and `admin_edit_event` from
+`20261219000100_event_age_sections.sql`, `organiser_edit_live_event` from
+`20261219000400_live_edit_log_digest.sql`), then
+
+```sql
+drop index public.events_city_starts_idx;
+alter table public.events drop column city, drop column summary,
+  drop column access_details, drop column postcode;
+drop function private.event_city(double precision, double precision);
+```
+
+Dropping the columns loses any summaries, access details and postcodes
+organisers have written (docs/architecture.md, "Event listing fields").
 
 ## Sales tracker's Gmail link
 
