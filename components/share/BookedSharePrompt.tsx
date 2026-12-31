@@ -16,9 +16,8 @@ import type { SheltuhEvent } from "@/lib/types";
 
 /** How long "You’re in." stays before it moves on by itself. */
 export const YOURE_IN_MS = 1_800;
-/** "You're in.": the heading rises as the dots finish joining, the event and email a beat after. */
-const RISE_HEADING = { "--d": "200ms" } as CSSProperties;
-const RISE_DETAILS = { "--d": "300ms" } as CSSProperties;
+/** "You're in.": the heading, the event and the email rise together at 200ms, as the dots join. */
+const RISE_WORDS = { "--d": "200ms" } as CSSProperties;
 /** How long the share takes no taps as it replaces "You’re in.", so the second of a double tap presses nothing. */
 export const SETTLE_MS = 400;
 
@@ -177,13 +176,14 @@ function PromptDialog({
     >
       {moment === "in" ? (
         <div className="relative flex min-h-full flex-col items-center justify-center gap-3 px-6 py-16 text-center md:min-h-136">
-          {/* The dots join (docs/design/motion.md, "You're in"): they fade in a dot apart and slide together once, then
-              the words rise. Reduced motion: joined and still, and everything fades in over 100ms. */}
+          {/* The dots join (docs/design/motion.md, "You're in"): they fade in a dot apart and slide together once, and
+              the words rise together from 200ms, so the details get all the time the moment has to be read. Reduced
+              motion: the dots joined and still, and nothing animates. */}
           <DotsMark size="lg" joined data-booked-dots="" className="dots-arrive dots-join mb-3 text-signal" />
-          <div className="rise flex max-w-full flex-col gap-3" style={RISE_HEADING}>
+          <div className="rise flex max-w-full flex-col gap-3" style={RISE_WORDS}>
             {heading("You’re in.", "display-l")}
           </div>
-          <div className="rise flex max-w-full flex-col gap-3" style={RISE_DETAILS}>
+          <div className="rise flex max-w-full flex-col gap-3" style={RISE_WORDS}>
             <p id={`${id}-event`} className="body-m wrap-anywhere text-foreground">
               {[title, date].filter(Boolean).join(", ")}
             </p>

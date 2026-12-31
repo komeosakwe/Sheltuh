@@ -240,8 +240,12 @@ describe("EventEditor — what publishing did", () => {
     expect(outcome.querySelector("[data-publish-dots]")).toHaveClass("dots-join");
     const preview = outcome.querySelector("[data-publish-preview]");
     expect(preview).toHaveClass("rise");
-    expect(preview).toHaveAttribute("inert");
-    expect(preview).toHaveTextContent("Night Market");
+    expect(preview?.querySelector("[inert]")).toHaveTextContent("Night Market");
+    expect(preview?.tagName).toBe("FIGURE");
+    expect(preview?.querySelector("figcaption")).toHaveTextContent("How it looks in listings");
+    // The way to the page comes first, before the picture of the listing.
+    const link = within(outcome).getByRole("link", { name: "View your event page" });
+    expect(link.compareDocumentPosition(preview as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("sent for review with no reason known here (the daily limit): the general reason", async () => {

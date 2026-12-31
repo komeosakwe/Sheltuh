@@ -143,16 +143,19 @@ export function PublishOutcomeView({
           <p id={textId} className="text-sm">
             It&rsquo;s live on Sheltüh now, and your followers are being emailed about it.
           </p>
-          {event && (
-            // A picture of the listing, not a second way to it (View your event page is): inert, so it's neither a tab
-            // stop nor read twice. The actions below are there at once; nothing waits for the rise.
-            <div inert data-publish-preview="" className="rise w-full max-w-sm">
-              <EventCard event={event} showSave={false} />
-            </div>
-          )}
           <ButtonLink href={`/events/${encodeURIComponent(outcome.slug)}`} variant="solid" className="min-h-11 w-fit">
             View your event page
           </ButtonLink>
+          {event && (
+            // A picture of the listing, not a second way to it (View your event page is, above it): inert, so it's
+            // neither a tab stop nor read twice; its caption says what it is. Nothing waits for the rise.
+            <figure data-publish-preview="" className="rise flex w-full max-w-sm flex-col gap-2">
+              <figcaption className="text-xs text-muted">How it looks in listings</figcaption>
+              <div inert>
+                <EventCard event={event} showSave={false} />
+              </div>
+            </figure>
+          )}
           <p className="text-sm text-muted">
             {editable
               ? `You can still edit the description and a few other details here. To change its ${LOCKED_ONCE_LIVE},`
