@@ -1698,19 +1698,33 @@ Spaces (`third-space`, `20261231000050_event_category_third_space.sql`).
 Music and Pop Ups kept their old values, so stored events and
 `/events?category=live-music` links still work.
 
-- **Category pages**: each offered category has its own page,
-  `/whats-on/{slug}` (`app/whats-on/[category]/page.tsx`,
-  `lib/category-pages.ts`): `fashion`, `art`, `music`, `pop-ups`,
-  `third-spaces`, each mapped to its stored value. Not under `/events/`,
-  where any slug is an event's page. Its own title, description, canonical
-  and h1, and the `/events` listing for that category (the same cached
-  server read), with the category fixed (no Category field; "Reset filters"
-  keeps it) and links to the other categories. Built for those five slugs
-  only (`dynamicParams = false`): anything else, retired categories
-  included, is a 404. In the sitemap. The home's category chips are links
-  to these pages (`role="button"`, `aria-pressed`) that a plain press, Enter
-  or Space intercepts to filter the home as before; a new tab opens the
-  page. `/events?category=` still works.
+- **Category pages** (the Australia pages): each home tab has its own page at
+  the root, a static folder each (`app/{slug}/page.tsx`, about ten lines:
+  `revalidate = 60` and its metadata, rendering
+  `components/events/ListingPage.tsx`), all from `lib/listing-pages.ts`:
+  `/fashion`, `/art`, `/live-music` (label Music), `/pop-ups`,
+  `/third-spaces`, each mapped to its stored value, and `/free`, which is the
+  `pricing=free` filter, not a category. Each has the SEO spec's title
+  ("… | Sheltüh", on these pages only), description (its "book your tickets"
+  is "get tickets", since some events sell elsewhere), canonical, h1 (the
+  brand display style) and intro, and the `/events` listing with its category
+  or Free fixed (no Category or Price field; "Reset filters" keeps it) and
+  **upcoming events only**: the first screen is the cached `/events` server
+  read with `upcomingOnly` (part of the `unstable_cache` key), and the
+  browser's feed ("Load more", a filter change) asks `upcoming=1` without
+  `recent=1` too; demo mode lists the sample events that haven't ended.
+  `/events` has the spec's words (`EVENTS_PAGE_COPY`) and keeps its filters
+  and recently ended events. A row of links (`CategoryLinks`) joins the
+  pages, the current one `aria-current`. The home's category chips are plain
+  links to them ("All events" to `/events`; the owner, 31 Dec 2026): they no
+  longer filter the home, whose own filters are All events' Price and Date.
+  The search suggestions' categories open them too. In the sitemap, in the
+  Google tag's allowlist (exact paths only), and dropped from the cache with
+  the event pages (`Deps.revalidateEventPages`, one `revalidatePath` per
+  literal path). The old `/whats-on/{slug}` pages (PR 226) redirect for good
+  (308, `next.config.ts`): `music` to `/live-music`, the others to the same
+  slug, and `/whats-on` to `/events`; any other `/whats-on` address is a
+  404. `/events?category=` still works.
 
 - **Retired**: `workshop` and `theatre` (`RETIRED_EVENT_CATEGORIES`). Never
   dropped and no event rewritten. Not offered in any picker, filter, chip or
@@ -10620,6 +10634,8 @@ public event slugs or internal uuids; never an order id.
 | `search_performed` | `SearchPerformedTracker` (`/search` with words or a place) | `has_query`, `has_location` |
 | `organiser_event_created` | `EventEditor` (first save of a draft) | none |
 | `organiser_event_published` | `EventEditor` (the organiser's own publish; **an event published by an admin's approval after review is not counted**) | `event_slug` |
+| `organiser_cta_click` | `OrganiserCtaLink` ("Create your event" on `/organisers`; `lib/organiser-tracking.ts`, which also tells Google Tag Manager) | `cta_location`: `hero` or `end` |
+| `organiser_application_submitted` | `ApplicationForm` (the API accepted a new application, or a rejected one sent again) | `resubmitted` |
 
 Every event of a visit from an Instagram, TikTok, Facebook, etc. in-app browser
 also carries the super property `in_app_browser` (`inAppBrowserName`,
@@ -10748,6 +10764,10 @@ unchanged. Code: `lib/google-tag.ts`, `components/analytics/GoogleTagManager.tsx
   `value` the server's all-inclusive `totalCents / 100`, `transaction_id` 32 hex characters of a SHA-256 of the
   order id (never the reference or the id). No name, email, phone or ticket code. Free orders aren't pushed (not a
   sale; counting them would train Ads on free sign-ups). Each event is preceded by `{ecommerce: null}`.
+  The For organisers funnel (`lib/organiser-tracking.ts`, sent to PostHog too): `organiser_cta_click` with
+  `cta_location` (`hero` or `end`) when "Create your event" on `/organisers` is pressed, and
+  `organiser_application_submitted` with `resubmitted` (true for a rejected application sent again) when the API
+  accepts an application on `/organisers/apply`. Nothing about who: no name, email or id.
 - **CSP.** Only `/checkout/pay` has a script policy (`lib/csp.ts`, Report-Only); every other page has only
   `frame-ancestors 'none'`, so nothing is added. The tag takes the page's nonce when one exists. Built-in tag
   types only in the container: custom HTML tags would need `'unsafe-inline'`, which is never added.

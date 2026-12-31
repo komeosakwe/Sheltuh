@@ -24,10 +24,15 @@ interface FeedProps {
   /** Starting filters (from /events?category=&pricing=). They only seed the filter state. */
   initialCategory?: CategoryFilter;
   initialPricing?: PricingFilter;
-  /** A category's own page (/whats-on/[category]): initialCategory is fixed, with no Category field. */
+  /** A category's Australia page (/art: lib/listing-pages.ts): initialCategory is fixed, with no Category field. */
   categoryFixed?: boolean;
+  /** /free: initialPricing is fixed, with no Price field. */
+  pricingFixed?: boolean;
+  /** An Australia page: upcoming events only, with no recently ended ones after them (and on "Load more"). */
+  upcomingOnly?: boolean;
   /**
-   * The first screen's events as the page's server render read them (/events: app/events/page.tsx), so
+   * The first screen's events as the page's server render read them (/events: app/events/page.tsx; an Australia
+   * page: components/events/ListingPage.tsx, read upcoming only too), so
    * they're in the HTML and paint without a loading state. Used only when it's for this mode.
    */
   initial?: EventFeedInitial;
@@ -40,6 +45,8 @@ function DemoEventFeed({
   initialCategory,
   initialPricing,
   categoryFixed,
+  pricingFixed,
+  upcomingOnly = false,
   initial,
 }: Omit<FeedProps, "initial"> & { initial?: DemoFeedInitial }) {
   const categories = getEventCategories();
@@ -55,14 +62,14 @@ function DemoEventFeed({
     if (fromServer) return;
     let cancelled = false;
     // Same rule as the live feed (upcoming=1&recent=1): events that haven't ended, then those that ended in the last 2 weeks.
-    // Near a suburb (ordered by distance) only the upcoming ones, as live.
-    (nearMode ? getUpcomingEvents() : getFeedEvents()).then((loaded) => {
+    // Near a suburb (ordered by distance), and on an Australia page, only the upcoming ones, as live.
+    (nearMode || upcomingOnly ? getUpcomingEvents() : getFeedEvents()).then((loaded) => {
       if (!cancelled) setEvents(loaded);
     });
     return () => {
       cancelled = true;
     };
-  }, [nearMode, fromServer]);
+  }, [nearMode, upcomingOnly, fromServer]);
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
@@ -82,6 +89,7 @@ function DemoEventFeed({
           initialCategory={initialCategory}
           initialPricing={initialPricing}
           categoryFixed={categoryFixed}
+          pricingFixed={pricingFixed}
           onSummaryChange={setSummary}
           now={initial?.readAt}
         />
@@ -90,7 +98,16 @@ function DemoEventFeed({
   );
 }
 
-export default function EventFeed({ query, near, initialCategory, initialPricing, categoryFixed, initial }: FeedProps = {}) {
+export default function EventFeed({
+  query,
+  near,
+  initialCategory,
+  initialPricing,
+  categoryFixed,
+  pricingFixed,
+  upcomingOnly,
+  initial,
+}: FeedProps = {}) {
   const categories = getEventCategories();
 
   if (!isApiConfigured) {
@@ -101,6 +118,8 @@ export default function EventFeed({ query, near, initialCategory, initialPricing
         initialCategory={initialCategory}
         initialPricing={initialPricing}
         categoryFixed={categoryFixed}
+        pricingFixed={pricingFixed}
+        upcomingOnly={upcomingOnly}
         initial={initial?.mode === "demo" ? initial : undefined}
       />
     );
@@ -114,6 +133,8 @@ export default function EventFeed({ query, near, initialCategory, initialPricing
       initialCategory={initialCategory}
       initialPricing={initialPricing}
       categoryFixed={categoryFixed}
+      pricingFixed={pricingFixed}
+      upcomingOnly={upcomingOnly}
       initialPage={initial?.mode === "live" ? initial : undefined}
     />
   );

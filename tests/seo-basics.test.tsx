@@ -10,6 +10,7 @@ import { generateMetadata as eventsMetadata } from "@/app/events/page";
 import { generateMetadata as helpMetadata } from "@/app/help/page";
 import MapPage, { generateMetadata as mapMetadata } from "@/app/map/page";
 import { generateMetadata as applyMetadata } from "@/app/organisers/apply/page";
+import { generateMetadata as organisersMetadata } from "@/app/organisers/page";
 import DiscoverPage from "@/app/page";
 import { generateMetadata as privacyMetadata } from "@/app/privacy/page";
 import { generateMetadata as purchaseTermsMetadata } from "@/app/purchase-terms/page";
@@ -49,11 +50,12 @@ const props = { params: Promise.resolve({}), searchParams: Promise.resolve({}) }
 
 type StaticMetadata = (p: typeof props, parent: ResolvingMetadata) => Promise<Metadata>;
 const STATIC_PAGES: [string, string, StaticMetadata][] = [
-  ["/events", "What’s on — Sheltüh", eventsMetadata],
+  ["/events", "Events in Australia: What’s On & Tickets | Sheltüh", eventsMetadata],
   ["/about", "About — Sheltüh", aboutMetadata],
   ["/map", "Nearby — Sheltüh", mapMetadata],
   ["/help", "Help & FAQs — Sheltüh", helpMetadata],
-  ["/organisers/apply", "For organisers — Sheltüh", applyMetadata],
+  ["/organisers", "Event Ticketing Platform Australia: Sell Tickets | Sheltüh", organisersMetadata],
+  ["/organisers/apply", "Create Your Event | Sheltüh", applyMetadata],
   ["/privacy", "Privacy Policy — Sheltüh", privacyMetadata],
   ["/terms", "Terms of Use — Sheltüh", termsMetadata],
   ["/refunds", "Request a refund — Sheltüh", refundsMetadata],

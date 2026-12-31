@@ -116,7 +116,7 @@ test.describe("search suggestions on /search, desktop", () => {
     await expect(first).toHaveAttribute("aria-selected", "true");
     await expect(field).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/events\?category=fashion$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/fashion$/, { timeout: 30_000 });
   });
 
   test("a click on a category opens it; a click outside closes the list", async ({ page }) => {
@@ -135,7 +135,7 @@ test.describe("search suggestions on /search, desktop", () => {
     await expect(list).toBeHidden();
     await field.click();
     await list.getByRole("option", { name: "Art" }).click();
-    await expect(page).toHaveURL(/\/events\?category=art$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/art$/, { timeout: 30_000 });
   });
 });
 
@@ -206,7 +206,7 @@ test.describe("search suggestions in the phone's search sheet", () => {
 
     await trigger.tap();
     await page.getByRole("dialog", { name: "Search events" }).getByRole("option", { name: "Third Spaces" }).tap();
-    await expect(page).toHaveURL(/\/events\?category=third-space$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/third-spaces$/, { timeout: 30_000 });
   });
 });
 

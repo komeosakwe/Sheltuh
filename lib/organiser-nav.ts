@@ -100,8 +100,21 @@ export function organiserCurrent(link: OrganiserNavLink, pathname: string): "pag
   return own ? "page" : "true";
 }
 
-/** The For organisers page: what organising on Sheltüh is, and the application. */
-export const ORGANISERS_HREF = "/organisers/apply";
+/** The For organisers page: what organising on Sheltüh is, open to anyone signed in or out. */
+export const ORGANISERS_HREF = "/organisers";
+/** The organiser application (its "Create your event" button, and every link that means "apply"). */
+export const ORGANISERS_APPLY_HREF = "/organisers/apply";
+
+/**
+ * aria-current for a For organisers link that goes to the For organisers page: "page" there, "true" on the
+ * application (part of the same place). Never on an organiser's public profile (/organisers/{id}), which isn't.
+ */
+export function organisersPageCurrent(pathname: string): "page" | "true" | undefined {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (path === ORGANISERS_HREF) return "page";
+  if (path === ORGANISERS_APPLY_HREF) return "true";
+  return undefined;
+}
 
 /** What's known of the signed-in account's organiser record (useOrganiser's result). */
 export interface OrganiserLoad {

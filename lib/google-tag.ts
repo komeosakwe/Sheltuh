@@ -1,7 +1,8 @@
-import { browserOptedOut } from "@/lib/analytics";
+import { browserOptedOut, type OrganiserCtaLocation } from "@/lib/analytics";
 import { sanitizeUrl } from "@/lib/analytics-privacy";
 import { isApiConfigured } from "@/lib/api/client";
 import type { CustomerOrder } from "@/lib/api/types";
+import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
 import { orderFingerprint, orderIdInUrl, sha256Hex } from "@/lib/order-fingerprint";
 
 /**
@@ -76,7 +77,10 @@ const PUBLIC_PAGES: ReadonlySet<string> = new Set([
   "/terms",
   "/purchase-terms",
   "/refunds",
+  "/organisers",
   "/organisers/apply",
+  // The Australia pages (/art, /free: lib/listing-pages.ts), each a fixed address with nothing personal in it.
+  ...LISTING_PAGE_PATHS,
 ]);
 /** /organisers/{segment} is an organiser's public page, except these. */
 const ORGANISER_PRIVATE = new Set(["join", "submit"]);
@@ -285,6 +289,24 @@ export function googleTagCheckoutStarted(
   const id = orderFingerprint(orderId);
   const started = readList(STARTED_KEY);
   if (!started.includes(id) && !readList(REPORTED_KEY).includes(id)) writeList(STARTED_KEY, [...started, id]);
+}
+
+/**
+ * A "Create your event" button on the For organisers page was pressed: `organiser_cta_click` with which one
+ * (`cta_location`), nothing about who. Does nothing while off.
+ */
+export function googleTagOrganiserCtaClick(location: OrganiserCtaLocation): void {
+  if (!googleTagActive()) return;
+  pushDataLayer({ event: "organiser_cta_click", cta_location: location });
+}
+
+/**
+ * An organiser application was accepted (a new one, or a rejected one sent again): `organiser_application_submitted`,
+ * with no name, email or id. Does nothing while off.
+ */
+export function googleTagOrganiserApplicationSubmitted(resubmitted: boolean): void {
+  if (!googleTagActive()) return;
+  pushDataLayer({ event: "organiser_application_submitted", resubmitted });
 }
 
 /** Whether the order page for `orderId` may load the tag: this tab started its checkout, or reported its sale. */

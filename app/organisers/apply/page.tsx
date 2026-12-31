@@ -5,7 +5,7 @@ import { staticPageMetadata } from "@/lib/share-metadata";
 
 /** Its own title and description (the page's lede), with a canonical URL (no query string) and link preview (lib/share-metadata.ts). */
 export function generateMetadata(_props: PageProps<"/organisers/apply">, parent: ResolvingMetadata): Promise<Metadata> {
-  return staticPageMetadata({ title: "For organisers — Sheltüh", description: ORGANISERS_LEDE, path: "/organisers/apply" }, parent);
+  return staticPageMetadata({ title: "Create Your Event | Sheltüh", description: ORGANISERS_LEDE, path: "/organisers/apply" }, parent);
 }
 
 export default function OrganiserApplyPage() {
