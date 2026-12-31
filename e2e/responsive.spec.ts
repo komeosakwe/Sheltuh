@@ -309,17 +309,19 @@ test.describe("home first screen at 390×844", () => {
   test("the category chips scroll inside their own container, 64px tall (the 1203 frames' L chips), and the page doesn't move sideways", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
-    const row = page.getByRole("group", { name: "Browse by category" }).getByRole("list");
+    const row = page.getByRole("navigation", { name: "Browse by category" }).getByRole("list");
     await expect(row).toBeVisible({ timeout: 30_000 });
     const scroller = await row.evaluate((ul) => ({ overflowX: getComputedStyle(ul).overflowX, scrolls: ul.scrollWidth > ul.clientWidth }));
     expect(scroller.overflowX).toBe("auto");
     expect(scroller.scrolls).toBe(true);
-    for (const chip of await row.getByRole("button").all()) {
+    const chips = await row.getByRole("link").all();
+    expect(chips).toHaveLength(7);
+    for (const chip of chips) {
       expect(Math.round((await chip.boundingBox())?.height ?? 0)).toBe(64);
     }
     await row.evaluate((ul) => ul.scrollTo({ left: ul.scrollWidth, behavior: "instant" }));
     expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
-    await expect(row.getByRole("button", { name: "Free" })).toHaveAttribute("aria-pressed", "false");
+    await expect(row.getByRole("link", { name: "Free", exact: true })).toBeInViewport();
   });
 });
 
@@ -331,7 +333,7 @@ for (const width of [1024, 1200, 1280, 1366, 1440]) {
     test(width < 1280 ? "are a sideways scroller, never wrapping onto a second row" : "are one row of seven, all on screen", async ({ page }) => {
       await mockApi(page);
       await page.goto("/");
-      const row = page.getByRole("group", { name: "Browse by category" }).getByRole("list");
+      const row = page.getByRole("navigation", { name: "Browse by category" }).getByRole("list");
       await expect(row).toBeVisible({ timeout: 30_000 });
       const layout = await row.evaluate((ul) => ({
         display: getComputedStyle(ul).display,
@@ -341,13 +343,9 @@ for (const width of [1024, 1200, 1280, 1366, 1440]) {
       expect(layout.tops).toBe(1);
       if (width < 1280) expect(layout).toMatchObject({ display: "flex", overflowX: "auto" });
       else expect(layout).toMatchObject({ display: width < 1440 ? "flex" : "grid", overflowX: "visible" });
-      // Each label on one line inside its chip, the longest with its selected dots too.
-      const longest = row.getByRole("button", { name: "Third Spaces" });
-      await expect(async () => {
-        if ((await longest.getAttribute("aria-pressed")) !== "true") await longest.click();
-        await expect(longest).toHaveAttribute("aria-pressed", "true", { timeout: 1_000 });
-      }).toPass({ timeout: 30_000 });
-      const spilling = await row.getByRole("button").evaluateAll((chips) =>
+      // Each label on one line inside its chip.
+      await expect(row.getByRole("link")).toHaveCount(7);
+      const spilling = await row.getByRole("link").evaluateAll((chips) =>
         chips
           .filter((chip) => {
             const box = chip.getBoundingClientRect();

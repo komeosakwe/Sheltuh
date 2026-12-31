@@ -35,19 +35,22 @@ export interface FeedFilterState {
   query?: string;
   /** Near a suburb (/search?near=): only upcoming events, as they're ordered by distance. */
   nearMode: boolean;
+  /** An Australia page (/art, /free: lib/listing-pages.ts): only upcoming events, no recently ended tail. */
+  upcomingOnly?: boolean;
 }
 
 /** The API parameters (no page size or cursor) the feed asks for under `filters`. */
-export function feedListParams({ category, pricing, onOrAfter, query, nearMode }: FeedFilterState): ListPublicEventsParams {
+export function feedListParams({ category, pricing, onOrAfter, query, nearMode, upcomingOnly = false }: FeedFilterState): ListPublicEventsParams {
   return {
     category: category === "all" ? undefined : category,
     pricing: pricing === "all" ? undefined : pricing,
     onOrAfter: onOrAfter || undefined,
     q: query || undefined,
     // Events that haven't ended, then (after them) ones that ended in the last 2 weeks, which the
-    // card marks "Ended". Near mode orders by distance, so it keeps to upcoming events only.
+    // card marks "Ended". Near mode orders by distance, so it keeps to upcoming events only, as an
+    // Australia page does (the SEO spec: upcoming events only).
     upcoming: true,
-    recent: !nearMode,
+    recent: !nearMode && !upcomingOnly,
   };
 }
 

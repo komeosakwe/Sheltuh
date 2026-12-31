@@ -130,12 +130,19 @@ test.describe("desktop 1440", () => {
   test("reaching /organisers/apply another way before the record loads: Opening your dashboard…, never the page", async ({ page }) => {
     test.slow();
     await signedInOrganiser(page, { hinted: true, recordDelayMs: 1_500 });
-    await page.goto("/");
-    // The home's "List your event" (a marketing link to the For organisers page), clicked while the
-    // record is still on its way.
-    const listYourEvent = page.getByRole("region", { name: "Bring your event to life" }).getByRole("link", { name: "List your event" });
-    await expect(listYourEvent).toHaveAttribute("href", "/organisers/apply", { timeout: 30_000 });
-    await listYourEvent.click();
+    // /organisers is for everyone, an approved organiser too: nothing covers it or sends them on.
+    await page.goto("/organisers");
+    await expect(page.getByRole("heading", { level: 1, name: "The event ticketing platform that brings people together" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByRole("progressbar", { name: "Opening your dashboard" })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/organisers$/);
+    // Its "Create your event" (to the application), clicked while the record is still on its way.
+    const create = page.getByRole("region", { name: "The event ticketing platform that brings people together" }).getByRole("link", {
+      name: "Create your event",
+    });
+    await expect(create).toHaveAttribute("href", "/organisers/apply");
+    await create.click();
     await expect(page.getByRole("progressbar", { name: "Opening your dashboard" })).toBeVisible();
     await expectOverview(page);
     expect(await heroSeen(page)).toBe(false);

@@ -273,7 +273,7 @@ describe("SearchBar suggestions", () => {
     fireEvent.keyDown(field(), { key: "ArrowDown" });
     fireEvent.keyDown(field(), { key: "ArrowDown" });
     expect(fireEvent.keyDown(field(), { key: "Enter" })).toBe(false);
-    expect(assign).toHaveBeenCalledWith("/events?category=art");
+    expect(assign).toHaveBeenCalledWith("/art");
   });
 
   it("a click opens the suggestion (an event opens its page), and the press doesn't take focus from the field", () => {

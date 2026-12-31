@@ -105,7 +105,7 @@ describe("the home's event sections (redesign PR 3)", () => {
     // The card's 2:1 image box (Round 2 §1.5); one placeholder below 768px, where the grid is one column.
     expect(grid?.querySelectorAll(".aspect-\\[2\\/1\\]")).toHaveLength(4);
     expect(Array.from(grid?.querySelectorAll("[aria-hidden='true'].w-full") ?? []).filter((el) => el.classList.contains("max-md:hidden"))).toHaveLength(3);
-    expect(screen.getByRole("group", { name: "Browse by category" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Browse by category" })).toBeInTheDocument();
     expect(container.querySelectorAll("[data-card-link]")).toHaveLength(0);
     expect(container.querySelectorAll("section[data-home-section]")).toHaveLength(0);
   });
@@ -134,7 +134,7 @@ describe("the home's event sections (redesign PR 3)", () => {
     // Flush under the phone header; 16px under the desktop header (lg).
     expect(banner).not.toHaveClass("mt-4");
     expect(banner).toHaveClass("lg:mt-4");
-    const chips = screen.getByRole("group", { name: "Browse by category" });
+    const chips = screen.getByRole("navigation", { name: "Browse by category" });
     expect((carousel()?.compareDocumentPosition(chips) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(chips.closest(".page-container")).not.toBeNull();
     expect(chips).toHaveClass("mt-4");
@@ -273,82 +273,71 @@ describe("the home's event sections (redesign PR 3)", () => {
     }
   });
 
-  it("the chips narrow This weekend and All events (not the carousel); a section left empty hides, All events says so", async () => {
+  it("All events' filters narrow This weekend and All events (not the carousel); a section left empty hides, All events says so", async () => {
     loadHomeEvents.mockResolvedValue(EVENTS);
     loadHomeTrending.mockResolvedValue(TRENDING_LATER);
     renderHome();
     await flush();
     const slides = slideTitles();
+    const all = screen.getByRole("region", { name: "All events" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Music" }));
-    expect(titlesIn("This weekend")).toEqual(["Event sat"]);
-    expect(titlesIn("All events")).toEqual(["Event sat"]);
-    expect(screen.getByRole("region", { name: "All events" })).toHaveTextContent("1 upcoming · Across Australia");
-    // The change is announced (a moment later), and the chip is the one Category control.
+    fireEvent.change(within(all).getByRole("combobox", { name: "Price" }), { target: { value: "free" } });
+    expect(titlesIn("This weekend")).toEqual(["Event sun"]);
+    expect(titlesIn("All events")).toEqual(["Event sun"]);
     await act(() => new Promise((r) => setTimeout(r, 150)));
-    expect(within(screen.getByRole("region", { name: "All events" })).getByRole("status")).toHaveTextContent("1 event matches");
-    expect(screen.getByRole("button", { name: "Music" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(all).getByRole("status")).toHaveTextContent("1 event matches");
+    // The home has no Category field: the category chips open their own pages.
     expect(screen.queryByRole("combobox", { name: "Category" })).toBeNull();
     expect(slideTitles()).toEqual(slides);
 
-    fireEvent.click(screen.getByRole("button", { name: "Third Spaces" }));
+    fireEvent.change(within(all).getByRole("combobox", { name: "Date" }), { target: { value: "tonight" } });
     expect(screen.queryByRole("region", { name: "This weekend" })).toBeNull();
-    const all = screen.getByRole("region", { name: "All events" });
     expect(within(all).getByText("No events match your filters")).toBeInTheDocument();
     fireEvent.click(within(all).getAllByRole("button", { name: "Reset filters" }).at(-1) as HTMLElement);
-    expect(screen.getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
     expect(titlesIn("This weekend")).toEqual(["Event sat", "Event sun"]);
     // The button it was on has gone: focus is on the section's heading.
     expect(screen.getByRole("heading", { level: 2, name: "All events" })).toHaveFocus();
   });
 
-  it("each category chip links to its own page (for search engines and new tabs), and a plain press, Enter or Space still filters here", async () => {
+  it("the category chips are plain links to their own pages (the owner, 31 Dec 2026): All events, each category's Australia page, Free", async () => {
     loadHomeEvents.mockResolvedValue(EVENTS);
     loadHomeTrending.mockResolvedValue(TRENDING_LATER);
     renderHome();
     await flush();
-    const chips = screen.getByRole("group", { name: "Browse by category" });
-    const hrefs = Object.fromEntries(
-      within(chips)
-        .getAllByRole("button")
-        .map((chip) => [chip.textContent, chip.getAttribute("href")]),
-    );
-    expect(hrefs).toEqual({
-      "All events": null,
-      Fashion: "/whats-on/fashion",
-      Art: "/whats-on/art",
-      Music: "/whats-on/music",
-      "Pop Ups": "/whats-on/pop-ups",
-      "Third Spaces": "/whats-on/third-spaces",
-      Free: null,
-    });
-    const music = within(chips).getByRole("button", { name: "Music" });
-    expect(music.tagName).toBe("A");
-
-    // A plain click is the toggle, not a page load.
-    expect(fireEvent.click(music)).toBe(false);
-    expect(music).toHaveAttribute("aria-pressed", "true");
-    expect(titlesIn("All events")).toEqual(["Event sat"]);
-    // A modified click (a new tab) is left to the browser: the filter doesn't change. (The listener records that
-    // the chip left it alone, then stops jsdom's own navigation.)
-    const leftToBrowser: boolean[] = [];
+    const chips = screen.getByRole("navigation", { name: "Browse by category" });
+    const links = within(chips).getAllByRole("link");
+    expect(links.map((chip) => [chip.textContent, chip.getAttribute("href")])).toEqual([
+      ["All events", "/events"],
+      ["Fashion", "/fashion"],
+      ["Art", "/art"],
+      ["Music", "/live-music"],
+      ["Pop Ups", "/pop-ups"],
+      ["Third Spaces", "/third-spaces"],
+      ["Free", "/free"],
+    ]);
+    // Links, not toggles: no pressed state, nothing controlled, and no selected state on the home (the frames).
+    expect(within(chips).queryAllByRole("button")).toEqual([]);
+    for (const link of links) {
+      expect(link).not.toHaveAttribute("aria-pressed");
+      expect(link).not.toHaveAttribute("aria-current");
+      expect(link).not.toHaveAttribute("role");
+      expect(link.querySelector("[data-selected-dots]")).toBeNull();
+    }
+    // A plain click is left to the link (Next's client navigation), never taken over to filter the home.
+    const before = titlesIn("All events");
+    const leftToLink: boolean[] = [];
     const record = (event: Event) => {
-      leftToBrowser.push(!event.defaultPrevented);
+      leftToLink.push(!event.defaultPrevented);
       event.preventDefault();
     };
     window.addEventListener("click", record);
     try {
-      fireEvent.click(music, { metaKey: true });
-      fireEvent.click(music, { ctrlKey: true });
+      fireEvent.click(within(chips).getByRole("link", { name: "Music" }), { metaKey: true });
     } finally {
       window.removeEventListener("click", record);
     }
-    expect(leftToBrowser).toEqual([true, true]);
-    expect(music).toHaveAttribute("aria-pressed", "true");
-    // Space, as a button's: pressed again, back to all.
-    expect(fireEvent.keyDown(music, { key: " " })).toBe(false);
-    expect(music).toHaveAttribute("aria-pressed", "false");
-    expect(within(chips).getByRole("button", { name: "All events" })).toHaveAttribute("aria-pressed", "true");
+    expect(leftToLink).toEqual([true]);
+    expect(titlesIn("All events")).toEqual(before);
   });
 
   it("on error: the banner shows For organisers alone, an alert with Try again in the first section's place loads again; the event sections and chips are hidden", async () => {
@@ -362,7 +351,7 @@ describe("the home's event sections (redesign PR 3)", () => {
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["For organisers"]);
     expect(allSlideTitles()).toEqual([ORGANISERS]);
     expect((carousel()?.compareDocumentPosition(alert) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Browse by category" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Browse by category" })).toBeNull();
 
     loadHomeEvents.mockResolvedValueOnce(EVENTS);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -449,7 +438,7 @@ describe("the home's event sections (redesign PR 3)", () => {
     // The banner's carousel is the one section left.
     expect(Array.from(container.querySelectorAll("section[data-home-section]"))).toEqual([carousel()]);
     expect(allSlideTitles()).toEqual([ORGANISERS]);
-    expect(screen.queryByRole("group", { name: "Browse by category" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Browse by category" })).toBeNull();
   });
 
   it("says 'Across Australia' without a count when the home didn't load every upcoming event", async () => {

@@ -3,8 +3,10 @@ import localFont from "next/font/local";
 
 /**
  * The brand faces (the redesign rules' Type board), self-hosted by next/font.
- * Bootzy and Instrument Sans are preloaded: display headlines, card titles and
- * dates sit above the fold. IBM Plex Mono is no longer a text face (owner
+ * Instrument Sans is preloaded: card titles and dates sit above the fold.
+ * Bootzy is not (owner decision, 30 Dec 2026): on a slow phone its 111 KB
+ * held back the first paint, so headlines show in Instrument Sans until it
+ * arrives (display: swap). IBM Plex Mono is no longer a text face (owner
  * decision, 13 Nov 2026): it's kept only for machine codes, so it isn't
  * preloaded. app/globals.css maps them to --face-sans, --face-mono and
  * --face-display.
@@ -50,5 +52,5 @@ export const bootzy = localFont({
   src: [{ path: "./fonts/bootzy/Bootzy-Regular.woff2", weight: "400", style: "normal" }],
   display: "swap",
   adjustFontFallback: false,
-  preload: true,
+  preload: false,
 });

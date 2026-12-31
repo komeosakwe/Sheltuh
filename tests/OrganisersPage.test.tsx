@@ -40,13 +40,13 @@ const text = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim()
 const parts = (el: Element) => Array.from(el.children).map(text).filter(Boolean).join(" ");
 
 describe("/organisers/apply (For organisers)", () => {
-  it("is titled For organisers, with the mock's h1 and lede", async () => {
+  it("is titled Create Your Event, with the mock's h1 and lede", async () => {
     renderPage();
     const metadata = await generateMetadata(
       { params: Promise.resolve({}), searchParams: Promise.resolve({}) },
       Promise.resolve({}) as Parameters<typeof generateMetadata>[1],
     );
-    expect(metadata.title).toBe("For organisers — Sheltüh");
+    expect(metadata.title).toBe("Create Your Event | Sheltüh");
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(h1).toHaveAccessibleName("Your event. Your community.");
     // Display (Bootzy, in capitals by CSS), as Community's h1.
