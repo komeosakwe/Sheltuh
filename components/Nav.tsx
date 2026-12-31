@@ -245,6 +245,8 @@ export default function Nav() {
     // the home.
     <header
       data-surface="ink"
+      // Holds still while a page is pushed in under it (app/globals.css, "card to event page").
+      data-site-header=""
       onKeyDown={handleHeaderKeyDown}
       className={`group/header ${atDoor ? "relative" : inThread ? "relative lg:sticky" : "sticky"} top-0 z-30 pt-[env(safe-area-inset-top)] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:hidden after:h-px after:bg-surface-border ${onHome ? "" : `dark:after:block lg:after:block ${inAdmin ? "lg:after:bg-foreground" : "lg:after:bg-muted"}`}`}
     >

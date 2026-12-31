@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import EventDetailsView from "@/components/EventDetailsView";
+import EventPageTransition from "@/components/events/EventPageTransition";
 import LiveEventDetails from "@/components/LiveEventDetails";
 import JsonLd from "@/components/seo/JsonLd";
 import { isApiConfigured } from "@/lib/api/client";
@@ -72,18 +73,24 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
     // Keyed, so going from one date of an event to another loads that page afresh.
     const read = await readLiveEventPage(slug);
     if (read.status === "not-found") notFound();
-    if (read.status !== "found") return <LiveEventDetails key={slug} slug={slug} />;
+    if (read.status !== "found") {
+      return (
+        <EventPageTransition>
+          <LiveEventDetails key={slug} slug={slug} />
+        </EventPageTransition>
+      );
+    }
     // The tab's title as the metadata has it (the same read, React `cache`), which the page keeps once it has loaded.
     const { title } = await liveEventMetadata(slug);
     return (
-      <>
+      <EventPageTransition>
         <JsonLd data={eventJsonLd(adaptPublicEvent(read.value), { origin: siteOrigin(), now: read.readAt })} />
         <LiveEventDetails
           key={slug}
           slug={slug}
           initial={{ event: read.value, renderedAt: read.readAt, ...(typeof title === "string" ? { pageTitle: title } : {}) }}
         />
-      </>
+      </EventPageTransition>
     );
   }
 
@@ -91,5 +98,9 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
   if (!event) {
     notFound();
   }
-  return <EventDetailsView event={event} demo />;
+  return (
+    <EventPageTransition>
+      <EventDetailsView event={event} demo />
+    </EventPageTransition>
+  );
 }
