@@ -1,7 +1,7 @@
 import type { Metadata, ResolvingMetadata } from "next";
 import ListingPage from "@/components/events/ListingPage";
 import { listingPage } from "@/lib/listing-pages";
-import { staticPageMetadata } from "@/lib/share-metadata";
+import { listingPageMetadata } from "@/lib/server/listing-pages";
 
 const page = listingPage("pop-ups");
 
@@ -9,7 +9,7 @@ const page = listingPage("pop-ups");
 export const revalidate = 60;
 
 export function generateMetadata(_props: PageProps<"/pop-ups">, parent: ResolvingMetadata): Promise<Metadata> {
-  return staticPageMetadata(page, parent);
+  return listingPageMetadata(page, parent);
 }
 
 export default function PopUpsPage() {
