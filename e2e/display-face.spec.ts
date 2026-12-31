@@ -111,10 +111,11 @@ test("the cards' meta line is Instrument Sans as written, never in capitals; the
   const meta = card.locator("[data-card-meta]");
   const where = card.locator("[data-card-where]");
   // Shown and read as written (owner decision, 13 Nov 2026): never SAT 16 JAN · 5PM. Two lines (Round 2 §1.5):
-  // when, then location · venue.
+  // when (in a <time>), then venue, suburb and the state, the city's place until the API has it (search spec, 31 Dec 2026).
   await expect(meta).toHaveText("Sat 16 Jan · 5pm");
   expect(await meta.innerText()).toBe("Sat 16 Jan · 5pm");
-  await expect(where).toHaveText("Carlton, VIC · The Conservatory");
+  await expect(meta.locator("time")).toHaveText("Sat 16 Jan · 5pm");
+  await expect(where).toHaveText("The Conservatory, Carlton, VIC");
   for (const line of [meta, where]) {
     expect(await line.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"Instrument Sans", /);
     expect(await line.evaluate((el) => getComputedStyle(el).textTransform)).toBe("none");
