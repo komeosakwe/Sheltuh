@@ -204,6 +204,7 @@ export default function HomeAllEvents({
       {matches.length === 0 ? (
         <div className="mt-8">
           <EmptyState
+            voice
             title={complete ? NO_MATCH : NO_LOADED_MATCH}
             action={
               <div className="flex flex-wrap gap-4">

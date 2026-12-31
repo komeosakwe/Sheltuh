@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import EventResults from "@/components/EventResults";
 import FeedLoading from "@/components/FeedLoading";
-import { useLoadingProgress } from "@/components/ui/ProgressLoader";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, Notice } from "@/components/ui/Section";
 import EventFilterBar, { type PricingFilter } from "@/components/EventFilterBar";
@@ -112,7 +111,6 @@ export default function LiveEventFeed({
   const requestIdRef = useRef(0);
 
   const hasActiveFilters = (!categoryFixed && category !== "all") || (!pricingFixed && pricing !== "all") || onOrAfter !== "";
-  const progress = useLoadingProgress(status === "loading");
   const listRef = useRef<HTMLUListElement>(null);
   const loadMoreRef = useRef<HTMLButtonElement>(null);
   // The cards showing when "Load more" was pressed, to find the first new one. Their ids, not a count: a sold-out
@@ -317,12 +315,12 @@ export default function LiveEventFeed({
       />
 
       {/* Always mounted, so the load's start ("Loading events…") and its result ("Showing 26
-          events", after each Load more too) are announced (see EventFeed); the loader shows the progress. */}
+          events", after each Load more too) are announced (see EventFeed); the skeleton shows the wait. */}
       <p role="status" className="sr-only">
-        {status === "loading" ? "Loading events…" : status === "loaded" && !progress.visible ? summary : ""}
+        {status === "loading" ? "Loading events…" : status === "loaded" ? summary : ""}
       </p>
 
-      {progress.visible && status !== "error" && <FeedLoading percent={progress.percent} done={progress.done} />}
+      {status === "loading" && <FeedLoading />}
 
       {status === "error" && (
         <div className="flex flex-col items-start gap-4">
@@ -335,13 +333,14 @@ export default function LiveEventFeed({
         </div>
       )}
 
-      {status === "loaded" && !progress.visible && (
+      {status === "loaded" && (
         <>
           {/* Not a live region: the status above announces it. */}
           <p className="meta text-muted">{summary}</p>
 
           {cards.length === 0 ? (
             <EmptyState
+              voice
               title={hasActiveFilters || query ? "No events match your filters" : "No events yet"}
               action={
                 hasActiveFilters ? <Button onClick={resetFilters}>Reset filters</Button> : undefined

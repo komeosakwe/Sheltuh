@@ -1,28 +1,26 @@
 import { RESULTS_GRID } from "@/components/EventResults";
 import { EventCardPlaceholder } from "@/components/ui/EventCard";
-import { ProgressLoader } from "@/components/ui/ProgressLoader";
 
 /**
- * An event feed while it loads: the branded loader with its estimated
- * percentage, over the grid's shape (flat placeholders, no shimmer), so the
- * results take the same place when they arrive. The host owns the polite
- * "Loading events…" status.
+ * An event feed while it loads: a flat skeleton (the owner's pick, docs/design/motion.md, "Waiting"): the summary
+ * line's and the grid's shapes in grey, nothing moving and no shimmer, so the results land where the shapes were.
+ * Decorative: the host owns the polite "Loading events…" status.
  */
-export default function FeedLoading({ percent, done }: { percent: number; done: boolean }) {
+const SLOTS = [0, 1, 2, 3, 4, 5, 6, 7];
+
+export default function FeedLoading() {
   return (
-    <div className="flex flex-col gap-6">
-      <ProgressLoader percent={percent} done={done} label="Loading events" />
-      <div aria-hidden="true" className={RESULTS_GRID}>
-        <EventCardPlaceholder />
-        <EventCardPlaceholder />
-        {/* A whole first row: two columns, four from 1024px. */}
-        <div className="hidden lg:block">
-          <EventCardPlaceholder />
-        </div>
-        <div className="hidden lg:block">
-          <EventCardPlaceholder />
-        </div>
+    <>
+      <div aria-hidden="true" data-feed-loading="" className="h-4 w-32 rounded-badge bg-surface" />
+      <div aria-hidden="true" data-feed-loading-grid="" className={RESULTS_GRID}>
+        {/* Two whole rows (two columns, four from 1024px): past the fold, so what follows the feed is already below
+            it and doesn't jump when the results land. */}
+        {SLOTS.map((slot) => (
+          <div key={slot} className={slot >= 4 ? "hidden lg:block" : undefined}>
+            <EventCardPlaceholder />
+          </div>
+        ))}
       </div>
-    </div>
+    </>
   );
 }

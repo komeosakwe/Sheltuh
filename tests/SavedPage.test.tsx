@@ -77,9 +77,12 @@ function live(items: FavouriteEvent[], nextCursor?: string) {
 }
 
 describe("/saved — live", () => {
-  it("auth loading: Loading…, no requests", () => {
+  it("auth loading: the cards' flat shapes and a status line, no requests", () => {
     renderSaved(fakeAuthValue({ status: "loading" }));
-    expect(screen.getByRole("progressbar", { name: "Loading" })).toBeInTheDocument();
+    expect(screen.getByText("Loading your saved events…")).toHaveAttribute("role", "status");
+    expect(document.querySelector("[data-saved-loading]")).toHaveAttribute("aria-hidden", "true");
+    // A flat skeleton (docs/design/motion.md, "Waiting"): no loader, nothing animated.
+    expect(screen.queryByRole("progressbar")).toBeNull();
     expect(api.listFavourites).not.toHaveBeenCalled();
   });
 
@@ -94,8 +97,10 @@ describe("/saved — live", () => {
     api.listFavouriteIds.mockImplementation(() => new Promise(() => {}));
     api.listFavourites.mockImplementation(() => new Promise(() => {}));
     renderSaved();
-    const loading = screen.getByRole("progressbar", { name: "Loading your saved events" });
+    const loading = screen.getByText("Loading your saved events…");
+    expect(loading).toHaveAttribute("role", "status");
     expect(loading.closest("[aria-busy='true']")).not.toBeNull();
+    expect(document.querySelectorAll("[data-saved-loading] > li")).toHaveLength(3);
     expect(api.listFavourites).toHaveBeenCalledWith(expect.any(Function), { limit: 50 });
   });
 

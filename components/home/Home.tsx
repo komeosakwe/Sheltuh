@@ -3,6 +3,7 @@ import CreatorsCard from "./CreatorsCard";
 import HomeEventSections from "./HomeEventSections";
 import { HomeEventsProvider } from "./HomeEventsProvider";
 import HomeSearchSuggestions from "./HomeSearchSuggestions";
+import InkBand from "./InkBand";
 import type { HomeInitial } from "@/lib/home-events";
 
 /** The space above the home's last two sections (40 / 32 / 24, as the event sections: HomeEventSections.tsx's SECTION). */
@@ -26,6 +27,8 @@ export default function Home({ initial }: { initial?: HomeInitial | null }) {
     <HomeEventsProvider initial={initial}>
       <HomeSearchSuggestions />
       <HomeEventSections />
+      {/* An ink band, at the break between the events and the rest (docs/design/motion.md, "Bands"). */}
+      <InkBand className={SECTION_GAP} />
       <div className="page-container pb-16 md:pb-24">
         <CommunitySection className={SECTION_GAP} />
         <CreatorsCard className={SECTION_GAP} />

@@ -156,7 +156,9 @@ export function Panel({
 /**
  * Empty / message state (§6.14): a black rule, the two dots, a big title, a
  * short line and an optional action. `mark={false}` drops the dots (where
- * the state isn't a pause, e.g. a refusal).
+ * the state isn't a pause, e.g. a refusal). `voice`: the title is a short
+ * Bootzy statement and there's no mark (the owner's pick for the empty lists:
+ * no events, nothing saved, no results; docs/design/motion.md, "Empty states").
  */
 export function EmptyState({
   title,
@@ -165,6 +167,7 @@ export function EmptyState({
   headingLevel,
   titleRef,
   mark = true,
+  voice = false,
 }: {
   title: string;
   children?: ReactNode;
@@ -174,17 +177,20 @@ export function EmptyState({
   /** With `headingLevel`: the heading, focusable (tabIndex -1) so focus can be moved to it. */
   titleRef?: Ref<HTMLHeadingElement>;
   mark?: boolean;
+  /** The title in Bootzy, as a statement, with no mark. Short: seven words at most. */
+  voice?: boolean;
 }) {
   const Title = headingLevel === 1 ? "h1" : headingLevel === 2 ? "h2" : null;
+  const titleClass = voice ? "display-m text-balance" : "display-md";
   return (
-    <div className="border-t border-foreground py-12">
-      {mark && <DotsMark size="lg" className="mb-6 text-foreground" />}
+    <div data-empty-voice={voice ? "" : undefined} className="border-t border-foreground py-12">
+      {mark && !voice && <DotsMark size="lg" className="mb-6 text-foreground" />}
       {Title ? (
-        <Title ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="display-md outline-offset-2">
+        <Title ref={titleRef} tabIndex={titleRef ? -1 : undefined} className={`${titleClass} outline-offset-2`}>
           {title}
         </Title>
       ) : (
-        <p className="display-md">{title}</p>
+        <p className={titleClass}>{title}</p>
       )}
       {children && <div className="mt-3 max-w-md text-sm leading-5 text-muted">{children}</div>}
       {action && <div className="mt-6">{action}</div>}

@@ -17,6 +17,7 @@ import type { SheltuhEvent } from "@/lib/types";
 import { useFavourites } from "./FavouritesProvider";
 import SavedEventCard from "./SavedEventCard";
 import { LoadingState } from "@/components/ui/ProgressLoader";
+import SavedLoading from "./SavedLoading";
 import { SAVED_GRID } from "@/components/ui/grids";
 
 /** Saved events per page (the API's most). */
@@ -54,7 +55,7 @@ export default function SavedPageContent() {
   const auth = useOptionalAuth();
 
   if (!favourites || favourites.mode === "demo") return <DemoSaved />;
-  if (!auth || favourites.status === "auth-loading") return <LoadingState text="Loading…" />;
+  if (!auth || favourites.status === "auth-loading") return <SavedLoading />;
   if (favourites.signedOut) {
     return (
       <EmptyState
@@ -86,7 +87,7 @@ function DemoSaved() {
     <>
       <DemoNotice>Saved on this device only.</DemoNotice>
       {!shown ? (
-        <LoadingState text="Loading…" />
+        <SavedLoading />
       ) : (
         <SavedList events={events} now={now} count={favourites?.count ?? 0} />
       )}
@@ -166,11 +167,7 @@ function LiveSaved({ getToken }: { getToken: () => Promise<string> }) {
   }
 
   if (state.status === "loading") {
-    return (
-      <div aria-busy="true" className="min-h-64">
-        <LoadingState text="Loading your saved events…" />
-      </div>
-    );
+    return <SavedLoading />;
   }
 
   if (state.status === "error") {
@@ -387,15 +384,20 @@ function SavedList({
   );
 }
 
-/** Nothing saved (until Latte designs it: the page title, one line and a link to Discover). */
+/** Nothing saved: a Bootzy statement, the one line on how, and the way to Discover (docs/design/motion.md, "Empty states"). */
 function SavedEmpty() {
   return (
-    <p className="body-m">
-      Nothing saved yet. Tap the heart on any event to keep it here.{" "}
-      <Link href="/" className="font-semibold underline underline-offset-4 hover:decoration-2">
-        Discover events
-      </Link>
-    </p>
+    <EmptyState
+      voice
+      title="Nothing saved yet."
+      action={
+        <Link href="/" className="font-semibold underline underline-offset-4 hover:decoration-2">
+          Discover events
+        </Link>
+      }
+    >
+      Tap the heart on any event to keep it here.
+    </EmptyState>
   );
 }
 
