@@ -156,7 +156,7 @@ test.describe("by itself", () => {
 test("signed out, Start hosting goes to the For organisers page; the footer and that page link back", async ({ page }) => {
   await open(page);
   await page.getByRole("link", { name: "Start hosting" }).click();
-  await expect(page).toHaveURL(/\/organisers\/apply$/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/organisers$/, { timeout: 30_000 });
   await expect(page.locator("#main").getByRole("link", { name: "See pricing" })).toHaveAttribute("href", "/pricing");
   await page.getByRole("contentinfo").getByRole("link", { name: "Pricing" }).click();
   await expect(page).toHaveURL(/\/pricing$/, { timeout: 30_000 });

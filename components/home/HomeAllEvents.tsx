@@ -68,7 +68,8 @@ const ANNOUNCE_DELAY_MS = 100;
  * All events (the proposal, redesign PR 3): every upcoming event the home loaded, soonest first
  * (the saved suburb's state first), as a grid of the one EventCard, with the filters the loaded
  * events can answer: Price and Date (FilterDropdown; Distance, Accessibility and Sort are deferred).
- * The category is the chips' above, which set the same filters (`filters` lives in the parent).
+ * `filters` lives in the parent; its category, when one is set, narrows the list too (the home's chips no longer
+ * set one: they open the Australia pages, lib/listing-pages.ts).
  * It shows whole rows of cards (8 from 1280px, 6 from 768px, 4 below), with no paging (Round 2: no
  * "Show more events"): "See all events →" leads to the full list (/events, with the Category and
  * Free filters it shares: seeAllEventsLink), once, at the bottom, where Show more was ("See all in
@@ -94,7 +95,7 @@ export default function HomeAllEvents({
   onFiltersChange,
   className = "",
 }: {
-  /** The section's id: the h2 is `${id}-title`; the chips' aria-controls point at the section. */
+  /** The section's id: the h2 is `${id}-title`. */
   id: string;
   events: SheltuhEvent[];
   /** The trending signals the page has, by event id: a card's real going count comes only from these. */

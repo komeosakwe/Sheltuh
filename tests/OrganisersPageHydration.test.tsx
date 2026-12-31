@@ -45,7 +45,7 @@ describe("/organisers/apply hydrating with the hint", () => {
     );
     const html = renderToString(tree);
     expect(html).toContain('aria-labelledby="organisers-title"');
-    expect(html).toContain('href="/organisers/apply"');
+    expect(html).toContain('href="/organisers"');
     expect(html).not.toContain("Opening your dashboard");
 
     localStorage.setItem("sheltuh:organiser-frame", "u1");

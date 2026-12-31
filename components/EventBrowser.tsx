@@ -26,10 +26,12 @@ interface EventBrowserProps {
   initialCategory?: EventCategory | "all";
   initialPricing?: PricingFilter;
   /**
-   * The page is one category's (/whats-on/[category]): initialCategory stays the filter, the Category field
+   * The page is one category's (an Australia page, /art): initialCategory stays the filter, the Category field
    * isn't shown and "Reset filters" keeps it.
    */
   categoryFixed?: boolean;
+  /** The same for initialPricing (/free): no Price field, and "Reset filters" keeps it. */
+  pricingFixed?: boolean;
   /**
    * Receives the results sentence ("Showing 5 of 8 events") whenever it
    * changes, for the host's persistent status region to announce. The visible
@@ -52,6 +54,12 @@ function matchesQuery(event: SheltuhEvent, query: string) {
   );
 }
 
+/** Whether `event` passes the Price filter. An event with no ticket types yet is neither free nor paid. */
+function matchesPricing(event: SheltuhEvent, pricing: PricingFilter): boolean {
+  if (pricing === "all") return true;
+  return pricing === "free" ? isFreeEvent(event) : isPaidEvent(event);
+}
+
 export default function EventBrowser({
   events,
   categories,
@@ -60,6 +68,7 @@ export default function EventBrowser({
   initialCategory = "all",
   initialPricing = "all",
   categoryFixed = false,
+  pricingFixed = false,
   onSummaryChange,
   now,
 }: EventBrowserProps) {
@@ -75,11 +84,7 @@ export default function EventBrowser({
     return events
       .filter((event) => matchesQuery(event, query))
       .filter((event) => category === "all" || event.category === category)
-      .filter((event) => {
-        if (pricing === "all") return true;
-        // An event with no ticket types yet is neither free nor paid.
-        return pricing === "free" ? isFreeEvent(event) : isPaidEvent(event);
-      })
+      .filter((event) => matchesPricing(event, pricing))
       // Each event's own local date, as the live feed's onOrAfter reads it.
       .filter((event) => onOrAfter === "" || formatEventDateKey(event.startsAt, eventZone(event.timeZone)) >= onOrAfter)
       // Soonest first; ended events (the feed's last 2 weeks) keep the order they came in, after the rest.
@@ -90,9 +95,11 @@ export default function EventBrowser({
       });
   }, [nowMs, events, query, category, pricing, onOrAfter]);
 
-  const hasActiveFilters = (!categoryFixed && category !== "all") || pricing !== "all" || onOrAfter !== "";
-  // A category's page counts that category's events only.
-  const total = categoryFixed ? events.filter((event) => event.category === category).length : events.length;
+  const hasActiveFilters = (!categoryFixed && category !== "all") || (!pricingFixed && pricing !== "all") || onOrAfter !== "";
+  // An Australia page counts its own events only (that category's, or the free ones).
+  const total = events.filter(
+    (event) => (!categoryFixed || event.category === category) && (!pricingFixed || matchesPricing(event, pricing)),
+  ).length;
   const summary = `Showing ${filteredEvents.length} of ${total} events`;
 
   useEffect(() => {
@@ -101,7 +108,7 @@ export default function EventBrowser({
 
   function resetFilters() {
     if (!categoryFixed) setCategory("all");
-    setPricing("all");
+    if (!pricingFixed) setPricing("all");
     setOnOrAfter("");
   }
 
@@ -110,6 +117,7 @@ export default function EventBrowser({
       <EventFilterBar
         categories={categories}
         showCategory={!categoryFixed}
+        showPricing={!pricingFixed}
         category={category}
         onCategoryChange={setCategory}
         pricing={pricing}

@@ -12,9 +12,9 @@ import { useProfile } from "@/lib/auth/useProfile";
 import { rememberFramed, useFramedHint } from "@/lib/organiser-frame-hint";
 import {
   isKnownOrganiser,
-  ORGANISERS_HREF,
   OVERVIEW_HREF,
   organisersHref,
+  organisersPageCurrent,
   type OrganiserLoad,
 } from "@/lib/organiser-nav";
 
@@ -76,11 +76,12 @@ export interface NavAccount {
   /** Where the header's and the drawer's For organisers goes: /dashboard for a known organiser, else the For organisers page. */
   organisersHref: string;
   /**
-   * aria-current for For organisers: only when it goes to the For organisers page and that's the page.
+   * aria-current for For organisers: only when it goes to the For organisers page, and that page ("page") or the
+   * application ("true") is open (organisersPageCurrent).
    * Never when it goes to /dashboard: there the avatar (and the drawer's Your events) already marks
    * the place, and two current links for one place would read and look doubled.
    */
-  organisersCurrent: "page" | undefined;
+  organisersCurrent: "page" | "true" | undefined;
   /** The page is one of the avatar menu's: the header's avatar keeps its dots. */
   avatarCurrent: boolean;
 }
@@ -164,7 +165,7 @@ function useLoadNavAccount(): NavAccount {
     organiser: record,
     knownOrganiser,
     organisersHref: organisersHref(knownOrganiser),
-    organisersCurrent: knownOrganiser ? undefined : current(ORGANISERS_HREF),
+    organisersCurrent: knownOrganiser ? undefined : organisersPageCurrent(pathname),
     avatarCurrent: AVATAR_MENU_PAGES.some((href) => current(href) === "page") || current(profileHref) === "page",
   };
 }

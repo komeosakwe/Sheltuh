@@ -8,9 +8,10 @@ import { START_EYEBROW, START_ID, START_TITLE_ID } from "./organisers-content";
 /**
  * /organisers/apply, the For organisers page (redesign PR 6; the owner's mock): the hero, Create /
  * Reach / Grow, the four steps, Why Sheltüh? and the Start organising panel, which holds the
- * application itself (ApplyPageContent: sign in, the form, its status). Every "For organisers"
- * link lands here; an approved organiser still goes straight on to /dashboard (the site's own
- * nav links there directly; OpeningDashboard covers the page while they're sent on).
+ * application itself (ApplyPageContent: sign in, the form, its status). Links that mean "apply" land
+ * here (/organisers's "Create your event" among them); the site's For organisers links go to
+ * /organisers. An approved organiser still goes straight on to /dashboard (the site's own nav
+ * links there directly; OpeningDashboard covers the page while they're sent on).
  */
 export default function OrganisersPage() {
   return (

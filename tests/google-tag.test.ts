@@ -7,6 +7,8 @@ import {
   googleTagCheckoutStarted,
   googleTagId,
   googleTagMayLoadForOrder,
+  googleTagOrganiserApplicationSubmitted,
+  googleTagOrganiserCtaClick,
   googleTagPageLocation,
   isGoogleTagPath,
   purchaseEvent,
@@ -86,8 +88,18 @@ describe("isGoogleTagPath: public pages only", () => {
     "/terms",
     "/purchase-terms",
     "/refunds",
+    "/organisers",
+    "/organisers/",
     "/organisers/apply",
     "/organisers/org-123",
+    // The Australia pages (lib/listing-pages.ts): fixed addresses, nothing personal in them.
+    "/fashion",
+    "/art",
+    "/live-music",
+    "/pop-ups",
+    "/third-spaces",
+    "/free",
+    "/free/",
   ])("loads on %s", (path) => expect(isGoogleTagPath(path)).toBe(true));
 
   it.each([
@@ -124,6 +136,11 @@ describe("isGoogleTagPath: public pages only", () => {
     "/checkout/success",
     "/events/neon-static/story-card",
     "/somewhere-new",
+    // Only the exact pages: nothing under them, and not the old addresses (they redirect).
+    "/art/anything",
+    "/free/abc",
+    "/whats-on",
+    "/whats-on/art",
   ])("never on %s", (path) => expect(isGoogleTagPath(path)).toBe(false));
 });
 
@@ -260,6 +277,28 @@ describe("in the browser", () => {
     vi.stubGlobal("navigator", { ...navigator, globalPrivacyControl: true });
     googleTagCheckoutStarted(checkout, event, 2, false);
     expect(reportGooglePurchase(ORDER_ID, PAID)).toBe(false);
+    googleTagOrganiserCtaClick("hero");
+    googleTagOrganiserApplicationSubmitted(false);
+    expect((window as DataLayerWindow).dataLayer).toBeUndefined();
+  });
+
+  it("the For organisers funnel: which button, and that an application went in, with nothing about who", () => {
+    googleTagOrganiserCtaClick("hero");
+    googleTagOrganiserCtaClick("end");
+    googleTagOrganiserApplicationSubmitted(false);
+    googleTagOrganiserApplicationSubmitted(true);
+    expect(layer()).toEqual([
+      { event: "organiser_cta_click", cta_location: "hero" },
+      { event: "organiser_cta_click", cta_location: "end" },
+      { event: "organiser_application_submitted", resubmitted: false },
+      { event: "organiser_application_submitted", resubmitted: true },
+    ]);
+  });
+
+  it("the For organisers funnel pushes nothing unless configured", () => {
+    vi.stubEnv("NEXT_PUBLIC_GTM_ID", "");
+    googleTagOrganiserCtaClick("hero");
+    googleTagOrganiserApplicationSubmitted(false);
     expect((window as DataLayerWindow).dataLayer).toBeUndefined();
   });
 });

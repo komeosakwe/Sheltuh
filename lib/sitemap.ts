@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { CATEGORY_PAGE_PATHS } from "./category-pages";
+import { LISTING_PAGE_PATHS } from "./listing-pages";
 import { absoluteUrl } from "./share-metadata";
 
 /**
@@ -7,8 +7,8 @@ import { absoluteUrl } from "./share-metadata";
  * about. Pure functions; the live reads are in lib/server/sitemap.ts.
  *
  * Only pages anyone can open signed out, each at its canonical address: the
- * home page, the listings, the static pages, each offered category's page
- * (lib/category-pages.ts), every published event that hasn't ended, and every
+ * home page, the listings, the static pages, each Australia page (/art, /free:
+ * lib/listing-pages.ts), every published event that hasn't ended, and every
  * approved organiser with a published event. Never an account,
  * dashboard, admin, checkout or emailed-link page (lib/robots.ts keeps those
  * out of crawling too), and never search results or sign-in forms.
@@ -22,6 +22,7 @@ export const SITEMAP_STATIC_PATHS = [
   "/community",
   "/about",
   "/pricing",
+  "/organisers",
   "/organisers/apply",
   "/help",
   "/refunds",
@@ -58,7 +59,7 @@ export function buildSitemap(origin: string | undefined, entries: SitemapEntries
   });
   return [
     ...SITEMAP_STATIC_PATHS.map((path) => page(path)),
-    ...CATEGORY_PAGE_PATHS.map((path) => page(path)),
+    ...LISTING_PAGE_PATHS.map((path) => page(path)),
     ...entries.events.map(({ key, lastModified }) => page(`/events/${encodeURIComponent(key)}`, lastModified)),
     ...entries.organisers.map(({ key, lastModified }) => page(`/organisers/${encodeURIComponent(key)}`, lastModified)),
   ];

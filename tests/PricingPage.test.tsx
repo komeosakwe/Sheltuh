@@ -43,14 +43,14 @@ const panel = (plan: "pro" | "enterprise") => {
 const turn = (times = 1) => act(() => vi.advanceTimersByTime(PLAN_TURN_MS * times));
 
 describe("/pricing", () => {
-  it("has one h1, the ticket fee lib/fees.ts charges, and Start hosting to the host start flow", () => {
+  it("has one h1, the ticket fee lib/fees.ts charges, and Start hosting to the For organisers page", () => {
     render(<PricingRoute />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     const title = screen.getByRole("heading", { level: 1, name: "Host for free." });
     const hero = title.parentElement;
     if (!hero) throw new Error("no hero");
     expect(hero).toHaveTextContent(`${describeBookingFeeShort()} per paid ticket.No fee on free tickets.`);
-    expect(within(hero).getByRole("link", { name: "Start hosting" })).toHaveAttribute("href", "/organisers/apply");
+    expect(within(hero).getByRole("link", { name: "Start hosting" })).toHaveAttribute("href", "/organisers");
     expect(screen.getByRole("heading", { level: 2, name: "Compare the features" })).toBeInTheDocument();
   });
 
@@ -228,7 +228,7 @@ describe("/pricing", () => {
       { params: Promise.resolve({}), searchParams: Promise.resolve({}) },
       Promise.resolve({}) as Parameters<typeof generateMetadata>[1],
     );
-    expect(metadata.title).toBe("Pricing for hosts — Sheltüh");
+    expect(metadata.title).toBe("Event Ticketing Fees & Pricing | Sheltüh");
     expect(metadata.alternates).toEqual({ canonical: "https://sheltuh.test/pricing" });
     expect(metadata.description).toContain(describeBookingFeeShort());
   });

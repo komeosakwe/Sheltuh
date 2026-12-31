@@ -14,6 +14,7 @@ import Wordmark from "@/components/brand/Wordmark";
 import HomeLogoLink from "@/components/HomeLogoLink";
 import { useNavAccount } from "@/components/nav/useNavAccount";
 import SearchBar from "@/components/SearchBar";
+import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
 import { useSuggestedEvents } from "@/lib/suggested-events";
 
 const MENU_ID = "site-menu";
@@ -132,11 +133,12 @@ export default function Nav() {
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
-  // The page itself, or (Discover) the section: What's on and every event's page belong to Discover.
+  // The page itself, or (Discover) the section: /events, the Australia pages (/art, /free) and every event's page
+  // belong to Discover.
   const current = (href: string): "page" | "true" | undefined =>
     isActive(href)
       ? "page"
-      : href === "/" && pathname.startsWith("/events")
+      : href === "/" && (pathname.startsWith("/events") || LISTING_PAGE_PATHS.includes(pathname))
         ? "true"
         : undefined;
 

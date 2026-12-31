@@ -35,7 +35,7 @@ function fixtures(): PublicEvent[] {
     organiserName: "MONTE",
     // One photo for every event, as when an organiser reuses it.
     imageUrl: `/api/events/${photoId(0)}/image?v=1761000000`,
-    ticketTypes: [{ id: `ga-${i}`, name: "General admission", priceCents: 2400, feePolicy: "buyer-pays" as const, quantityAvailable: 100 }],
+    ticketTypes: [{ id: `ga-${i}`, name: "General admission", priceCents: 1500, feePolicy: "buyer-pays" as const, quantityAvailable: 100 }],
     ticketingMode: "sheltuh" as const,
     externalFree: false,
     externalProvider: null,
@@ -59,7 +59,8 @@ async function mockApi(page: Page, { status = 200, ready }: { status?: number; r
 const allEvents = (page: Page) => page.getByRole("region", { name: "All events" });
 const firstCard = (page: Page) => allEvents(page).locator("[data-event-card]").first().locator("[data-card-media]");
 /** Renders every card again, with the same events in it (they're all Music: live-music). */
-const rerenderCards = (page: Page) => page.getByRole("button", { name: "Music", exact: true }).first().dispatchEvent("click");
+// A filter every fixture passes (A$15, all-inclusive under A$25): the cards render again without being replaced.
+const rerenderCards = (page: Page) => allEvents(page).getByLabel("Price").selectOption("under25");
 const photoState = (img: Locator) => img.evaluate((el: HTMLImageElement) => ({ complete: el.complete, width: el.naturalWidth }));
 
 for (const viewport of [

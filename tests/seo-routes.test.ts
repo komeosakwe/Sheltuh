@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import robots from "@/app/robots";
 import sitemap, { revalidate } from "@/app/sitemap";
-import { CATEGORY_PAGE_PATHS } from "@/lib/category-pages";
+import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
 import { getUpcomingEvents } from "@/lib/data";
 import { buildRobots, ROBOTS_ALLOW_API, ROBOTS_DISALLOW } from "@/lib/robots";
 import { buildSitemap, SITEMAP_STATIC_PATHS } from "@/lib/sitemap";
@@ -39,7 +39,7 @@ function allowed(target: string): boolean {
 
 describe("robots.txt", () => {
   it("lets crawlers read the public pages", () => {
-    for (const page of ["/", "/events", "/events/neon-static", "/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", "/organisers/apply", "/map", "/community", "/about", "/pricing", "/help", "/privacy", "/terms", "/purchase-terms", "/refunds", "/sitemap.xml"]) {
+    for (const page of ["/", "/events", "/events/neon-static", "/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", "/organisers", "/organisers/apply", "/map", "/community", "/about", "/pricing", "/help", "/privacy", "/terms", "/purchase-terms", "/refunds", "/sitemap.xml"]) {
       expect(allowed(page), page).toBe(true);
     }
   });
@@ -145,18 +145,22 @@ describe("robots.txt", () => {
 });
 
 describe("sitemap.xml", () => {
-  it("lists the static pages, the category pages, then events and organisers, each at its canonical address", () => {
+  it("lists the static pages, the Australia pages, then events and organisers, each at its canonical address", () => {
     const built = buildSitemap(ORIGIN, {
       events: [{ key: "neon-static", lastModified: "2027-01-02T03:04:05.000Z" }, { key: "open-studio" }],
       organisers: [{ key: "8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", lastModified: "2026-12-01T00:00:00.000Z" }],
     });
     expect(built).toEqual([
       ...SITEMAP_STATIC_PATHS.map((page) => ({ url: `https://sheltuh.test${page}` })),
-      ...["fashion", "art", "music", "pop-ups", "third-spaces"].map((slug) => ({ url: `https://sheltuh.test/whats-on/${slug}` })),
+      ...["fashion", "art", "live-music", "pop-ups", "third-spaces", "free"].map((slug) => ({ url: `https://sheltuh.test/${slug}` })),
       { url: "https://sheltuh.test/events/neon-static", lastModified: "2027-01-02T03:04:05.000Z" },
       { url: "https://sheltuh.test/events/open-studio" },
       { url: "https://sheltuh.test/organisers/8c4f6f8e-0d5b-4a51-9a3e-2f6f0b0d1a11", lastModified: "2026-12-01T00:00:00.000Z" },
     ]);
+  });
+
+  it("lists the For organisers page and its application", () => {
+    expect(SITEMAP_STATIC_PATHS).toEqual(expect.arrayContaining(["/organisers", "/organisers/apply"]));
   });
 
   it("every static page is a real page, crawlable, and none is a private one", () => {
@@ -168,9 +172,11 @@ describe("sitemap.xml", () => {
     }
   });
 
-  it("every category page is crawlable and served by the category route", () => {
-    expect(existsSync(path.join(root, "app", "whats-on", "[category]", "page.tsx"))).toBe(true);
-    for (const page of CATEGORY_PAGE_PATHS) expect(allowed(page), page).toBe(true);
+  it("every Australia page is a real page of its own, and crawlable", () => {
+    for (const page of LISTING_PAGE_PATHS) {
+      expect(existsSync(path.join(root, "app", page, "page.tsx")), page).toBe(true);
+      expect(allowed(page), page).toBe(true);
+    }
   });
 
   it("is empty without a configured origin: a sitemap can't hold relative addresses", () => {
@@ -190,7 +196,9 @@ describe("sitemap.xml", () => {
     const upcoming = await getUpcomingEvents();
     expect(upcoming.length).toBeGreaterThan(0);
     expect(urls.slice(0, SITEMAP_STATIC_PATHS.length)).toEqual(SITEMAP_STATIC_PATHS.map((page) => `${ORIGIN}${page}`));
-    expect(urls.filter((url) => url.startsWith(`${ORIGIN}/whats-on/`))).toEqual(CATEGORY_PAGE_PATHS.map((page) => `${ORIGIN}${page}`));
+    expect(urls.slice(SITEMAP_STATIC_PATHS.length, SITEMAP_STATIC_PATHS.length + LISTING_PAGE_PATHS.length)).toEqual(
+      LISTING_PAGE_PATHS.map((page) => `${ORIGIN}${page}`),
+    );
     expect(urls.filter((url) => url.startsWith(`${ORIGIN}/events/`))).toEqual(upcoming.map((event) => `${ORIGIN}/events/${event.slug}`));
     expect(urls.filter((url) => /\/organisers\/(?!apply$)/.test(url)).length).toBeGreaterThan(0);
     expect(new Set(urls).size).toBe(urls.length);
