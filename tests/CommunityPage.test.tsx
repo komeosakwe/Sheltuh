@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CommunityPage from "@/components/community/CommunityPage";
-import { COMMUNITY_COLLAGE, COMMUNITY_LEDE, LOCAL_DISCOVERY } from "@/components/community/community-content";
+import { COMMUNITY_COLLAGE, COMMUNITY_LEDE, LOCAL_DISCOVERY, SCENES_PHOTO } from "@/components/community/community-content";
 import { cityScenes } from "@/lib/community";
 import { getUpcomingEvents } from "@/lib/data";
 import { bySoonest } from "@/lib/home-sections";
@@ -107,8 +107,11 @@ describe("/community (demo)", () => {
     // Each photo once (the audit flagged repeats), in two rows.
     expect(new Set(srcs).size).toBe(srcs.length);
     expect(collage?.children).toHaveLength(2);
-    // Only the licensed photos (public/events, public/home/people), never the proposal's.
-    for (const src of srcs) expect(src).toMatch(/\/(events\/[a-z-]+\.(jpg|webp)|home\/people\/person-\d\.webp)/);
+    // Only the licensed photos (public/events, public/home/people) and the owner's own (public/brand/owner-collage-*),
+    // never the proposal's.
+    for (const src of srcs) expect(src).toMatch(/\/(events\/[a-z-]+\.(jpg|webp)|home\/people\/person-\d\.webp|brand\/owner-collage-[a-z-]+\.webp)/);
+    // All four of the owner's event photos, once each (public/events/README.md, "Brand photos").
+    expect(srcs.filter((src) => src.includes("/brand/owner-collage-"))).toHaveLength(4);
     for (const img of collage?.querySelectorAll("img") ?? []) expect(img).toHaveAttribute("alt", "");
     // Round 2: never grey boxes while they load. Each loads at once (all above the fold), on a
     // blurred placeholder of its own (a tiny data URL), and none uses the deprecated priority's preload.
@@ -154,6 +157,11 @@ describe("/community (demo)", () => {
     localStorage.setItem("sheltuh:near:v1", JSON.stringify({ suburb: "Fitzroy", state: "VIC" }));
     await renderPage();
     const section = screen.getByRole("region", { name: "Scenes by city" });
+    // The owner's crowd photo leads it, decorative.
+    const lead = section.querySelector("[aria-hidden='true'] img");
+    expect(decodeURIComponent(lead?.getAttribute("src") ?? "")).toContain(SCENES_PHOTO.src);
+    expect(SCENES_PHOTO.src).toBe("/brand/owner-crowd-circle-scenes.webp");
+    expect(lead).toHaveAttribute("alt", "");
     const links = within(section).getAllByRole("link");
     const { scenes: all, allPlaced } = cityScenes(await getUpcomingEvents(NOW), (e) => e.coordinates ?? null);
     expect(allPlaced).toBe(true);
