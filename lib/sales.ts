@@ -167,6 +167,12 @@ export interface SalesCard extends SalesPerson {
   account: SalesAccount | null;
   /** On the board, `notes` is only the start of them. Their record has them whole. */
   notesCut?: true;
+  /**
+   * Who added them (their user id); null once that account is gone, and for
+   * someone added before it was kept. Someone with only the sales role deletes,
+   * or marks do not contact, only people it added (the API refuses the rest).
+   */
+  createdBy?: string | null;
 }
 
 export interface SalesLogEntry {
@@ -264,6 +270,12 @@ export interface SalesFound {
   org: string;
   track: SalesTrack;
   summary: string;
+  /**
+   * The mailbox they were found in, for an admin, who sees every mailbox's
+   * offers; null when that isn't known. Left out for someone with only the
+   * sales role, who sees only those from mailboxes it linked.
+   */
+  foundIn?: string | null;
 }
 
 export interface SalesMailStatus {

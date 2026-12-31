@@ -17,6 +17,7 @@ import {
   type SalesPersonInput,
 } from "@/lib/sales";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
+import { useMayRemove } from "../sales-access";
 import { useTyped, type OnTyped } from "./SalesDiscard";
 import SalesField, { fieldProps } from "./SalesField";
 import { DayChoices } from "./sales-parts";
@@ -155,6 +156,8 @@ const reasonOf = ({ stage, closeReason, closeNote, doNotContact }: SalesCard): R
 function CloseForm({ person, today, save, onMoved, onUnsaved, onTyped, onBack }: MoveProps & { onBack: (() => void) | null }) {
   const already = person.stage === "closed";
   const [reason, setReason] = useState<Reason>(() => reasonOf(person));
+  // "They asked us to stop" marks them do not contact: the sales role does that only to people it added. Kept when it's what they already are.
+  const mayStop = useMayRemove(person) || reasonOf(person) === "stopped";
   const [askAgainOn, setAskAgainOn] = useState(person.askAgainOn ?? "");
   const [closeNote, setCloseNote] = useState(reason === "other" ? person.closeNote : "");
   const [errors, setErrors] = useState<{ reason?: string; day?: string; note?: string }>({});
@@ -204,7 +207,7 @@ function CloseForm({ person, today, save, onMoved, onUnsaved, onTyped, onBack }:
     <form ref={formRef} noValidate onSubmit={submit} className="flex flex-col gap-4">
       <fieldset className="flex flex-col" aria-describedby={errors.reason ? "sales-reason-error" : undefined}>
         <legend className="sr-only">Reason</legend>
-        {([...REASONS, "stopped"] as const).map((value) => (
+        {[...REASONS, ...(mayStop ? (["stopped"] as const) : [])].map((value) => (
           <div key={value} className="flex flex-col">
             <label className={`flex min-h-12 cursor-pointer items-center gap-3 ${T.bodyM}`}>
               <input

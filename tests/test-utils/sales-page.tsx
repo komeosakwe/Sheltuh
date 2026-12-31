@@ -59,13 +59,13 @@ export function stubBrowser({ width = 1440 }: { width?: number } = {}) {
 }
 
 /** Opens the page at a view: "?view=pipeline". */
-export async function showSales(query = "") {
+export async function showSales(query = "", auth = fakeAuthValue({ isAdmin: true })) {
   // The last test's page may still be going back from what it had open.
   await settle();
   window.history.replaceState(null, "", `/admin/sales${query}`);
   const view = await act(async () =>
     render(
-      <FakeAuthProvider value={fakeAuthValue({ isAdmin: true })}>
+      <FakeAuthProvider value={auth}>
         <SalesCrm />
       </FakeAuthProvider>,
     ),

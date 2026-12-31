@@ -1558,6 +1558,31 @@ describe("whose emails each mailbox is searched for: by who added them (searched
     expect(await searched()).toEqual([`${SALES_BOX} c@night.test`, `${US} b@night.test`]);
   });
 
+  it("an account on the team without a confirmed email is off it, as on the board: its mailbox isn't opened, nor its people read", async () => {
+    const unconfirmed = await api.signUp({ sales: true, email: "sam.wu@sheltuh.test" });
+    await connectAs(unconfirmed.token, "sam@sheltuh.test");
+    await connectAs(admin.token, US);
+    await addAs(unconfirmed.token, "c@night.test");
+    await addAs(admin.token, "a@night.test");
+    google.mails = mailWith("a@night.test", "c@night.test");
+    const tokenCalls = () => google.calls.filter(({ url }) => new URL(url).pathname === "/token").length;
+    await api.db.query(`update auth.users set email_confirmed_at = null where id = $1`, [unconfirmed.userId]);
+    // Not on the board's team either.
+    expect((await api.call(adminGetSalesCrm, { token: admin.token })).body.admins.map(({ id }: { id: string }) => id)).not.toContain(unconfirmed.userId);
+
+    const before = tokenCalls();
+    expect(await run()).toMatchObject({ mailboxes: 1, failed: 0 });
+    // Only the admin's mailbox was opened, and only for whom the admin added.
+    expect(tokenCalls() - before).toBe(1);
+    expect(await searched()).toEqual([`${US} a@night.test`]);
+    expect(askedAbout("c@night.test")).toBe(false);
+
+    // Confirmed, it's on the team again: both are read.
+    await api.db.query(`update auth.users set email_confirmed_at = now() where id = $1`, [unconfirmed.userId]);
+    expect(await run()).toMatchObject({ mailboxes: 2, failed: 0 });
+    expect(await searched()).toEqual([`${US} a@night.test`, "sam@sheltuh.test c@night.test"]);
+  });
+
   it("a reply waiting to be sorted isn't sorted once who added them has left the team", async () => {
     const otherAdmin = await signUpAdmin(api);
     await addAs(otherAdmin.token, "b@night.test");
@@ -1590,6 +1615,19 @@ describe("whose emails each mailbox is searched for: by who added them (searched
     const all = await offers(admin.token);
     expect([...all.keys()].sort()).toEqual(["kim@brew.test", "lee@cafe.test"]);
     expect([...(await offers(sales.token)).keys()]).toEqual(["lee@cafe.test"]);
+    // An admin is told which mailbox each came from; the sales account, which sees only its own, isn't sent it.
+    const foundIn = async (token: string) =>
+      ((await api.call(adminGetSalesCrm, { token })).body.mail.found as { email: string; foundIn?: string | null }[])
+        .map(({ email, ...offer }) => [email, "foundIn" in offer ? offer.foundIn : "left out"])
+        .sort();
+    expect(await foundIn(admin.token)).toEqual([
+      ["kim@brew.test", US],
+      ["lee@cafe.test", SALES_BOX],
+    ]);
+    expect(await foundIn(sales.token)).toEqual([["lee@cafe.test", "left out"]]);
+    // One from before the mailbox was kept: not known.
+    await api.db.query(`update private.sales_found set mailbox_id = null where email = 'kim@brew.test'`);
+    expect((await foundIn(admin.token))[0]).toEqual(["kim@brew.test", null]);
 
     const answer = (token: string, foundId: string, track: string | null) =>
       api.call(adminAnswerSalesFound, { token, method: "POST", params: { foundId }, body: { track } });

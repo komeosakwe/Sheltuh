@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { linkHref, phoneHref } from "@/components/admin/sales/sales-text";
 import { ApiError } from "@/lib/api/client";
 import type { SalesAccount, SalesCard, SalesRecord } from "@/lib/sales";
+import { fakeAuthValue } from "./test-utils/fakeAuth";
 import { salesEntry } from "./test-utils/sales";
 import { at, crmOf, logged, NOW, press, replied, settle, showSales, someone, stubBrowser, toast, tried, type } from "./test-utils/sales-page";
 
@@ -666,6 +667,39 @@ describe("details", () => {
     expect(api.deleteSalesPerson).toHaveBeenCalledWith("Art Club", expect.any(Function));
     await toast("Deleted.");
     expect(screen.queryByText("Art Club")).toBeNull();
+  });
+
+  it("for the sales role, offers Delete and do not contact only on someone it added (the API refuses the rest)", async () => {
+    const SALES = fakeAuthValue({ userId: "me", isSales: true });
+    const open = async (who: SalesCard) => {
+      cleanup();
+      person = who;
+      history = { log: [], moves: [], marks: [] };
+      api.getSalesCrm.mockImplementation(async () => crmOf([person]));
+      await showSales("?view=list", SALES);
+      await press(who.org);
+    };
+    const stopButton = () => screen.queryByRole("button", { name: "They asked us to stop" });
+    const offered = async () => {
+      const inWhatHappened = stopButton() !== null;
+      await press("Edit details");
+      const inDetails = [screen.queryByLabelText("They asked us not to contact them") !== null, screen.queryByRole("button", { name: "Delete" }) !== null];
+      await press("Cancel");
+      await press("Move");
+      await press(/^Closed/);
+      const inMove = screen.queryByRole("radio", { name: "They asked us to stop" }) !== null;
+      return [inWhatHappened, ...inDetails, inMove];
+    };
+    for (const createdBy of ["other", null, undefined]) {
+      await open({ ...LATER, createdBy });
+      expect([createdBy, await offered()]).toEqual([createdBy, [false, false, false, false]]);
+    }
+    await open({ ...LATER, createdBy: "me" });
+    expect(await offered()).toEqual([true, true, true, true]);
+    // An admin has them on anyone.
+    cleanup();
+    await record({ ...LATER, createdBy: "other" });
+    expect(await offered()).toEqual([true, true, true, true]);
   });
 
   it("links only what's plainly a website or a handle", () => {

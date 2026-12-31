@@ -55,6 +55,14 @@ export const DO_NOT_CONTACT = "They asked us not to contact them.";
  */
 export const NOT_YOUR_PERSON = "Only an admin, or whoever added this person, can give them a new email address.";
 
+/**
+ * Deleting someone, and marking them do not contact (or undoing it), can't be
+ * taken back by whoever comes next: someone with only the sales role does
+ * either only to people it added. An admin, to anyone.
+ */
+export const NOT_YOURS_TO_DELETE = "Only an admin, or whoever added this person, can delete them.";
+export const NOT_YOURS_TO_MARK = "Only an admin, or whoever added this person, can mark them do not contact or undo it.";
+
 /** Refuses (403) a new address on this person from someone else with only the sales role. */
 export async function mayGiveAddress(db: Db, caller: Caller, personId: string): Promise<void> {
   if (caller.isAdmin) return;
@@ -336,7 +344,8 @@ function completeChanges(before: SalesCard, given: Partial<SalesPersonInput>): P
  * as stopped. The database sees to all of these as it saves. An owner must be
  * on the sales team (an admin or the sales role) and a linked organiser approved.
  * Only an admin links an organiser account (403), and only an admin or whoever
- * added them gives them a new main address (403; clearing it is anyone's).
+ * added them gives them a new main address (403; clearing it is anyone's), or
+ * marks them do not contact or unmarks them (403).
  */
 export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPipeline(async (req, { personId }, { db, verifyAccessToken }) => {
   const admin = await requireSalesOrAdmin(req, verifyAccessToken);
@@ -359,6 +368,10 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
   if (notesUnseen && changes.notes !== before.notes && [...before.notes].length > BOARD_NOTES) throw changed();
   if (changes.ownerId && changes.ownerId !== before.ownerId && !(await isSalesTeam(db, changes.ownerId))) fail({ ownerId: ID_FIELDS.ownerId });
   if (changes.email && changes.email !== before.email) await mayGiveAddress(db, admin, before.id);
+  // created_by is never changed, only cleared when that account is deleted: what was read is still so.
+  if (changes.doNotContact !== undefined && changes.doNotContact !== before.doNotContact && !admin.isAdmin && before.createdBy !== admin.userId) {
+    throw new HttpError(403, NOT_YOURS_TO_MARK, { doNotContact: NOT_YOURS_TO_MARK });
+  }
   if (changes.organiserId && changes.organiserId !== before.organiserId) {
     if (!admin.isAdmin) throw new HttpError(403, ADMIN_LINKS, { organiserId: ADMIN_LINKS });
     const approved = await db.query(`select 1 from public.organisers where id = $1 and status = 'approved'`, [changes.organiserId]);
@@ -405,11 +418,17 @@ export const adminUpdateSalesPerson: Handler<{ personId: string }> = withSalesPi
  * of their address stays, and of their phone if they asked us to stop: enough
  * not to offer them again, or let either be used again if they asked. Before the migration nothing can be kept, so
  * someone who asked us to stop isn't deleted: 409. Who deleted them is kept
- * (private.sales_people_history), once 20270106000000 is applied.
+ * (private.sales_people_history), once 20270106000000 is applied. Someone with
+ * only the sales role deletes only people it added (403 for anyone else's).
  */
 export const adminDeleteSalesPerson: Handler<{ personId: string }> = async (req, { personId }, { db, verifyAccessToken }) => {
   const caller = await requireSalesOrAdmin(req, verifyAccessToken);
   if (!isUuid(personId)) return noContentPrivate();
+  if (!caller.isAdmin) {
+    // created_by is never changed, only cleared when that account is deleted.
+    const [person] = await db.query<{ mine: boolean }>(`select created_by is not distinct from $2::uuid as mine from private.sales_people where id = $1`, [personId, caller.userId]);
+    if (person && !person.mine) throw new HttpError(403, NOT_YOURS_TO_DELETE);
+  }
   try {
     await deleteSalesPerson(db, personId, caller.userId);
   } catch (err) {

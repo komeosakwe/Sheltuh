@@ -106,6 +106,14 @@ describe("sales emails on the page", () => {
     expect(screen.getByText(/^Gmail last checked 12:00\s?pm$/)).toBeTruthy();
   });
 
+  it("says which mailbox an offer was found in when the API says so (an admin's view)", async () => {
+    show({ mailboxes: [BOX], found: [{ ...FOUND, foundIn: "dana@sheltuh.test" }, { ...FOUND, id: "f2", org: "Pipes", foundIn: null }, { ...FOUND, id: "f3", org: "Last" }] });
+    await press("3 found in Gmail");
+    const offer = (name: string) => screen.getByRole("heading", { name }).closest("li")!;
+    expect(offer("Brew Co").textContent).toContain("Found in dana@sheltuh.test");
+    for (const name of ["Pipes", "Last"]) expect(offer(name).textContent).not.toContain("Found in");
+  });
+
   it("adds someone Claude found, or leaves them out", async () => {
     show({ mailboxes: [BOX], found: [{ ...FOUND, id: "f0", org: "Trams" }, FOUND, { ...FOUND, id: "f2", org: "Pipes" }, { ...FOUND, id: "f3", org: "Last" }] });
     await press("4 found in Gmail");

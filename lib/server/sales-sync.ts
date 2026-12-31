@@ -75,8 +75,12 @@ const mayBeRead = (others: boolean) => `p.stage <> 'won' and not p.do_not_contac
 const addressesOf = (others: boolean) => `array(select a from (select p.email as a where p.email <> ''
   ${others ? "union select e.email from private.sales_person_emails e where e.person_id = p.id" : ""}) x where a not like $2 order by a)`;
 
-/** SQL: account `u` is on the sales team now: an admin or the sales role, not banned, not deleted. */
-const ON_TEAM = (u: string) => `(${u}.raw_app_meta_data ->> 'role' in ('admin', 'sales')
+/**
+ * SQL: account `u` is on the sales team now: an admin or the sales role with a
+ * confirmed email, not banned, not deleted. The same as the board's team
+ * (SALES_TEAM, ./handlers/sales-board.ts).
+ */
+const ON_TEAM = (u: string) => `(${u}.raw_app_meta_data ->> 'role' in ('admin', 'sales') and ${u}.email is not null and ${u}.email_confirmed_at is not null
   and (${u}.banned_until is null or ${u}.banned_until <= now()) and ${u}.deleted_at is null)`;
 
 /**

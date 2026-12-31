@@ -67,8 +67,11 @@ async function readStatus(deps: Pick<Deps, "salesClaude"> & { db: Db }, onlyFrom
       `select id, email, problem, checked_at, ${STALE_MAILBOX} as stale, case when ${SORTING_DOWN} then sorting_failed_since end as sorting_down, connected_by
          from private.sales_mailboxes order by email`,
     ),
+    // An admin sees every mailbox's offers, so is told which each came from (a sales account's, say) before adding it.
     deps.db.query<SalesMailStatus["found"][number]>(
-      `select f.address_hash as id, f.email, f.name, f.org, f.track, f.summary from private.sales_found f
+      `select f.address_hash as id, f.email, f.name, f.org, f.track, f.summary
+              ${onlyFrom === null ? `, (select b.email from private.sales_mailboxes b where b.id = f.mailbox_id) as "foundIn"` : ""}
+         from private.sales_found f
         where f.state = 'offered' and not exists (select 1 from private.sales_people p where p.email <> '' and private.email_key(p.email) = private.email_key(f.email))
           ${others} and ${offerFor(1)}
         order by f.created_at desc, f.address_hash limit 100`,

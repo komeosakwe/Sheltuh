@@ -26,6 +26,7 @@ import {
   type SalesTask,
 } from "@/lib/sales";
 import { adminButtonClass, adminInputClass, adminTextButtonClass, T } from "../admin-ui";
+import { useMayRemove } from "../sales-access";
 import SalesAccount from "./SalesAccount";
 import SalesDetails from "./SalesDetails";
 import { useTyped, type OnTyped, type TypedPart } from "./SalesDiscard";
@@ -600,6 +601,8 @@ function WhatHappened({ person, said, onSaid, onUnsaved, save, log, finish, onTy
   }, [stopped]);
   useTyped("note", note.trim() !== "", onTyped);
   const kinds = HAPPENED.filter(({ kind }) => !person.doNotContact || kind === "reply" || kind === "note");
+  // The sales role marks do not contact only people it added (the API refuses the rest).
+  const mayStop = useMayRemove(person);
 
   async function record(kind: SalesLogKind) {
     if (busy) return;
@@ -663,7 +666,7 @@ function WhatHappened({ person, said, onSaid, onUnsaved, save, log, finish, onTy
       <div className="flex flex-wrap gap-2">
         {[
           ...kinds.map(({ kind, words }) => ({ words, act: () => record(kind) })),
-          ...(person.doNotContact ? [] : [{ words: "They asked us to stop", act: stop }]),
+          ...(person.doNotContact || !mayStop ? [] : [{ words: "They asked us to stop", act: stop }]),
         ].map(({ words, act }) => (
           <button
             key={words}

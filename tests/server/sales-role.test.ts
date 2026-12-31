@@ -274,6 +274,59 @@ describe("the sales role in the tracker", () => {
     expect((await patch(theirs.id, { email: "four@bar.test" }, admin.token)).body.email).toBe("four@bar.test");
   });
 
+  it("deletes, or marks do not contact, only someone it added; an admin anyone", async () => {
+    const NOT_YOURS_TO_DELETE = "Only an admin, or whoever added this person, can delete them.";
+    const NOT_YOURS_TO_MARK = "Only an admin, or whoever added this person, can mark them do not contact or undo it.";
+    const adminsPerson: SalesCard = (await addOne(admin.token)).body.people[0];
+    const colleague = await api.signUp({ sales: true, email: "sam.wu@sheltuh.test" });
+    const colleagues: SalesCard = (await addOne(colleague.token, { org: "Rooftop", email: "rooftop@bar.test" })).body.people[0];
+    const own: SalesCard = (await addOne(sales.token, { org: "Corner Cafe", email: "hi@cafe.test" })).body.people[0];
+    // The board says who added whom, so the page can leave the actions out.
+    expect([adminsPerson.createdBy, colleagues.createdBy, own.createdBy]).toEqual([admin.userId, colleague.userId, sales.userId]);
+    // And someone added before that was kept is nobody's.
+    await api.db.query(`update private.sales_people set created_by = null where id = $1`, [colleagues.id]);
+
+    const patch = (personId: string, body: Body, token = sales.token) => api.call(adminUpdateSalesPerson, { token, method: "PATCH", params: { personId }, body });
+    const remove = (personId: string, token = sales.token) => api.call(adminDeleteSalesPerson, { token, method: "DELETE", params: { personId } });
+    const stop = (personId: string, token = sales.token) =>
+      patch(personId, { stage: "closed", closeReason: "other", closeNote: "They asked us to stop", doNotContact: true }, token);
+    const card = async (personId: string): Promise<SalesCard> => (await api.call(adminGetSalesPerson, { token: admin.token, params: { personId } })).body.person;
+
+    for (const [i, personId] of [adminsPerson.id, colleagues.id].entries()) {
+      for (const res of [await patch(personId, { doNotContact: true }), await stop(personId)]) {
+        expect([res.status, res.body.error, res.body.fieldErrors]).toEqual([403, NOT_YOURS_TO_MARK, { doNotContact: NOT_YOURS_TO_MARK }]);
+      }
+      expect(await card(personId)).toMatchObject({ doNotContact: false, stage: "todo" });
+      const refused = await remove(personId);
+      expect([refused.status, refused.body.error]).toEqual([403, NOT_YOURS_TO_DELETE]);
+      expect((await card(personId)).id).toBe(personId);
+      // Everything else is still its to change, and sending the mark they already have isn't marking.
+      expect((await patch(personId, { phone: `0400 000 00${i}`, doNotContact: false })).status).toBe(200);
+    }
+
+    // An admin marks someone: the sales role can't undo it either.
+    expect((await patch(adminsPerson.id, { doNotContact: true }, admin.token)).body.doNotContact).toBe(true);
+    const unmark = await patch(adminsPerson.id, { doNotContact: false, was: { doNotContact: true } });
+    expect([unmark.status, unmark.body.error]).toEqual([403, NOT_YOURS_TO_MARK]);
+    expect((await card(adminsPerson.id)).doNotContact).toBe(true);
+    expect((await patch(adminsPerson.id, { doNotContact: false, was: { doNotContact: true } }, admin.token)).body.doNotContact).toBe(false);
+
+    // Its own: marked, unmarked, closed as stopped and deleted.
+    expect((await patch(own.id, { doNotContact: true })).body.doNotContact).toBe(true);
+    expect((await patch(own.id, { doNotContact: false, was: { doNotContact: true } })).body.doNotContact).toBe(false);
+    expect((await stop(own.id)).body).toMatchObject({ doNotContact: true, stage: "closed" });
+    expect((await remove(own.id)).status).toBe(204);
+    // Already gone, or never there, is fine as before.
+    expect((await remove(own.id)).status).toBe(204);
+    expect((await remove(SOME_ID)).status).toBe(204);
+
+    // An admin deletes anyone's.
+    expect((await stop(colleagues.id, admin.token)).body.doNotContact).toBe(true);
+    expect((await remove(colleagues.id, admin.token)).status).toBe(204);
+    expect((await remove(adminsPerson.id, admin.token)).status).toBe(204);
+    expect((await api.call(adminGetSalesCrm, { token: admin.token })).body.people).toEqual([]);
+  });
+
   it("an admin's own sales calls are unchanged", async () => {
     const added = await addOne(admin.token);
     expect([added.status, added.body.people[0].ownerId]).toEqual([201, admin.userId]);
