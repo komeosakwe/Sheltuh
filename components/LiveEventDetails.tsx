@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import EventDetailsView from "@/components/EventDetailsView";
 import EventPageLoading from "@/components/events/EventPageLoading";
 import NotFoundMessage from "@/components/NotFoundMessage";
@@ -12,6 +12,7 @@ import { getPublicEventBySlug, type PublicEvent } from "@/lib/api/public-events"
 import type { EventPageRelated } from "@/lib/event-page-related";
 import { adaptPublicEvent } from "@/lib/live/adapt";
 import type { SheltuhEvent } from "@/lib/types";
+import { useHydrating } from "@/lib/use-hydrating";
 
 type State =
   | { status: "loading" }
@@ -43,20 +44,6 @@ export interface InitialEvent {
   pageTitle?: string;
   /** The rows under the details, as that render read them (lib/event-page-related.ts). */
   related?: EventPageRelated;
-}
-
-const neverChanges = () => () => {};
-
-/**
- * True on the server and for the render that takes over its HTML, false ever after (and from the start for a page
- * rendered in the browser): useSyncExternalStore's server snapshot.
- */
-function useHydrating(): boolean {
-  return useSyncExternalStore(
-    neverChanges,
-    () => false,
-    () => true,
-  );
 }
 
 /**

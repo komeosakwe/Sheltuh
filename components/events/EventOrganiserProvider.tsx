@@ -27,8 +27,8 @@ const LOADING: EventOrganiserLoad = { status: "loading" };
 const EventOrganiserContext = createContext<EventOrganiserValue | null>(null);
 
 /**
- * One read of the event's organiser profile, shared by the "by {organiser}" line (its upcoming count),
- * the Organiser card (followers, "✓ Checked") and "More from {organiser}". With `initial` (the page's
+ * One read of the event's organiser profile, shared by the Organiser card (followers, "✓ Checked"),
+ * "More from {organiser}" and an ended event's "Next from {organiser}" line. With `initial` (the page's
  * server render read it: app/events/[slug]/page.tsx) it's on the page from the HTML on and isn't read
  * again. Otherwise it starts after the first paint, so the page never waits for it: live, the public
  * profile (lib/api/organisers.ts, CDN-cacheable); in the demo, the sample organiser

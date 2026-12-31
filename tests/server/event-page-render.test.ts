@@ -5,7 +5,9 @@ import OrganiserProfilePage from "@/app/organisers/[organiserId]/page";
 import sitemap from "@/app/sitemap";
 import type { Db } from "@/lib/server/db";
 import type { Deps } from "@/lib/server/deps";
-import { readEventPage, readOrganiserPage } from "@/lib/server/event-page";
+import { readEventPage, readLiveEventRelated, readOrganiserPage } from "@/lib/server/event-page";
+import { EVENTS_FEED_TAG } from "@/lib/server/deps";
+import { FEED_CACHE_SECONDS, FEED_CACHE_VERSION, FEED_MAX_AGE_MS } from "@/lib/server/events-page";
 import { adminRejectEvent, adminSuspendOrganiser, adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import { submitEventForReview } from "@/lib/server/handlers/events";
 import { getPublicEventBySlug } from "@/lib/server/handlers/public-events";
@@ -13,6 +15,7 @@ import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organise
 import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
 import { readSitemapEntries } from "@/lib/server/sitemap";
 import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
+import { adaptPublicEvent } from "@/lib/live/adapt";
 import { SITEMAP_STATIC_PATHS } from "@/lib/sitemap";
 import { SITE_URL, TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
@@ -29,11 +32,6 @@ import { createTestDb } from "./helpers/test-db";
 
 /** Demo or live, as the pages decide it, and the live pages' deps (as tests/server/share-metadata.test.ts). */
 const mode = vi.hoisted(() => ({ deps: undefined as Deps | undefined }));
-// Next's data cache needs a running server: here each cached read (the event page's rows) reads afresh.
-vi.mock("next/cache", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/cache")>()),
-  unstable_cache: <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => fn,
-}));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/client")>()),
   isApiConfigured: true,
@@ -45,14 +43,28 @@ vi.mock("@/lib/server/deps", async (importOriginal) => ({
     return mode.deps;
   },
 }));
-// Next's data cache needs a running server: here the category pages' cached read (lib/server/events-page.ts) reads
-// each time, so the sitemap decides which to list on the database itself.
+/**
+ * Next's data cache needs a running server: here each cached read (the category pages' first page,
+ * lib/server/events-page.ts, and the event page's organiser read, lib/server/event-page.ts) reads each time, so the
+ * sitemap and the pages decide on the database itself. Each cache's key and options are kept, to check them; and a
+ * test can answer a cache itself (`answer`, by the key's first part and the read's arguments: undefined reads), as
+ * a cached copy or a failed read would.
+ */
+const caches = vi.hoisted(() => ({
+  made: [] as { keyParts: string[] | undefined; options: { revalidate?: number | false; tags?: string[] } | undefined }[],
+  answer: null as ((name: string, args: unknown[]) => Promise<unknown> | undefined) | null,
+}));
 vi.mock("next/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/cache")>()),
-  unstable_cache:
-    <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
-    (...args: A) =>
-      fn(...args),
+  unstable_cache: <A extends unknown[], R>(
+    fn: (...args: A) => Promise<R>,
+    keyParts?: string[],
+    options?: { revalidate?: number | false; tags?: string[] },
+  ) => {
+    caches.made.push({ keyParts, options });
+    const name = keyParts?.[0] ?? "";
+    return (...args: A): Promise<R> => (caches.answer?.(name, args) as Promise<R> | undefined) ?? fn(...args);
+  },
 }));
 // The pages' client components, rendered outside Next's router.
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -74,6 +86,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  caches.answer = null;
   await reset();
   api = new TestApi(api.db);
   mode.deps = api.deps;
@@ -339,6 +352,104 @@ describe("/events/[slug]: other events in the HTML (SEO audit M4)", () => {
     expect(html).toContain("More events");
     expect(html).not.toContain("Similar nearby");
     expect(eventLinks(html, event.slug)).toEqual([far.slug]);
+  });
+
+  /** The rows readLiveEventRelated finds for a published event, read as its page reads it. */
+  async function relatedFor(slug: string) {
+    const read = await readEventPage(slug, deps);
+    if (read.status !== "found") throw new Error(`no published event ${slug}`);
+    return readLiveEventRelated(adaptPublicEvent(read.value), read.readAt);
+  }
+
+  /** Far from Melbourne, in the category and before the event: Perth. */
+  const PERTH = { venueName: "PICA", venueAddress: "51 James St", suburb: "Northbridge", state: "WA", timeZone: "Australia/Perth" };
+  const FREE = [{ id: "free", name: "Free", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 10 }];
+
+  /** `count` free events in the category on consecutive February days, by `by`. */
+  async function februaryEvents(by: { token: string }, count: number, place: Record<string, unknown>) {
+    for (let i = 0; i < count; i++) {
+      const day = String(i + 1).padStart(2, "0");
+      await publishedEvent(api, by, admin, { title: `February Night ${day}`, ticketTypes: FREE, start: { date: `2027-02-${day}`, time: "20:00" }, end: { date: `2027-02-${day}`, time: "23:00" }, ...place });
+    }
+  }
+
+  it("a More events row from a whole category is the whole answer", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const other = await approvedOrganiser(api, admin, { displayName: "Perth Sound", contactEmail: "ps@ps.example" });
+    const far = await publishedEvent(api, other, admin, { title: "West Coast Gig", ...PERTH });
+    const { similar } = await relatedFor(event.slug);
+    expect(similar).toMatchObject({ kind: "more", complete: true });
+    expect(similar?.events.map((e) => e.slug)).toEqual([far.slug]);
+  });
+
+  // Code review H1 (PR 43's case): the category's first page can be all far away; a near one on a later page still
+  // counts, so the server's More events is only what's on the page until the browser has read on.
+  it("with none near on the category's first page and more after it: More events, not the whole answer", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const perth = await approvedOrganiser(api, admin, { displayName: "Perth Sound", contactEmail: "ps@ps.example" });
+    await februaryEvents(perth, 21, PERTH);
+    const other = await approvedOrganiser(api, admin, { displayName: "Fitzroy Sound", contactEmail: "fs@fs.example" });
+    const near = await publishedEvent(api, other, admin, {
+      title: "Round The Corner", ticketTypes: FREE, venueName: "Bar Open", venueAddress: "317 Brunswick St", suburb: "Fitzroy",
+      start: { date: "2027-05-01", time: "20:00" }, end: { date: "2027-05-01", time: "23:00" },
+    });
+    const { similar } = await relatedFor(event.slug);
+    expect(similar).toMatchObject({ kind: "more", complete: false });
+    expect(similar?.events.map((e) => e.title)).toEqual(["February Night 01", "February Night 02", "February Night 03", "February Night 04"]);
+    // The cards are in the HTML meanwhile.
+    const html = await eventPageHtml(event.slug);
+    expect(html).toContain("More events");
+    expect(html).not.toContain(near.slug);
+  });
+
+  it("with the category's first page all the organiser's own and nothing else: left to the browser, never an empty row", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    await februaryEvents(organiser, 20, {});
+    const { similar } = await relatedFor(event.slug);
+    expect(similar).toBeUndefined();
+  });
+
+  it("when the wider read fails: More events from the category alone, not the whole answer (and nothing: left to the browser)", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const perth = await approvedOrganiser(api, admin, { displayName: "Perth Sound", contactEmail: "ps@ps.example" });
+    const far = await publishedEvent(api, perth, admin, { title: "West Coast Gig", ...PERTH });
+    caches.answer = (name, [category]) => (name === "events-first-page" && category === "all" ? Promise.reject(new Error("down")) : undefined);
+    const { similar } = await relatedFor(event.slug);
+    expect(similar).toMatchObject({ kind: "more", complete: false });
+    expect(similar?.events.map((e) => e.slug)).toEqual([far.slug]);
+
+    const lone = await publishedEvent(api, organiser, admin, { title: "Alone Again", category: "art" });
+    expect((await relatedFor(lone.slug)).similar).toBeUndefined();
+  });
+
+  it("anything unexpected leaves the rows to the browser, never a 500", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    // A cached page of a shape this build doesn't expect.
+    caches.answer = (name) => (name === "events-first-page" ? Promise.resolve({ mode: "live", items: [null], readAt: Date.now() }) : undefined);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await relatedFor(event.slug)).toEqual({});
+      expect(errors).toHaveBeenCalledWith("Event page rendered without its related events:", expect.any(String));
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("the organiser read is cached with the feed's tag and this deployment in its key", () => {
+    const made = caches.made.find(({ keyParts }) => keyParts?.[0] === "event-page-organiser");
+    expect(made?.keyParts).toContain(FEED_CACHE_VERSION);
+    expect(made?.options).toEqual({ revalidate: FEED_CACHE_SECONDS, tags: [EVENTS_FEED_TAG] });
+  });
+
+  it("a cached organiser read older than the feed's whole CDN window is read again; a fresh one is used", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    await publishedEvent(api, organiser, admin, { title: "Static Again", start: { date: "2027-04-03", time: "20:00" }, end: { date: "2027-04-03", time: "23:00" } });
+    // A copy that says they have no profile: too old, so the page reads it afresh.
+    caches.answer = (name) => (name === "event-page-organiser" ? Promise.resolve({ profile: null, readAt: Date.now() - FEED_MAX_AGE_MS - 1 }) : undefined);
+    expect((await relatedFor(event.slug)).organiser).toMatchObject({ status: "ready", upcoming: [expect.objectContaining({ title: "Static Again" })] });
+    // Recent enough: as it is.
+    caches.answer = (name) => (name === "event-page-organiser" ? Promise.resolve({ profile: null, readAt: Date.now() - 1000 }) : undefined);
+    expect((await relatedFor(event.slug)).organiser).toEqual({ status: "none" });
   });
 
   it("the line-up's names are its performers in the structured data; never the organiser", async () => {

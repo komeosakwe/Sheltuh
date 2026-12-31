@@ -254,8 +254,8 @@ export default function EventDetailsView({
   related?: EventPageRelated;
   /**
    * The time to read the event against (ended, a refund deadline, another date's "Ended"), in ms since the epoch;
-   * absent: now. Only the live page passes it, and only while it takes over the server's HTML: that render must
-   * agree with the server's, whose clock was this one (components/LiveEventDetails.tsx).
+   * absent: now. The pages pass it only while they take over the server's HTML: that render must agree with the
+   * server's, whose clock was this one (components/LiveEventDetails.tsx, components/DemoEventDetails.tsx).
    */
   now?: number;
   /** Reads what's left again, once the buyer's own held tickets are released (TicketSelector). */

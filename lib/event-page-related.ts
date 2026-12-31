@@ -14,7 +14,10 @@ export type EventOrganiserRead =
   | { status: "none" }
   | {
       status: "ready";
-      /** Their upcoming events, this one included, soonest first. */
+      /**
+       * Their upcoming events, soonest first: the profile's whole list as the browser reads it (this one included);
+       * from a page's server render, only the cards "More from {organiser}" shows (organiserForPage).
+       */
       upcoming: SheltuhEvent[];
       /** Only once it's 10 or more: the API sends null below that. */
       followerCount: number | null;
@@ -33,9 +36,10 @@ export interface SimilarRead {
   kind: "nearby" | "more";
   events: SheltuhEvent[];
   /**
-   * Nothing more to look through: the row is full (a later page's events start later, so they'd never replace
-   * one), or there was no further page; always for `more`. False: the browser reads on through the category,
-   * as without this.
+   * Nothing more to look through. `nearby`: the row is full (a later page's events start later, so they'd never
+   * replace one), or the category had no further page. `more`: the category had no further page (none of its
+   * later events can be near, then) and every read it needed succeeded. False: the browser reads on through the
+   * category as without this, its cards up meanwhile, and a near event found there turns the row into `nearby`.
    */
   complete: boolean;
 }
@@ -69,12 +73,15 @@ export function categoryFillsMore(event: SheltuhEvent, candidates: readonly Shel
   return moreEvents(event, candidates, now).length >= EVENT_ROW_MAX;
 }
 
-/** "More events" from every candidate read (the category's first, then the wider list's). */
-export function moreRow(event: SheltuhEvent, candidates: readonly SheltuhEvent[], now: Date): SimilarRead {
-  return { kind: "more", events: moreEvents(event, candidates, now), complete: true };
+/**
+ * "More events" from every candidate read (the category's first, then the wider list's). `complete`: nothing more
+ * to look through (SimilarRead.complete).
+ */
+export function moreRow(event: SheltuhEvent, candidates: readonly SheltuhEvent[], now: Date, complete: boolean): SimilarRead {
+  return { kind: "more", events: moreEvents(event, candidates, now), complete };
 }
 
 /** The row from the candidates (the demo's: every sample event, all read at once). */
 export function similarForPage(event: SheltuhEvent, candidates: readonly SheltuhEvent[], now: Date): SimilarRead {
-  return nearbyRow(event, candidates, false, now) ?? moreRow(event, candidates, now);
+  return nearbyRow(event, candidates, false, now) ?? moreRow(event, candidates, now, true);
 }

@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import EventDetailsView from "@/components/EventDetailsView";
+import DemoEventDetails from "@/components/DemoEventDetails";
 import LiveEventDetails from "@/components/LiveEventDetails";
 import JsonLd from "@/components/seo/JsonLd";
 import { isApiConfigured } from "@/lib/api/client";
 import { getEventBySlug, getEvents } from "@/lib/data";
-import { readDemoEventRelated } from "@/lib/demo-event-related";
+import { readDemoEventPage } from "@/lib/demo-event-related";
 import { breadcrumbJsonLd, eventBreadcrumb } from "@/lib/event-breadcrumb";
 import { eventJsonLd } from "@/lib/event-json-ld";
 import { adaptPublicEvent } from "@/lib/live/adapt";
@@ -102,5 +102,7 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
   if (!event) {
     notFound();
   }
-  return <EventDetailsView event={event} demo related={await readDemoEventRelated(event, new Date())} />;
+  // The rows and the page read against one clock, which the browser keeps while it takes over this HTML.
+  const { related, renderedAt } = await readDemoEventPage(event);
+  return <DemoEventDetails event={event} related={related} renderedAt={renderedAt} />;
 }

@@ -356,6 +356,26 @@ describe("the rows in the server's HTML (SEO audit M4)", () => {
     expect(row).not.toHaveTextContent("Couldn’t load these events.");
   });
 
+  // Code review H1 (PR 43's case): the server's More events from the category's first page only; the browser reads
+  // on, and a near event on a later page turns the row into Similar nearby.
+  it("a server More events row that wasn't the whole answer stays up while the browser reads on, then gives way to a near one", async () => {
+    const farPublic = { ...asPublic(LIVE, "org-9"), eventId: "far", slug: "far-gig", title: "Far Gig", organiserName: "Perth Sound", suburb: "Perth", location: { lat: -31.95, lng: 115.86 } };
+    const far: SheltuhEvent = { ...LIVE, id: "far", slug: "far-gig", title: "Far Gig", organiserId: "org-9", organiserName: "Perth Sound", suburb: "Perth", coordinates: { lat: -31.95, lng: 115.86 } };
+    let finish: (page: { items: PublicEvent[]; nextCursor?: string }) => void = () => {};
+    api.listPublicEvents
+      .mockResolvedValueOnce({ items: [asPublic(LIVE), farPublic], nextCursor: "c1" })
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    render(<EventDetailsView event={LIVE} demo={false} related={{ organiser: { status: "none" }, similar: { kind: "more", events: [far], complete: false } }} />);
+    // The server's cards at once, while the browser reads.
+    expect(within(screen.getByRole("region", { name: "More events" })).getByRole("link", { name: "Far Gig" })).toBeInTheDocument();
+    await waitFor(() => expect(api.listPublicEvents).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("region", { name: "More events" })).toBeInTheDocument();
+    await act(async () => finish({ items: [asPublic(near, "org-2")] }));
+    const row = await screen.findByRole("region", { name: "Similar nearby" });
+    expect(within(row).getByRole("link", { name: near.title })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "More events" })).toBeNull();
+  });
+
   it("a server More events row, its See all the category's page when every card is in it", () => {
     render(<EventDetailsView event={LIVE} demo={false} related={{ organiser: { status: "none" }, similar: { kind: "more", events: [near], complete: true } }} />);
     const row = screen.getByRole("region", { name: "More events" });

@@ -8516,7 +8516,7 @@ the same URL that someone ran that search moments ago.
 | Feed `GET /events` (home, /events, map; not a search with `q`, which is `private, no-store`) | `public, max-age=0, s-maxage=60, stale-while-revalidate=120` | about 3 minutes (its items' `goingCount` too). The `/events` page's own HTML holds its first page from a server-side copy kept as long (see "First load") |
 | Organiser profile `GET /organisers/{id}/profile` | the same | about 3 minutes |
 | Event `GET /events/slug/{slug}` (event and seat pages) | `public, max-age=0, s-maxage=15, stale-while-revalidate=45` | about 1 minute (the seat page's reload after a map change adds `?seatMapVersion={v}`, a new cache key, so it never gets a copy from before the change) |
-| Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata, the published event as `GET /events/slug/{slug}` sends it, and its JSON-LD; see "Search engines") | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the HTML holds the public event only, the browser loads the event again for current availability, and Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`, `tests/server/event-page-render.test.ts`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell |
+| Event page HTML `/events/{slug}` (a page, not the API: its link-preview metadata, the published event as `GET /events/slug/{slug}` sends it, and its JSON-LD; see "Search engines") | Next's ISR, `revalidate = 60` (`app/events/[slug]/page.tsx`): served from Vercel's cache, rendered again in the background once 60 seconds old; every event page is marked stale at once (`Deps.revalidateEventPages`, `revalidatePath("/events/[slug]", "page")`) by a publish, an admin's approval, edit, photo change or unpublish, a live edit that changed something and an organiser's suspension that took events down (`tests/server/event-page-cache.test.ts`) | about 1 minute when nothing marked it stale; the next visit after a change otherwise. Nothing about the visitor is in it: the HTML holds the public event only, the browser loads the event again for current availability, and Who's Going, "I'm going" and saved state all load in the browser (`components/LiveEventDetails.tsx`; `tests/EventPageCache.test.tsx`, `tests/server/event-page-render.test.ts`). A path that can't be an event's slug (`events_slug_check`, at most 200 characters; `isEventSlug`, `lib/server/share-metadata.ts`) is a 404 straight away, never the shell. Its rows of other events ("More from {organiser}", "Similar nearby" or "More events") come from cached server reads up to 3 minutes old when rendered, marked stale by the same changes (see "Search engines", "Other events in the HTML") |
 | Trending | `public, max-age=0, s-maxage=300, stale-while-revalidate=600` | 15 minutes (plus the snapshot's own age; see "Trending") |
 | Seat availability | `public, max-age=0, s-maxage=5` | 5 seconds |
 | Event image, organiser logo and cover (current `v` only) | `public, max-age=3600, s-maxage=3600`, ETag (304) | about an hour (two at most, if the CDN dropped `Age`) |
@@ -8572,6 +8572,42 @@ What a crawler gets without running the page's JavaScript.
   the API's own window. A 404 from that load takes the event off the page
   (unpublished since the render); any other failure leaves the server's
   copy up.
+- **Other events in the HTML.** The rows under the details ("More from
+  {organiser}", an ended event's "Next from {organiser}" line, and
+  "Similar nearby", or "More events" when nothing is near) are in the
+  server's HTML too, so their links are crawlable
+  (`readLiveEventRelated`, `lib/server/event-page.ts`; the shapes and rules
+  in `lib/event-page-related.ts`). Two reads, side by side, both cached
+  copies shared across pages:
+  - the organiser's public profile (`readPublicOrganiserProfile`, as
+    `GET /api/organisers/{id}/profile` answers), cached per organiser with
+    `unstable_cache` (key `event-page-organiser` plus `FEED_CACHE_VERSION`,
+    the deployment; tag `events-feed`; 60 seconds), and read afresh when
+    the copy is older than the feed's whole CDN window (`FEED_MAX_AGE_MS`,
+    3 minutes), as `readLiveEventsPage` does. The browser then doesn't read
+    the profile again: `EventOrganiserProvider` takes the server's read as
+    settled (`initial`). Without it (the read failed) it loads in the
+    browser as before;
+  - the category's first page as its Australia page reads it
+    (`readLiveEventsPage(category, "all", true)`: the same cached copy),
+    topped up from `/events`' first page when the category's own events
+    don't fill "More events". A row is `complete` (the browser reads no
+    further) only when nothing more could change it: "Similar nearby" when
+    it's full or the category had no further page; "More events" when the
+    category had no further page and the wider read, if needed, succeeded.
+    Otherwise `SimilarNearby` keeps the server's cards up while it reads on
+    through the category (up to 4 pages of 50), so a near event on a later
+    page still turns the row into "Similar nearby" (PR 43: an event outside
+    Melbourne, whose category's soonest events are all far away). With no
+    card to show and more to read, the row is left to the browser, never
+    an empty settled row.
+  A read that fails leaves its row to the browser; anything unexpected
+  leaves both (`{}`), never a 500. The cards are drawn against the
+  render's clock while the browser takes over the HTML. Demo mode passes
+  the sample rows the same way (`readDemoEventPage`,
+  `lib/demo-event-related.ts`), with the render's clock kept while
+  hydrating (`components/DemoEventDetails.tsx`). Tests:
+  `tests/server/event-page-render.test.ts`, `tests/EventPageRows.test.tsx`.
 - **Not published:** a real 404 (`notFound()`, before anything streams),
   with the site's "Lost?" page and noindex. Cached like any render, and
   marked stale by a publish (`Deps.revalidateEventPages`). The same for an
@@ -8587,7 +8623,9 @@ What a crawler gets without running the page's JavaScript.
   stands for a group are read against the server's clock (`renderedAt`)
   while the browser takes over the HTML, then against the real clock
   straight after. That keeps hydration from mismatching on a cached page
-  (`tests/LiveEventDetails.test.tsx`).
+  (`tests/LiveEventDetails.test.tsx`). The demo's page does the same with
+  its render's clock (`components/DemoEventDetails.tsx`), which its rows
+  were read against too.
 - **Who's Going is never in the HTML.** The public count and, for verified
   members, the names load in the browser from their own endpoints.
 - **JSON-LD.** A schema.org `Event` (`lib/event-json-ld.ts`,
@@ -10369,7 +10407,11 @@ competes with it.
   (`EventArt` `fit="auto"`) is made by a small inline script as the photo
   loads (`data-art-early`, `app/globals.css`), with the same rule the
   component applies after hydration, so the largest paint doesn't wait for
-  the script bundle.
+  the script bundle. The rows of other events under the details are in the
+  first HTML as well, from cached server reads (see "Search engines",
+  "Other events in the HTML"), so they no longer push in after the first
+  paint, and the organiser's profile isn't read again in the browser when
+  the server read it.
 - **Photos.** A missing sized copy is made on its first request (see "Event
   photo sizes"). While one can't be served yet (the on-demand queue is full,
   or the copies couldn't be saved a moment ago: not made again for a minute)

@@ -1,8 +1,7 @@
-import { eventCardDetail } from "@/lib/share-card";
+import { eventCardDetail, eventCardId } from "@/lib/share-card";
 import { brandCard, eventCard } from "@/lib/server/share-card-render";
 import {
   BRAND_CARD_IMAGE,
-  eventCardId,
   readEventCardPhoto,
   readEventForCard,
 } from "@/lib/server/share-card-data";

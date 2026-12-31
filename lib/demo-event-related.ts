@@ -18,3 +18,12 @@ export async function readDemoEventRelated(event: SheltuhEvent, now: Date): Prom
     similar: similarForPage(event, await getUpcomingEvents(now), now),
   };
 }
+
+/**
+ * readDemoEventRelated against the render's clock, and that clock (ms since the epoch), which the browser keeps
+ * while it takes over the page's HTML (components/DemoEventDetails.tsx), so both renders agree.
+ */
+export async function readDemoEventPage(event: SheltuhEvent): Promise<{ related: EventPageRelated; renderedAt: number }> {
+  const renderedAt = Date.now();
+  return { related: await readDemoEventRelated(event, new Date(renderedAt)), renderedAt };
+}

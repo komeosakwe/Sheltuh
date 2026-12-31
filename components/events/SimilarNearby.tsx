@@ -41,9 +41,10 @@ async function loadSimilar(event: SheltuhEvent, demo: boolean, now: Date): Promi
   }
   const near = nearbyRow(event, candidates, false, now);
   if (near) return near;
-  if (categoryFillsMore(event, candidates, now)) return moreRow(event, candidates, now);
+  // The browser's read is the last word: nothing reads on after it.
+  if (categoryFillsMore(event, candidates, now)) return moreRow(event, candidates, now, true);
   const others = await listPublicEvents({ upcoming: true, limit: CANDIDATES });
-  return moreRow(event, [...candidates, ...others.items.map(adaptPublicEvent)], now);
+  return moreRow(event, [...candidates, ...others.items.map(adaptPublicEvent)], now, true);
 }
 
 /**
@@ -54,7 +55,8 @@ async function loadSimilar(event: SheltuhEvent, demo: boolean, now: Date): Promi
  *
  * With `initial` (the page's server render found them: app/events/[slug]/page.tsx) they're in the HTML, and read
  * again in the browser only when that read wasn't the whole answer (`complete`), its cards staying up meanwhile
- * (and if that read fails). Otherwise read after the first paint; nothing while it loads or when there are none; a
+ * (and if that read fails); its answer then replaces them (a server "More events" becomes "Similar nearby" when a
+ * later page has a near event). Otherwise read after the first paint; nothing while it loads or when there are none; a
  * failed read says so, with Try again. Never in the editor's preview. `now`: the page's clock for the cards.
  */
 export default function SimilarNearby({
@@ -74,8 +76,9 @@ export default function SimilarNearby({
     initial?.complete ? { key, load: { status: "ready", kind: initial.kind, events: initial.events } } : null,
   );
   const settled = result?.key === key;
-  // The server's first find, when it has any: up while the rest is read (it only ever gains cards, since later
-  // pages start later), and kept if that read fails, since there are events to show.
+  // The server's first find, when it has any: up while the rest is read (a `nearby` row only ever gains cards, since
+  // later pages start later; a `more` row gives way to a near one found there), and kept if that read fails, since
+  // there are events to show.
   const serverRow: Row | null = initial && attempt === 0 && initial.events.length > 0 ? initial : null;
 
   useEffect(() => {
