@@ -70,7 +70,8 @@
     "lib/display-name.ts",
     "lib/person-name.ts",
     "lib/ticket-transfer-rules.ts",
-    "lib/member-profile-extras.ts"
+    "lib/member-profile-extras.ts",
+    "lib/event-chat-rules.ts"
   ],
   "typeOnly": ["lib/api/public-events.ts"]
 }

@@ -86,6 +86,16 @@ export type {
   ReceivedTicket,
   EventReportInput,
   EventReportReason,
+  EventChatJoinBlocked,
+  EventChatMe,
+  EventChatMessage,
+  EventChatMessagePage,
+  EventChatMuteInput,
+  EventChatMuteResult,
+  EventChatReportInput,
+  EventChatSender,
+  EventChatSettings,
+  EventChatState,
   ReportInput,
   ReportReason,
   ReportReceipt,
@@ -407,3 +417,20 @@ export { SUPPORT_EMAIL } from "@/lib/contact";
 export { DISPLAY_NAME_MAX, endSentence, validateDisplayName } from "@/lib/display-name";
 export { PERSON_NAME_MAX_LENGTH } from "@/lib/person-name";
 export { TICKET_TRANSFER_RULES } from "@/lib/ticket-transfer-rules";
+// Event chat (src/api/event-chat.ts): the owner's rules and the poll timing, as the API applies them.
+export {
+  EVENT_CHAT_MAX_MUTE_MINUTES,
+  EVENT_CHAT_MEMBER_COUNT_THRESHOLD,
+  EVENT_CHAT_MEMBER_LINKS_ALLOWED,
+  EVENT_CHAT_MESSAGE_MAX_LENGTH,
+  EVENT_CHAT_OPENS_BEFORE_START_HOURS,
+  EVENT_CHAT_PAGE_SIZE,
+  EVENT_CHAT_POSTING_CLOSES_AFTER_END_HOURS,
+  EVENT_CHAT_RULES,
+  EVENT_CHAT_UNREAD_CAP,
+  EVENT_MEDIA_KEEP_DAYS,
+  eventChatPhase,
+  eventChatPollInterval,
+  eventChatTimes,
+  type EventChatPhase,
+} from "@/lib/event-chat-rules";

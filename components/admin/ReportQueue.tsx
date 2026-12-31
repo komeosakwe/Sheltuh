@@ -23,6 +23,7 @@ const TARGET_LABELS: Record<NonNullable<AdminReport["targetType"]>, string> = {
   attendee: "Who’s Going name",
   profile: "Member profile",
   event: "Event",
+  event_message: "Event chat message",
 };
 
 /** Each filter's label (what happened to the reports in it) and its list's heading. */
@@ -254,6 +255,7 @@ function ReportItem({
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
   const isEvent = report.targetType === "event";
+  const isChat = report.targetType === "event_message";
   const name = isEvent ? (report.eventTitle ?? "Unknown event") : (report.reportedDisplayName ?? "Unknown member");
   const open = report.status === "open";
   const noteId = `note-${report.reportId}`;
@@ -338,7 +340,12 @@ function ReportItem({
           </h3>
           <p className={`${T.monoS} text-muted`}>
             Reported {formatMessageTime(report.createdAt)}
-            {!isEvent && report.eventTitle && <> · Met at {report.eventTitle}</>}
+            {!isEvent && report.eventTitle && (
+              <>
+                {" "}
+                · {isChat ? "In the chat for" : "Met at"} {report.eventTitle}
+              </>
+            )}
             {isEvent && !report.eventId && <> · Event deleted</>}
             {!isEvent && !report.reportedAccountExists && <> · Account deleted</>}
             {report.reportedSuspended && <> · Currently suspended</>}
@@ -383,13 +390,14 @@ function ReportItem({
               <span aria-hidden="true" className="inline-block motion-safe:transition-transform group-open:rotate-90">
                 ▸
               </span>
-              Conversation before the report ({report.context.length})
+              {isChat ? "Chat around the message" : "Conversation before the report"} ({report.context.length})
             </summary>
             <ol className="mt-2 flex flex-col gap-2">
               {report.context.map((line, index) => (
                 <li key={index} className="flex flex-col gap-0.5">
                   <span className="text-xs text-muted">
-                    {line.from === "reported" ? name : "Reporter"} · {formatMessageTime(line.sentAt)}
+                    {line.name ?? (line.from === "reported" ? name : "Reporter")}
+                    {line.from === "reporter" && line.name ? " (reporter)" : ""} · {formatMessageTime(line.sentAt)}
                   </span>
                   <span className="break-words whitespace-pre-wrap">{line.body}</span>
                 </li>

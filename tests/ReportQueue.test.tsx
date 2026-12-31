@@ -55,6 +55,32 @@ function renderQueue() {
 }
 
 describe("Admin: member reports", () => {
+  it("an event chat message: its kind, the chat it was in, and the messages around it by name", async () => {
+    adminListReports.mockResolvedValue({
+      items: [
+        report("c1", {
+          targetType: "event_message",
+          eventId: "6f1c2a8e-3b4d-4c5e-9f60-718293a4b5c6",
+          messageBody: "Nasty words",
+          context: [
+            { from: "other", name: "Neon Nights", body: "Doors at 8", sentAt: "2026-09-26T08:00:00.000Z" },
+            { from: "reporter", name: "Blair", body: "Can't wait", sentAt: "2026-09-26T08:05:00.000Z" },
+          ],
+        }),
+      ],
+    });
+    renderQueue();
+    const heading = await screen.findByRole("heading", { name: "Harassment or bullying: Person c1" });
+    const article = heading.closest("article");
+    if (!article) throw new Error("no article");
+    expect(article).toHaveTextContent("Event chat message");
+    expect(article).toHaveTextContent("In the chat for Neon Static");
+    expect(article).not.toHaveTextContent("Met at");
+    expect(article).toHaveTextContent("Chat around the message (2)");
+    expect(article).toHaveTextContent("Neon Nights");
+    expect(article).toHaveTextContent("Blair (reporter)");
+  });
+
   it("shows open reports with the evidence as plain text", async () => {
     adminListReports.mockResolvedValue({
       items: [

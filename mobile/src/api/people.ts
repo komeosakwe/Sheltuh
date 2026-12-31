@@ -42,8 +42,14 @@ export async function reportEvent(api: ApiClient, report: EventReportInput): Pro
   }
 }
 
-/** Blocks a member (they aren't told). ApiError 404 when they're blocked already or can't be seen, 429 past 30 a day. */
-export function blockMember(api: ApiClient, target: MemberTarget): Promise<BlockRecord> {
+/** Who can be blocked: a member as for reports, or a sender in an event chat both are in (src/api/event-chat.ts). */
+export type BlockTarget = MemberTarget | { chatMemberId: string };
+
+/**
+ * Blocks a member (they aren't told). ApiError 404 when they're blocked already or can't be seen, 429 past 30 a day;
+ * 503 by chatMemberId on a server without event chat.
+ */
+export function blockMember(api: ApiClient, target: BlockTarget): Promise<BlockRecord> {
   const body: BlockInput = target;
   return api.request<BlockRecord>("/blocks", { method: "POST", body });
 }
