@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { isApiConfigured } from "@/lib/api/client";
 import { getEventBySlug } from "@/lib/data";
 import { getSampleOrganiser } from "@/lib/sample-organisers";
-import { BRAND_CARD_ID, cardVersion, eventCardDetail, SHARE_CARD_SIZE } from "@/lib/share-card";
+import { BRAND_CARD_ID, cardVersion, SHARE_CARD_SIZE } from "@/lib/share-card";
 import type { EventShareFields, OrganiserShareFields } from "@/lib/share-metadata";
 import { getDeps } from "./deps";
 import { redactForLog } from "./email-address";
@@ -124,11 +124,6 @@ export async function readDemoPhoto(imageUrl: string): Promise<Uint8Array | null
   } catch {
     return null;
   }
-}
-
-/** The card id that goes with an event: new whenever its title, date, place or photo changes. */
-export function eventCardId(event: EventShareFields): string {
-  return cardVersion(event.title, eventCardDetail(event), event.imageUrl);
 }
 
 /** The card id that goes with an organiser: new whenever their name or logo changes. */

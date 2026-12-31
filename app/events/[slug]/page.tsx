@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import EventDetailsView from "@/components/EventDetailsView";
+import DemoEventDetails from "@/components/DemoEventDetails";
 import LiveEventDetails from "@/components/LiveEventDetails";
 import JsonLd from "@/components/seo/JsonLd";
 import { isApiConfigured } from "@/lib/api/client";
 import { getEventBySlug, getEvents } from "@/lib/data";
+import { readDemoEventPage } from "@/lib/demo-event-related";
+import { breadcrumbJsonLd, eventBreadcrumb } from "@/lib/event-breadcrumb";
 import { eventJsonLd } from "@/lib/event-json-ld";
 import { adaptPublicEvent } from "@/lib/live/adapt";
-import { readLiveEventPage } from "@/lib/server/event-page";
+import { readEventCardPath, readLiveEventPage, readLiveEventRelated } from "@/lib/server/event-page";
 import { isEventSlug, liveEventMetadata } from "@/lib/server/share-metadata";
 import { EVENT_NOT_FOUND_METADATA, eventMetadata, siteOrigin } from "@/lib/share-metadata";
 
@@ -73,15 +75,24 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
     const read = await readLiveEventPage(slug);
     if (read.status === "not-found") notFound();
     if (read.status !== "found") return <LiveEventDetails key={slug} slug={slug} />;
-    // The tab's title as the metadata has it (the same read, React `cache`), which the page keeps once it has loaded.
-    const { title } = await liveEventMetadata(slug);
+    const event = adaptPublicEvent(read.value);
+    const origin = siteOrigin();
+    // The tab's title as the metadata has it (the same read, React `cache`), which the page keeps once it has
+    // loaded; and the rows under the details ("More from", "Similar nearby"), from cached reads shared across
+    // pages (lib/server/event-page.ts), so their links are in the HTML too.
+    const [{ title }, related, cardImage] = await Promise.all([
+      liveEventMetadata(slug),
+      readLiveEventRelated(event, read.readAt),
+      readEventCardPath(slug),
+    ]);
     return (
       <>
-        <JsonLd data={eventJsonLd(adaptPublicEvent(read.value), { origin: siteOrigin(), now: read.readAt })} />
+        <JsonLd data={eventJsonLd(event, { origin, now: read.readAt, cardImage })} />
+        <JsonLd data={breadcrumbJsonLd(eventBreadcrumb(event), origin)} />
         <LiveEventDetails
           key={slug}
           slug={slug}
-          initial={{ event: read.value, renderedAt: read.readAt, ...(typeof title === "string" ? { pageTitle: title } : {}) }}
+          initial={{ event: read.value, renderedAt: read.readAt, related, ...(typeof title === "string" ? { pageTitle: title } : {}) }}
         />
       </>
     );
@@ -91,5 +102,7 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
   if (!event) {
     notFound();
   }
-  return <EventDetailsView event={event} demo />;
+  // The rows and the page read against one clock, which the browser keeps while it takes over this HTML.
+  const { related, renderedAt } = await readDemoEventPage(event);
+  return <DemoEventDetails event={event} related={related} renderedAt={renderedAt} />;
 }

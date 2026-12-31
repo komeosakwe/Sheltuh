@@ -24,7 +24,9 @@ vi.mock("@/lib/api/organisers", () => ({
   getOrganiserProfile: (...args: unknown[]) => getOrganiserProfile(...args),
 }));
 // No server deps (no DATABASE_URL etc.), as in a test run: the live metadata read fails.
-vi.mock("@/lib/server/deps", () => ({
+vi.mock("@/lib/server/deps", async (importOriginal) => ({
+  // The rest as it is (the page's reads name the feed's cache tag: lib/server/events-page.ts).
+  ...(await importOriginal<typeof import("@/lib/server/deps")>()),
   getDeps: () => {
     throw new Error("Missing required environment variable: DATABASE_URL");
   },

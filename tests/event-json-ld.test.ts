@@ -183,6 +183,31 @@ describe("eventJsonLd", () => {
     expect((data.location as JsonLdObject).address).toMatchObject({ addressLocality: "Richmond", addressRegion: "NSW" });
   });
 
+  it("a stored photo is its 1280 px copy (the original can be small), then the link-preview card when given", () => {
+    const photo = "/api/events/96534f92-1b2c-4d5e-8f90-123456789abc/image?v=1798107770";
+    const data = eventJsonLd(event({ imageUrl: photo }), { origin: ORIGIN, now: BEFORE, cardImage: "/events/neon-static/opengraph-image/abc123" });
+    expect(data.image).toEqual([`${ORIGIN}${photo}&w=1280`, `${ORIGIN}/events/neon-static/opengraph-image/abc123`]);
+    // No photo: the card alone.
+    expect(eventJsonLd(event({ imageUrl: undefined }), { origin: ORIGIN, now: BEFORE, cardImage: "/events/neon-static/opengraph-image/abc123" }).image).toEqual([
+      `${ORIGIN}/events/neon-static/opengraph-image/abc123`,
+    ]);
+  });
+
+  it("performers are the line-up's names, each once; none without a line-up (never the organiser)", () => {
+    const data = build({
+      sections: [
+        { type: "lineup", items: [{ name: "Mia Rose", detail: "Headliner" }, { name: "DJ Static" }] },
+        { type: "custom", title: "Doors", body: "8 pm" },
+        { type: "lineup", items: [{ name: "Mia Rose" }] },
+      ],
+    });
+    expect(data.performer).toEqual([
+      { "@type": "PerformingGroup", name: "Mia Rose" },
+      { "@type": "PerformingGroup", name: "DJ Static" },
+    ]);
+    expect(build()).not.toHaveProperty("performer");
+  });
+
   it("times are in the event's own zone, daylight saving included", () => {
     // Perth has no daylight saving (UTC+8); Adelaide in winter is UTC+9:30.
     expect(build({ timeZone: "Australia/Perth", state: "WA" }).startDate).toBe("2027-03-06T17:00:00+08:00");

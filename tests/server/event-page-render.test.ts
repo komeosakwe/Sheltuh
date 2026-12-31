@@ -6,7 +6,9 @@ import OrganiserNotFound from "@/app/organisers/[organiserId]/not-found";
 import sitemap from "@/app/sitemap";
 import type { Db } from "@/lib/server/db";
 import type { Deps } from "@/lib/server/deps";
-import { readEventPage, readOrganiserPage } from "@/lib/server/event-page";
+import { readEventPage, readLiveEventRelated, readOrganiserPage } from "@/lib/server/event-page";
+import { EVENTS_FEED_TAG } from "@/lib/server/deps";
+import { FEED_CACHE_SECONDS, FEED_CACHE_VERSION, FEED_MAX_AGE_MS } from "@/lib/server/events-page";
 import { adminRejectEvent, adminSuspendOrganiser, adminUnpublishEvent } from "@/lib/server/handlers/admin";
 import { submitEventForReview } from "@/lib/server/handlers/events";
 import { getPublicEventBySlug } from "@/lib/server/handlers/public-events";
@@ -14,6 +16,7 @@ import { getPublicOrganiserProfile } from "@/lib/server/handlers/public-organise
 import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
 import { readSitemapEntries } from "@/lib/server/sitemap";
 import { LISTING_PAGE_PATHS } from "@/lib/listing-pages";
+import { adaptPublicEvent } from "@/lib/live/adapt";
 import { SITEMAP_STATIC_PATHS } from "@/lib/sitemap";
 import { SITE_URL, TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent, insertOrder, publishedEvent, setLiveDescription, signUpAdmin } from "./helpers/fixtures";
@@ -41,14 +44,28 @@ vi.mock("@/lib/server/deps", async (importOriginal) => ({
     return mode.deps;
   },
 }));
-// Next's data cache needs a running server: here the category pages' cached read (lib/server/events-page.ts) reads
-// each time, so the sitemap decides which to list on the database itself.
+/**
+ * Next's data cache needs a running server: here each cached read (the category pages' first page,
+ * lib/server/events-page.ts, and the event page's organiser read, lib/server/event-page.ts) reads each time, so the
+ * sitemap and the pages decide on the database itself. Each cache's key and options are kept, to check them; and a
+ * test can answer a cache itself (`answer`, by the key's first part and the read's arguments: undefined reads), as
+ * a cached copy or a failed read would.
+ */
+const caches = vi.hoisted(() => ({
+  made: [] as { keyParts: string[] | undefined; options: { revalidate?: number | false; tags?: string[] } | undefined }[],
+  answer: null as ((name: string, args: unknown[]) => Promise<unknown> | undefined) | null,
+}));
 vi.mock("next/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/cache")>()),
-  unstable_cache:
-    <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
-    (...args: A) =>
-      fn(...args),
+  unstable_cache: <A extends unknown[], R>(
+    fn: (...args: A) => Promise<R>,
+    keyParts?: string[],
+    options?: { revalidate?: number | false; tags?: string[] },
+  ) => {
+    caches.made.push({ keyParts, options });
+    const name = keyParts?.[0] ?? "";
+    return (...args: A): Promise<R> => (caches.answer?.(name, args) as Promise<R> | undefined) ?? fn(...args);
+  },
 }));
 // The pages' client components, rendered outside Next's router.
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -70,6 +87,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  caches.answer = null;
   await reset();
   api = new TestApi(api.db);
   mode.deps = api.deps;
@@ -215,9 +233,24 @@ describe("/events/[slug]: the page's HTML from the server", () => {
     }
     expect(html).not.toContain("Loading event");
 
-    // And as structured data, with the same all-inclusive prices.
-    const [data, ...more] = jsonLdIn(html);
+    // And as structured data, with the same all-inclusive prices; then the breadcrumb's.
+    const [data, breadcrumb, ...more] = jsonLdIn(html);
     expect(more).toEqual([]);
+    expect(breadcrumb).toEqual({
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+        { "@type": "ListItem", position: 2, name: "Live music", item: `${SITE_URL}/live-music` },
+        { "@type": "ListItem", position: 3, name: "Neon Static", item: `${SITE_URL}/events/${event.slug}` },
+      ],
+    });
+    // The same trail on the page, as links.
+    expect(html).toMatch(/<nav aria-label="Breadcrumb"/);
+    expect(html).toContain('href="/live-music"');
+    // No photo here: the 1200 × 630 link-preview card is its image.
+    expect(data.image).toEqual([expect.stringMatching(new RegExp(`^${SITE_URL}/events/${event.slug}/opengraph-image/[0-9a-z]+$`))]);
+    expect(data).not.toHaveProperty("performer");
     expect(data).toMatchObject({
       "@type": "Event",
       name: "Neon Static",
@@ -287,6 +320,154 @@ describe("/events/[slug]: the page's HTML from the server", () => {
   });
 });
 
+describe("/events/[slug]: other events in the HTML (SEO audit M4)", () => {
+  /** The event pages linked from the page's HTML, without this one. */
+  function eventLinks(html: string, own: string): string[] {
+    return [...new Set([...html.matchAll(/href="\/events\/([a-z0-9-]+)"/g)].map(([, slug]) => slug))].filter((slug) => slug !== own);
+  }
+
+  it("More from the organiser and Similar nearby are links in the server's HTML", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const sameHost = await publishedEvent(api, organiser, admin, { title: "Static Again", start: { date: "2027-04-03", time: "20:00" }, end: { date: "2027-04-03", time: "23:00" } });
+    const other = await approvedOrganiser(api, admin, { displayName: "Fitzroy Sound", contactEmail: "fs@fs.example" });
+    const near = await publishedEvent(api, other, admin, { title: "Round The Corner", venueName: "Bar Open", venueAddress: "317 Brunswick St", suburb: "Fitzroy" });
+    const html = await eventPageHtml(event.slug);
+    expect(html).toContain("More from Static Collective");
+    expect(html).toContain("Similar nearby");
+    expect(eventLinks(html, event.slug).sort()).toEqual([sameHost.slug, near.slug].sort());
+    // The organiser is linked at their address (the slug), never the id's that redirects.
+    expect(html).toContain('href="/organisers/static-collective"');
+    expect(html).not.toContain(`href="/organisers/${organiser.organiserId}"`);
+  });
+
+  it("with nothing near and no other event by the organiser: More events, from the rest of the site", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const other = await approvedOrganiser(api, admin, { displayName: "Perth Paint", contactEmail: "pp@pp.example" });
+    const far = await publishedEvent(api, other, admin, {
+      title: "West Coast Opening",
+      category: "art",
+      venueName: "PICA",
+      venueAddress: "51 James St",
+      suburb: "Northbridge",
+      state: "WA",
+      timeZone: "Australia/Perth",
+    });
+    const html = await eventPageHtml(event.slug);
+    expect(html).toContain("More events");
+    expect(html).not.toContain("Similar nearby");
+    expect(eventLinks(html, event.slug)).toEqual([far.slug]);
+  });
+
+  /** The rows readLiveEventRelated finds for a published event, read as its page reads it. */
+  async function relatedFor(slug: string) {
+    const read = await readEventPage(slug, deps);
+    if (read.status !== "found") throw new Error(`no published event ${slug}`);
+    return readLiveEventRelated(adaptPublicEvent(read.value), read.readAt);
+  }
+
+  /** Far from Melbourne, in the category and before the event: Perth. */
+  const PERTH = { venueName: "PICA", venueAddress: "51 James St", suburb: "Northbridge", state: "WA", timeZone: "Australia/Perth" };
+  const FREE = [{ id: "free", name: "Free", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 10 }];
+
+  /** `count` free events in the category on consecutive February days, by `by`. */
+  async function februaryEvents(by: { token: string }, count: number, place: Record<string, unknown>) {
+    for (let i = 0; i < count; i++) {
+      const day = String(i + 1).padStart(2, "0");
+      await publishedEvent(api, by, admin, { title: `February Night ${day}`, ticketTypes: FREE, start: { date: `2027-02-${day}`, time: "20:00" }, end: { date: `2027-02-${day}`, time: "23:00" }, ...place });
+    }
+  }
+
+  it("a More events row from a whole category is the whole answer", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const other = await approvedOrganiser(api, admin, { displayName: "Perth Sound", contactEmail: "ps@ps.example" });
+    const far = await publishedEvent(api, other, admin, { title: "West Coast Gig", ...PERTH });
+    const { similar } = await relatedFor(event.slug);
+    expect(similar).toMatchObject({ kind: "more", complete: true });
+    expect(similar?.events.map((e) => e.slug)).toEqual([far.slug]);
+  });
+
+  // Code review H1 (PR 43's case): the category's first page can be all far away; a near one on a later page still
+  // counts, so the server's More events is only what's on the page until the browser has read on.
+  it("with none near on the category's first page and more after it: More events, not the whole answer", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const perth = await approvedOrganiser(api, admin, { displayName: "Perth Sound", contactEmail: "ps@ps.example" });
+    await februaryEvents(perth, 21, PERTH);
+    const other = await approvedOrganiser(api, admin, { displayName: "Fitzroy Sound", contactEmail: "fs@fs.example" });
+    const near = await publishedEvent(api, other, admin, {
+      title: "Round The Corner", ticketTypes: FREE, venueName: "Bar Open", venueAddress: "317 Brunswick St", suburb: "Fitzroy",
+      start: { date: "2027-05-01", time: "20:00" }, end: { date: "2027-05-01", time: "23:00" },
+    });
+    const { similar } = await relatedFor(event.slug);
+    expect(similar).toMatchObject({ kind: "more", complete: false });
+    expect(similar?.events.map((e) => e.title)).toEqual(["February Night 01", "February Night 02", "February Night 03", "February Night 04"]);
+    // The cards are in the HTML meanwhile.
+    const html = await eventPageHtml(event.slug);
+    expect(html).toContain("More events");
+    expect(html).not.toContain(near.slug);
+  });
+
+  it("with the category's first page all the organiser's own and nothing else: left to the browser, never an empty row", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    await februaryEvents(organiser, 20, {});
+    const { similar } = await relatedFor(event.slug);
+    expect(similar).toBeUndefined();
+  });
+
+  it("when the wider read fails: More events from the category alone, not the whole answer (and nothing: left to the browser)", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    const perth = await approvedOrganiser(api, admin, { displayName: "Perth Sound", contactEmail: "ps@ps.example" });
+    const far = await publishedEvent(api, perth, admin, { title: "West Coast Gig", ...PERTH });
+    caches.answer = (name, [category]) => (name === "events-first-page" && category === "all" ? Promise.reject(new Error("down")) : undefined);
+    const { similar } = await relatedFor(event.slug);
+    expect(similar).toMatchObject({ kind: "more", complete: false });
+    expect(similar?.events.map((e) => e.slug)).toEqual([far.slug]);
+
+    const lone = await publishedEvent(api, organiser, admin, { title: "Alone Again", category: "art" });
+    expect((await relatedFor(lone.slug)).similar).toBeUndefined();
+  });
+
+  it("anything unexpected leaves the rows to the browser, never a 500", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    // A cached page of a shape this build doesn't expect.
+    caches.answer = (name) => (name === "events-first-page" ? Promise.resolve({ mode: "live", items: [null], readAt: Date.now() }) : undefined);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await relatedFor(event.slug)).toEqual({});
+      expect(errors).toHaveBeenCalledWith("Event page rendered without its related events:", expect.any(String));
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("the organiser read is cached with the feed's tag and this deployment in its key", () => {
+    const made = caches.made.find(({ keyParts }) => keyParts?.[0] === "event-page-organiser");
+    expect(made?.keyParts).toContain(FEED_CACHE_VERSION);
+    expect(made?.options).toEqual({ revalidate: FEED_CACHE_SECONDS, tags: [EVENTS_FEED_TAG] });
+  });
+
+  it("a cached organiser read older than the feed's whole CDN window is read again; a fresh one is used", async () => {
+    const event = await publishedEvent(api, organiser, admin);
+    await publishedEvent(api, organiser, admin, { title: "Static Again", start: { date: "2027-04-03", time: "20:00" }, end: { date: "2027-04-03", time: "23:00" } });
+    // A copy that says they have no profile: too old, so the page reads it afresh.
+    caches.answer = (name) => (name === "event-page-organiser" ? Promise.resolve({ profile: null, readAt: Date.now() - FEED_MAX_AGE_MS - 1 }) : undefined);
+    expect((await relatedFor(event.slug)).organiser).toMatchObject({ status: "ready", upcoming: [expect.objectContaining({ title: "Static Again" })] });
+    // Recent enough: as it is.
+    caches.answer = (name) => (name === "event-page-organiser" ? Promise.resolve({ profile: null, readAt: Date.now() - 1000 }) : undefined);
+    expect((await relatedFor(event.slug)).organiser).toEqual({ status: "none" });
+  });
+
+  it("the line-up's names are its performers in the structured data; never the organiser", async () => {
+    const event = await publishedEvent(api, organiser, admin, {
+      sections: [{ type: "lineup", items: [{ name: "Mia Rose", detail: "Headliner" }, { name: "DJ Static" }] }],
+    });
+    const [data] = jsonLdIn(await eventPageHtml(event.slug));
+    expect(data.performer).toEqual([
+      { "@type": "PerformingGroup", name: "Mia Rose" },
+      { "@type": "PerformingGroup", name: "DJ Static" },
+    ]);
+  });
+});
+
 describe("readOrganiserPage and /organisers/[organiserId]", () => {
   it("an approved organiser's profile is exactly what GET /api/organisers/{id}/profile answers, and is in the page's HTML", async () => {
     const upcoming = await publishedEvent(api, organiser, admin, { title: "Coming Up Loud" });
@@ -305,6 +486,15 @@ describe("readOrganiserPage and /organisers/[organiserId]", () => {
 
     const html = renderToString(await organiserPage(slug));
     expect(html).toMatch(/<h1[^>]*>[\s\S]*Static Collective[\s\S]*<\/h1>/);
+    // Their structured data, from the same read: their page is the slug's address (the id's 308s there).
+    expect(jsonLdIn(html)).toEqual([
+      expect.objectContaining({
+        "@type": "Organization",
+        name: "Static Collective",
+        url: `${SITE_URL}/organisers/${slug}`,
+        description: "Warehouse gigs in Collingwood.",
+      }),
+    ]);
     for (const text of ["Warehouse gigs in Collingwood.", "Coming Up Loud"]) expect(html, text).toContain(text);
     // Their contact email and account are never part of a public profile.
     for (const secret of [application.contactEmail, organiser.email, organiser.userId]) expect(html, secret).not.toContain(secret);
@@ -348,6 +538,8 @@ describe("readOrganiserPage and /organisers/[organiserId]", () => {
     mode.deps = down();
     const html = renderToString(await organiserPage(organiser.organiserId));
     expect(html).not.toContain("Static Collective");
+    // Nothing was read, so no structured data either.
+    expect(jsonLdIn(html)).toEqual([]);
     error.mockRestore();
   });
 });

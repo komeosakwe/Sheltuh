@@ -117,5 +117,27 @@ export function categoryPagePath(category: string): string | undefined {
   return LISTING_PAGES.find((p) => p.category !== "all" && p.category === category)?.path;
 }
 
+/**
+ * Each page's name in an event page's breadcrumb (Home › Live music › the event): short, in sentence case, so the
+ * trail fits a phone's line. The tab's own words ("Music", "Pop Ups") are the home's chips'.
+ */
+const CRUMB_NAMES: Record<ListingSlug, string> = {
+  fashion: "Fashion",
+  art: "Art",
+  "live-music": "Live music",
+  "pop-ups": "Pop-ups",
+  "third-spaces": "Third spaces",
+  free: "Free events",
+};
+
+/**
+ * The listing an event belongs under, for its breadcrumb: its category's Australia page ("Live music", /live-music),
+ * or for a retired or unknown category (no page of its own) every event's listing ("Events", /events).
+ */
+export function categoryCrumb(category: string): { name: string; href: string } {
+  const page = LISTING_PAGES.find((p) => p.category !== "all" && p.category === category);
+  return page ? { name: CRUMB_NAMES[page.slug], href: page.path } : { name: "Events", href: "/events" };
+}
+
 /** Every Australia page's path: the sitemap, the cache refresh and the analytics allowlist. */
 export const LISTING_PAGE_PATHS: readonly string[] = LISTING_PAGES.map((page) => page.path);

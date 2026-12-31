@@ -73,3 +73,23 @@ export function moreFromOrganiser(
   const others = upcomingEvents.filter((event) => event.id !== current.id && !sameGroup(event, current) && upcoming(event, now));
   return onePerGroup(others, now).slice(0, EVENT_ROW_MAX);
 }
+
+/**
+ * "More events", when nothing is near (SEO audit M4: an event page must lead to other events): other upcoming
+ * events, its own category's first, then any other, soonest first within each, one card per event, at most
+ * EVENT_ROW_MAX. Like similarNearby, never `current`, its other dates or its organiser's events ("More from
+ * {organiser}" shows those). Pure: doesn't change `candidates` (which may repeat an event).
+ */
+export function moreEvents(current: SheltuhEvent, candidates: readonly SheltuhEvent[], now: Date): SheltuhEvent[] {
+  const seen = new Set<string>([current.id]);
+  const others: SheltuhEvent[] = [];
+  for (const event of candidates) {
+    if (seen.has(event.id)) continue;
+    seen.add(event.id);
+    if (sameOrganiser(event, current) || sameGroup(event, current) || !upcoming(event, now)) continue;
+    others.push(event);
+  }
+  const rank = (event: SheltuhEvent) => (event.category === current.category ? 0 : 1);
+  others.sort((a, b) => rank(a) - rank(b) || Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  return onePerGroup(others, now).slice(0, EVENT_ROW_MAX);
+}
