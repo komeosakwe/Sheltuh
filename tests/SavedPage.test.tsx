@@ -79,7 +79,11 @@ function live(items: FavouriteEvent[], nextCursor?: string) {
 describe("/saved — live", () => {
   it("auth loading: the cards' flat shapes and a status line, no requests", () => {
     renderSaved(fakeAuthValue({ status: "loading" }));
-    expect(screen.getByText("Loading your saved events…")).toHaveAttribute("role", "status");
+    // One status line, outside the busy skeleton, says it (docs/design/motion.md, "Waiting").
+    const said = document.querySelector("[data-saved-status]");
+    expect(said).toHaveAttribute("role", "status");
+    expect(said).toHaveTextContent("Loading your saved events…");
+    expect(said?.closest("[aria-busy]")).toBeNull();
     expect(document.querySelector("[data-saved-loading]")).toHaveAttribute("aria-hidden", "true");
     // A flat skeleton (docs/design/motion.md, "Waiting"): no loader, nothing animated.
     expect(screen.queryByRole("progressbar")).toBeNull();
@@ -97,9 +101,8 @@ describe("/saved — live", () => {
     api.listFavouriteIds.mockImplementation(() => new Promise(() => {}));
     api.listFavourites.mockImplementation(() => new Promise(() => {}));
     renderSaved();
-    const loading = screen.getByText("Loading your saved events…");
-    expect(loading).toHaveAttribute("role", "status");
-    expect(loading.closest("[aria-busy='true']")).not.toBeNull();
+    expect(document.querySelector("[data-saved-status]")).toHaveTextContent("Loading your saved events…");
+    expect(document.querySelector("[data-saved-loading]")).toHaveAttribute("aria-busy", "true");
     expect(document.querySelectorAll("[data-saved-loading] > li")).toHaveLength(3);
     expect(api.listFavourites).toHaveBeenCalledWith(expect.any(Function), { limit: 50 });
   });
@@ -117,7 +120,12 @@ describe("/saved — live", () => {
   it("empty: one line and a link to Discover", async () => {
     live([]);
     renderSaved();
+    // The same status line, never remounted, goes from loading to loaded, so the change is announced.
+    const said = document.querySelector("[data-saved-status]");
+    expect(said).toHaveTextContent("Loading your saved events…");
     expect(await screen.findByText(/^Nothing saved yet\./)).toBeInTheDocument();
+    expect(document.querySelector("[data-saved-status]")).toBe(said);
+    expect(said).toHaveTextContent("Your saved events have loaded.");
     expect(screen.getByRole("link", { name: "Discover events" })).toHaveAttribute("href", "/");
     expect(screen.queryByRole("group", { name: "Filter saved events" })).toBeNull();
   });

@@ -53,8 +53,36 @@ const hasEnded = (event: SheltuhEvent, now: number) => new Date(event.endsAt ?? 
 export default function SavedPageContent() {
   const favourites = useFavourites();
   const auth = useOptionalAuth();
+  // What the list's loading has come to, for screen readers: one status line, always mounted and outside the busy
+  // skeleton, so the change from "Loading…" to its result is announced (as the event feeds do).
+  // From the first render it's loading (signing in, then the list), so the line never blanks in between.
+  const [said, setSaid] = useState(SAVED_LOADING_TEXT);
+  const live = Boolean(favourites && favourites.mode !== "demo");
+  const authLoading = live && (!auth || favourites?.status === "auth-loading");
+  const signedOut = live && !authLoading && Boolean(favourites?.signedOut);
+  return (
+    <>
+      <p role="status" data-saved-status="" className="sr-only">
+        {authLoading ? SAVED_LOADING_TEXT : signedOut ? "" : said}
+      </p>
+      <SavedPageBody onSay={setSaid} />
+    </>
+  );
+}
 
-  if (!favourites || favourites.mode === "demo") return <DemoSaved />;
+/** Said while the saved events load. */
+const SAVED_LOADING_TEXT = "Loading your saved events…";
+/** Said once they're in (the list then says the rest itself). */
+const SAVED_LOADED_TEXT = "Your saved events have loaded.";
+
+/** Reports what the loading has come to, for the page's one status line. */
+type Say = (text: string) => void;
+
+function SavedPageBody({ onSay }: { onSay: Say }) {
+  const favourites = useFavourites();
+  const auth = useOptionalAuth();
+
+  if (!favourites || favourites.mode === "demo") return <DemoSaved onSay={onSay} />;
   if (!auth || favourites.status === "auth-loading") return <SavedLoading />;
   if (favourites.signedOut) {
     return (
@@ -68,10 +96,10 @@ export default function SavedPageContent() {
       />
     );
   }
-  return <LiveSaved key={auth.email ?? ""} getToken={auth.getAccessToken} />;
+  return <LiveSaved key={auth.email ?? ""} getToken={auth.getAccessToken} onSay={onSay} />;
 }
 
-function DemoSaved() {
+function DemoSaved({ onSay }: { onSay: Say }) {
   const favourites = useFavourites();
   const ready = favourites?.status === "ready";
   // The list as it was when the page opened: unsaving leaves the tile in place.
@@ -82,6 +110,8 @@ function DemoSaved() {
   const events = (shown?.ids ?? [])
     .map((id) => sampleEvents.find((event) => event.id === id))
     .filter((event): event is SheltuhEvent => event !== undefined);
+  const loaded = shown !== null;
+  useEffect(() => onSay(loaded ? SAVED_LOADED_TEXT : SAVED_LOADING_TEXT), [loaded, onSay]);
 
   return (
     <>
@@ -95,9 +125,14 @@ function DemoSaved() {
   );
 }
 
-function LiveSaved({ getToken }: { getToken: () => Promise<string> }) {
+function LiveSaved({ getToken, onSay }: { getToken: () => Promise<string>; onSay: Say }) {
   const favourites = useFavourites();
   const [state, setState] = useState<ListState>({ status: "loading" });
+  // The error says itself (role="alert"), so the status line is cleared for it.
+  useEffect(
+    () => onSay(state.status === "loading" ? SAVED_LOADING_TEXT : state.status === "ready" ? SAVED_LOADED_TEXT : ""),
+    [state.status, onSay],
+  );
   const [restFailed, setRestFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 

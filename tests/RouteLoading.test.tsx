@@ -45,9 +45,8 @@ describe("route loading states", () => {
     cleanup();
     render(<SavedLoading />);
     expect(screen.getByRole("heading", { level: 1, name: "Saved" })).toBeInTheDocument();
-    // A flat skeleton (docs/design/motion.md, "Waiting"): no loader, said once for screen readers.
+    // A flat skeleton (docs/design/motion.md, "Waiting"), with no loader; the page's own status line says it.
     expect(screen.queryByRole("progressbar")).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("Loading your saved events…");
     expect(document.querySelector("[data-saved-loading]")).toHaveAttribute("aria-hidden", "true");
   });
 
