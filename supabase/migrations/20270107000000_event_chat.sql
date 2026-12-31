@@ -25,7 +25,10 @@
 --     `after = seq` never skips one committed later with a smaller number.
 --     client_id is the sender's own id for the send (unique per sender and
 --     event): a retried send finds the first one. hidden_at / hidden_by: a
---     soft hide by the host, an admin, or enough reports.
+--     soft hide by the host, an admin, or enough reports. Its author can't
+--     delete one an admin or reports hid (the API's DELETE leaves it), so
+--     what Sheltüh is looking at stays until an admin shows it again or the
+--     purge; their account's or profile's deletion still takes it.
 --   * private.event_chat_removals: messages hidden or deleted recently, which
 --     polls hand back (`removedSince`) so open screens drop them. Filled by
 --     the hide functions and, for every delete path (the author, the
@@ -54,10 +57,18 @@
 -- Locks, always in this order: the account (auth.users, key share, so an
 -- account deletion waits rather than deadlocks), then the organiser (share)
 -- or the member row, then the event_chats row, then rate-limit rows. Hiding
--- and deleting lock only the message row (and its removal): never the chat
--- row, so they don't wait on senders. Settings share-lock the event only
--- (key share), not for update as Who's Going's does: nothing is written to
--- the event, and its row is busy during a sale.
+-- and deleting lock only the message row (and its removal, and the host's
+-- rate-limit row): never the chat row, so they don't wait on senders.
+-- Settings share-lock the event only (key share), not for update as Who's
+-- Going's does: nothing is written to the event, and its row is busy during a
+-- sale.
+--
+-- The host: the event's organiser's account while it's approved, never null
+-- (coalesce: an event Sheltüh runs for an organiser without an account has
+-- owner_user_id null, so no host, and everyone in it needs a profile and a
+-- ticket). In their event's chat they see every member, blocks or not (the
+-- API's chatMessageVisible), can't be blocked by chatMemberId, skip the
+-- event's busy limit, and their messages are never hidden by reports.
 --
 -- Indexes:
 --   * event_chat_messages_event_seq_key (event_id, seq): every page and poll.
@@ -325,7 +336,9 @@ begin
     result := 'not_found';
     return;
   end if;
-  v_host := v_event.owner_user_id = p_user_id and v_event.organiser_status = 'approved';
+  -- Never null: an event run by Sheltüh for an organiser without an account
+  -- (owner_user_id null) has no host, and everyone in it is a member.
+  v_host := coalesce(v_event.owner_user_id = p_user_id and v_event.organiser_status = 'approved', false);
 
   select coalesce(c.chat_enabled, p_default_on) and c.locked_at is null into v_enabled
     from private.event_chats c where c.event_id = p_event_id
@@ -411,7 +424,9 @@ $$;
 -- link, refused unless p_member_links or they're the host. Ticket, timing and
 -- default as join_event_chat; p_posting_after: how long after the end posting
 -- stays open. Limits: p_minute_limit per minute and p_hour_limit per hour per
--- member, p_event_limit per minute per event.
+-- member, p_event_limit per minute per event; the host and admins (p_is_admin)
+-- skip the event's, so a busy chat can't drown out the host's announcement
+-- (and their messages don't count towards it).
 -- Returns (result, new_message_id):
 --   'sent'           saved; new_message_id is it
 --   'duplicate'      this client_id was sent already: new_message_id is that
@@ -428,7 +443,7 @@ $$;
 create function private.send_event_chat_message(
   p_event_id uuid, p_user_id uuid, p_email text, p_client_id uuid, p_body text, p_has_link boolean,
   p_default_on boolean, p_opens_before interval, p_posting_after interval, p_needs_ticket boolean, p_member_links boolean,
-  p_minute_limit integer, p_hour_limit integer, p_event_limit integer,
+  p_minute_limit integer, p_hour_limit integer, p_event_limit integer, p_is_admin boolean,
   out result text, out new_message_id uuid)
 language plpgsql
 set search_path = ''
@@ -469,9 +484,14 @@ begin
     result := 'not_found';
     return;
   end if;
-  v_host := v_event.owner_user_id = p_user_id and v_event.organiser_status = 'approved';
+  -- Never null: an event run by Sheltüh for an organiser without an account
+  -- (owner_user_id null) has no host, and everyone in it is a member.
+  v_host := coalesce(v_event.owner_user_id = p_user_id and v_event.organiser_status = 'approved', false);
 
-  -- The membership (key share: a leave waits until this is saved).
+  -- The membership, key share: it can't be deleted (a profile or account
+  -- deletion waits) until this is saved. A leave or a timeout only updates the
+  -- row, which key share doesn't block: one racing this send may land just
+  -- after the message is saved, and the message stands.
   select x.muted_until into v_muted
     from private.event_chat_members x
    where x.event_id = p_event_id and x.user_id = p_user_id and x.left_at is null
@@ -516,7 +536,8 @@ begin
     if not private.take_rate_limit(p_user_id, 'event_chat_messages_hour', p_hour_limit, interval '1 hour') then
       raise exception 'rate_limited_hour' using errcode = 'P0001';
     end if;
-    if not private.take_event_rate_limit(p_event_id, 'event_chat_messages', p_event_limit, interval '1 minute') then
+    if not (v_host or p_is_admin)
+       and not private.take_event_rate_limit(p_event_id, 'event_chat_messages', p_event_limit, interval '1 minute') then
       raise exception 'busy' using errcode = 'P0001';
     end if;
 
@@ -565,14 +586,18 @@ as $$
 $$;
 
 -- Hides (p_hidden) or shows again a message of p_event_id's chat. p_actor_id
--- is the event's host, or an admin (p_is_admin). Locks only the message.
+-- is the event's host, or an admin (p_is_admin). Locks only the message (then
+-- the host's allowance: p_limit per p_window, bucket 'event_chat_moderation',
+-- shared with timeouts; an admin's aren't limited; a no-op uses nothing).
 -- Returns (result, hidden_by):
 --   'hidden' / 'shown'  done, and logged
 --   'unchanged'          it already was
 --   'not_found'          no such message in this chat, or the actor isn't its host
 --   'hidden_by_sheltuh'  the host can't show one an admin or reports hid
+--   'rate_limited'       the host's allowance is used up
 create function private.set_event_chat_message_hidden(
   p_event_id uuid, p_message_id uuid, p_actor_id uuid, p_is_admin boolean, p_hidden boolean, p_reason text,
+  p_limit integer, p_window interval,
   out result text, out hidden_by text)
 language plpgsql
 set search_path = ''
@@ -598,6 +623,11 @@ begin
       result := 'unchanged';
       return;
     end if;
+    if not p_is_admin and not private.take_rate_limit(p_actor_id, 'event_chat_moderation', p_limit, p_window) then
+      result := 'rate_limited';
+      hidden_by := null;
+      return;
+    end if;
     hidden_by := case when p_is_admin then 'admin' else 'host' end;
     update private.event_chat_messages m set hidden_at = now(), hidden_by = set_event_chat_message_hidden.hidden_by
      where m.id = p_message_id;
@@ -611,6 +641,10 @@ begin
     end if;
     if not p_is_admin and hidden_by <> 'host' then
       result := 'hidden_by_sheltuh';
+      return;
+    end if;
+    if not p_is_admin and not private.take_rate_limit(p_actor_id, 'event_chat_moderation', p_limit, p_window) then
+      result := 'rate_limited';
       return;
     end if;
     update private.event_chat_messages m set hidden_at = null, hidden_by = null where m.id = p_message_id;
@@ -627,13 +661,16 @@ $$;
 
 -- Times out (p_until in the future) or lets back in (null) the member behind
 -- p_member_public_id in p_event_id's chat. p_actor_id: the host, or an admin.
+-- The host's allowance as set_event_chat_message_hidden's (the same bucket).
 -- Returns (result, muted_until):
 --   'muted' / 'unmuted'  done, and logged
 --   'not_found'          no such member in this chat, or the actor isn't its host
 --   'host'               the host can't be timed out
 --   'self'               nor yourself
+--   'rate_limited'       the host's allowance is used up
 create function private.mute_event_chat_member(
   p_event_id uuid, p_member_public_id uuid, p_actor_id uuid, p_is_admin boolean, p_until timestamptz, p_reason text,
+  p_limit integer, p_window interval,
   out result text, out muted_until timestamptz)
 language plpgsql
 set search_path = ''
@@ -663,6 +700,10 @@ begin
   if exists (select 1 from public.events e join public.organisers o on o.id = e.organiser_id
               where e.id = p_event_id and o.owner_user_id = v_user) then
     result := 'host';
+    return;
+  end if;
+  if not p_is_admin and not private.take_rate_limit(p_actor_id, 'event_chat_moderation', p_limit, p_window) then
+    result := 'rate_limited';
     return;
   end if;
 
@@ -819,12 +860,18 @@ $$;
 -- names only) and of its sender's display name. One open report per reporter
 -- and message: another adds to it (private.add_to_open_report). Once
 -- p_auto_hide different members have reported it (reports not dismissed),
--- it's hidden until an admin shows it again.
+-- it's hidden until an admin shows it again. Only reporters who count now:
+-- in the chat (not left), not suspended, holding a ticket for the event
+-- (p_needs_ticket; by their confirmed email or an accepted transfer; the host
+-- needs none) and in it since before the message was sent, so accounts that
+-- join to pile on, or leave and get a refund, don't hide anything. Never the
+-- host's own messages: those stay up, and their reports stay open in the
+-- admin queue like any other.
 -- Returns (result, new_report_id, filed_at): 'filed', 'already_open',
 -- 'not_found' (no such message, or not in its chat), 'self', 'rate_limited'.
 create function private.file_event_chat_report(
   p_reporter_id uuid, p_message_id uuid, p_reason text, p_details text, p_limit integer, p_window interval,
-  p_auto_hide integer, p_context integer,
+  p_auto_hide integer, p_context integer, p_needs_ticket boolean,
   out result text, out new_report_id uuid, out filed_at timestamptz)
 language plpgsql
 set search_path = ''
@@ -839,7 +886,7 @@ begin
    where u.id = p_reporter_id or u.id = (select m.sender_id from private.event_chat_messages m where m.id = p_message_id)
    order by u.id
      for key share;
-  select m.event_id, m.seq, m.sender_id, m.body into v_msg
+  select m.event_id, m.seq, m.sender_id, m.body, m.created_at into v_msg
     from private.event_chat_messages m where m.id = p_message_id
      for key share;
   if not found
@@ -913,9 +960,21 @@ begin
         return;
     end;
 
-    -- Enough different members: hidden until an admin looks.
-    if (select count(distinct r.reporter_id) from private.user_reports r
-         where r.chat_message_id = p_message_id and r.status <> 'dismissed') >= p_auto_hide then
+    -- Enough different members who count (above): hidden until an admin looks.
+    if not private.is_event_chat_host(v_msg.event_id, v_msg.sender_id)
+       and (select count(distinct r.reporter_id)
+              from private.user_reports r
+              join private.event_chat_members x on x.event_id = v_msg.event_id and x.user_id = r.reporter_id
+              join auth.users u on u.id = r.reporter_id
+             where r.chat_message_id = p_message_id and r.status <> 'dismissed'
+               and x.left_at is null and x.joined_at <= v_msg.created_at
+               and not exists (select 1 from private.social_suspensions s where s.user_id = r.reporter_id)
+               and (not p_needs_ticket
+                    or private.is_event_chat_host(v_msg.event_id, r.reporter_id)
+                    or exists (select 1
+                                 from private.member_held_tickets(r.reporter_id,
+                                        case when u.email_confirmed_at is not null then u.email end) h
+                                where h.event_id = v_msg.event_id))) >= p_auto_hide then
       update private.event_chat_messages m set hidden_at = now(), hidden_by = 'reports'
        where m.id = p_message_id and m.hidden_at is null;
       if found then
@@ -935,7 +994,10 @@ $$;
 -- p_blocker_id blocks the member behind p_member_public_id (a chatMemberId)
 -- from a chat they're both in. Anything else is 'not_found': not in the same
 -- chat, either suspended, or already blocked either way (so a block can't
--- test whether two chatMemberIds are one person). As private.create_block
+-- test whether two chatMemberIds are one person). Not that chat's host
+-- ('host'): the host moderates it and sees everyone's messages there, blocks
+-- or not, so a block would only hide their announcements from the blocker
+-- (a member who wants them gone leaves the chat). As private.create_block
 -- otherwise. Returns (result, block_id, block_name, block_created_at).
 create function private.create_block_by_chat_member(
   p_blocker_id uuid, p_member_public_id uuid, p_limit integer, p_window interval,
@@ -957,6 +1019,10 @@ begin
   end if;
   if v_target = p_blocker_id then
     result := 'self';
+    return;
+  end if;
+  if private.is_event_chat_host(v_event, v_target) then
+    result := 'host';
     return;
   end if;
   if exists (select 1 from private.social_suspensions s where s.user_id in (p_blocker_id, v_target))
@@ -1082,17 +1148,17 @@ revoke all on function private.join_event_chat(uuid, uuid, text, boolean, interv
   from public, anon, authenticated;
 revoke all on function private.leave_event_chat(uuid, uuid) from public, anon, authenticated;
 revoke all on function private.send_event_chat_message(uuid, uuid, text, uuid, text, boolean, boolean, interval, interval,
-  boolean, boolean, integer, integer, integer) from public, anon, authenticated;
+  boolean, boolean, integer, integer, integer, boolean) from public, anon, authenticated;
 revoke all on function private.is_event_chat_host(uuid, uuid) from public, anon, authenticated;
-revoke all on function private.set_event_chat_message_hidden(uuid, uuid, uuid, boolean, boolean, text)
+revoke all on function private.set_event_chat_message_hidden(uuid, uuid, uuid, boolean, boolean, text, integer, interval)
   from public, anon, authenticated;
-revoke all on function private.mute_event_chat_member(uuid, uuid, uuid, boolean, timestamptz, text)
+revoke all on function private.mute_event_chat_member(uuid, uuid, uuid, boolean, timestamptz, text, integer, interval)
   from public, anon, authenticated;
 revoke all on function private.set_event_chat_settings(uuid, uuid, boolean, boolean, boolean, integer, interval)
   from public, anon, authenticated;
 revoke all on function private.set_event_chat_lock(uuid, uuid, boolean, text) from public, anon, authenticated;
 revoke all on function private.event_chat_display_name(uuid, uuid) from public, anon, authenticated;
-revoke all on function private.file_event_chat_report(uuid, uuid, text, text, integer, interval, integer, integer)
+revoke all on function private.file_event_chat_report(uuid, uuid, text, text, integer, interval, integer, integer, boolean)
   from public, anon, authenticated;
 revoke all on function private.create_block_by_chat_member(uuid, uuid, integer, interval) from public, anon, authenticated;
 revoke all on function private.purge_event_media() from public, anon, authenticated;

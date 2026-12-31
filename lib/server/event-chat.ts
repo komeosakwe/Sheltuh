@@ -12,6 +12,8 @@ import {
   EVENT_CHAT_MESSAGE_MAX_LENGTH,
   EVENT_CHAT_OPENS_BEFORE_START_HOURS,
   EVENT_CHAT_POSTING_CLOSES_AFTER_END_HOURS,
+  EVENT_CHAT_SINCE_MAX_AGE_SECONDS,
+  EVENT_CHAT_SINCE_MAX_AHEAD_SECONDS,
   EVENT_CHAT_TICKET_REQUIRED,
   EVENT_MEDIA_KEEP_DAYS,
   eventChatPhase,
@@ -187,11 +189,21 @@ export function parseSeqParam(value: string | null, field: string): number | und
   return Number(value);
 }
 
-/** An ISO time in the query string (`since`), or undefined. 400 if malformed. */
-export function parseSinceParam(value: string | null): Date | undefined {
+/**
+ * An ISO time in the query string (`since`), or undefined. 400 if malformed; 400 `since_out_of_range` if older than
+ * EVENT_CHAT_SINCE_MAX_AGE_SECONDS (its removals may be gone) or more than EVENT_CHAT_SINCE_MAX_AHEAD_SECONDS ahead of
+ * `now`: the client loads the newest page again, without it.
+ */
+export function parseSinceParam(value: string | null, now: number = Date.now()): Date | undefined {
   if (value === null || value === "") return undefined;
   const at = new Date(value);
   if (value.length > 40 || Number.isNaN(at.getTime())) fail({ since: "Must be the serverTime of an earlier answer." });
+  const t = at.getTime();
+  if (t < now - EVENT_CHAT_SINCE_MAX_AGE_SECONDS * 1000 || t > now + EVENT_CHAT_SINCE_MAX_AHEAD_SECONDS * 1000) {
+    throw new HttpError(400, "This chat has changed too much since then. Load it again.", { since: "Too long ago, or in the future." }, {
+      code: "since_out_of_range",
+    });
+  }
   return at;
 }
 
@@ -217,18 +229,25 @@ export function parseChatMemberBlock(body: Record<string, unknown>, notFound: st
 
 /**
  * SQL: the chat message aliased `m` can be seen by `viewer`. `host`: SQL
- * that's true when the viewer is the event's host, who sees hidden messages
- * (marked). Nobody else does, the sender included. Messages of suspended
- * members, and between members who block one another either way, are left
- * out; the viewer's own always show (unless hidden).
+ * that's true (never null) when the viewer is the event's host, who sees
+ * hidden messages (marked). Nobody else does, the sender included. Messages
+ * of suspended members are left out, and so, for anyone but the host, are
+ * those between members who block one another either way: the host sees
+ * every member here, so nobody can hide from the chat's moderation by
+ * blocking its host. The viewer's own always show (unless hidden).
  */
 export function chatMessageVisible(viewer: string, host: string): string {
   return `(m.hidden_at is null or ${host})
     and (m.sender_id = ${viewer} or (
       not exists (select 1 from private.social_suspensions s where s.user_id = m.sender_id)
-      and not exists (select 1 from public.user_blocks b
+      and (${host} or not exists (select 1 from public.user_blocks b
                        where (b.blocker_id = ${viewer} and b.blocked_id = m.sender_id)
-                          or (b.blocker_id = m.sender_id and b.blocked_id = ${viewer}))))`;
+                          or (b.blocker_id = m.sender_id and b.blocked_id = ${viewer})))))`;
+}
+
+/** SQL: the caller (`viewer`) is the host of the event whose organiser is aliased `o`. Never null (no owner: no host). */
+export function chatHostSql(viewer: string): string {
+  return `coalesce(o.owner_user_id = ${viewer} and o.status = 'approved', false)`;
 }
 
 /**
@@ -313,39 +332,56 @@ export interface ChatStateRow {
 
 /**
  * The caller's view of an event's chat. $1 event, $2 caller, $3 the default
- * (EVENT_CHAT_ON_BY_DEFAULT), $4 their confirmed email, $5 the unread cap + 1.
+ * (EVENT_CHAT_ON_BY_DEFAULT), $4 their confirmed email, $5 the unread cap + 1,
+ * $6 whether members need a ticket (EVENT_CHAT_TICKET_REQUIRED).
+ *
+ * One statement. A member (not the host) whose ticket has gone (refunded,
+ * given away) is taken out of the chat here, as a leave (left_at; their
+ * messages and row stay), and answered as someone who isn't in it:
+ * `joinBlocked: "no_ticket"`.
  */
 export function eventChatStateSql(): string {
-  const host = `(o.owner_user_id = $2 and o.status = 'approved')`;
+  const host = chatHostSql("$2");
   return `
-    select now() as now, e.starts_at, e.ends_at,
-           (e.status = 'published' and e.ticketing_mode = 'sheltuh') as listed,
-           ${host} as is_host,
-           (coalesce(c.chat_enabled, $3::boolean) and c.locked_at is null) as enabled,
-           c.locked_at is not null as locked,
-           x.public_id, (x.user_id is not null and x.left_at is null) as member,
-           coalesce(x.last_read_seq, 0) as last_read_seq, x.muted_until,
-           exists (select 1 from private.social_suspensions s where s.user_id = $2) as suspended,
-           exists (select 1 from public.profiles p where p.user_id = $2) as has_profile,
-           (not ${host} and $4::text is not null
-              and exists (select 1 from private.member_held_tickets($2, $4::text) h where h.event_id = e.id)) as holds_ticket,
-           case when (x.user_id is not null and x.left_at is null) or ${host} then
+    with st as (
+      select now() as now, e.id as event_id, e.starts_at, e.ends_at,
+             (e.status = 'published' and e.ticketing_mode = 'sheltuh') as listed,
+             ${host} as is_host,
+             coalesce(coalesce(c.chat_enabled, $3::boolean) and c.locked_at is null, false) as enabled,
+             c.locked_at is not null as locked,
+             x.public_id, (x.user_id is not null and x.left_at is null) as in_chat,
+             coalesce(x.last_read_seq, 0) as last_read_seq, x.muted_until,
+             exists (select 1 from private.social_suspensions s where s.user_id = $2) as suspended,
+             exists (select 1 from public.profiles p where p.user_id = $2) as has_profile,
+             (not ${host} and $4::text is not null
+                and exists (select 1 from private.member_held_tickets($2, $4::text) h where h.event_id = e.id)) as holds_ticket
+        from public.events e
+        join public.organisers o on o.id = e.organiser_id
+        left join private.event_chats c on c.event_id = e.id
+        left join private.event_chat_members x on x.event_id = e.id and x.user_id = $2
+       where e.id = $1),
+    sm as (
+      select st.*, st.in_chat and (st.is_host or not $6::boolean or st.holds_ticket) as member from st),
+    gone as (
+      update private.event_chat_members x set left_at = now()
+        from sm
+       where x.event_id = $1 and x.user_id = $2 and x.left_at is null and sm.in_chat and not sm.member
+      returning 1)
+    select sm.now, sm.starts_at, sm.ends_at, sm.listed, sm.is_host, sm.enabled, sm.locked, sm.public_id, sm.member,
+           sm.last_read_seq, sm.muted_until, sm.suspended, sm.has_profile, sm.holds_ticket,
+           case when sm.member or sm.is_host then
              (select count(*)::int from private.event_chat_members cm
-               where cm.event_id = e.id and cm.left_at is null
+               where cm.event_id = sm.event_id and cm.left_at is null
                  and not exists (select 1 from private.social_suspensions s where s.user_id = cm.user_id))
            end as member_count,
-           case when x.user_id is not null and x.left_at is null then
+           case when sm.member then
              (select count(*)::int from (
                 select 1 from private.event_chat_messages m
-                 where m.event_id = e.id and m.seq > x.last_read_seq and m.sender_id <> $2
-                   and ${chatMessageVisible("$2", host)}
+                 where m.event_id = sm.event_id and m.seq > sm.last_read_seq and m.sender_id <> $2
+                   and ${chatMessageVisible("$2", "sm.is_host")}
                  limit $5) unread)
            end as unread
-      from public.events e
-      join public.organisers o on o.id = e.organiser_id
-      left join private.event_chats c on c.event_id = e.id
-      left join private.event_chat_members x on x.event_id = e.id and x.user_id = $2
-     where e.id = $1`;
+      from sm`;
 }
 
 /** Why a caller who isn't in the chat can't join it now, in join_event_chat's order; undefined when they can. */
@@ -354,34 +390,37 @@ function joinBlocked(row: ChatStateRow, phase: EventChatState["phase"]): EventCh
   if (!row.enabled) return "chat_off";
   if (phase === "not_open") return "not_open";
   if (phase === "deleted") return "ended";
-  if (!row.is_host && !row.has_profile) return "no_profile";
-  if (!row.is_host && EVENT_CHAT_TICKET_REQUIRED && !row.holds_ticket) return "no_ticket";
+  if (row.is_host !== true && row.has_profile !== true) return "no_profile";
+  if (row.is_host !== true && EVENT_CHAT_TICKET_REQUIRED && row.holds_ticket !== true) return "no_ticket";
   return undefined;
 }
 
 export function toEventChatState(eventId: string, row: ChatStateRow, unreadCap: number): EventChatState {
   const now = new Date(row.now);
+  // Strict booleans: a null from the database is never a yes.
+  const isHost = row.is_host === true;
+  const member = row.member === true;
   const times = eventChatTimes(row.starts_at, row.ends_at);
   const phase = eventChatPhase(times, now);
   const muted = row.muted_until && new Date(row.muted_until) > now ? new Date(row.muted_until) : undefined;
-  const blocked = row.member ? undefined : joinBlocked(row, phase);
-  const holds = row.is_host || !EVENT_CHAT_TICKET_REQUIRED || row.holds_ticket;
+  const blocked = member ? undefined : joinBlocked(row, phase);
+  const holds = isHost || !EVENT_CHAT_TICKET_REQUIRED || row.holds_ticket === true;
   return {
     eventId,
-    enabled: row.enabled,
-    locked: row.locked,
+    enabled: row.enabled === true,
+    locked: row.locked === true,
     phase,
     opensAt: times.opensAt.toISOString(),
     postingClosesAt: times.postingClosesAt.toISOString(),
     deletesAt: times.deletesAt.toISOString(),
     memberCount: typeof row.member_count === "number" && row.member_count >= EVENT_CHAT_MEMBER_COUNT_THRESHOLD ? row.member_count : null,
     me: {
-      member: row.member,
-      isHost: row.is_host,
+      member,
+      isHost,
       ...(row.public_id ? { chatMemberId: row.public_id } : {}),
-      canJoin: !row.member && !blocked,
+      canJoin: !member && !blocked,
       ...(blocked ? { joinBlocked: blocked } : {}),
-      canPost: row.member && !row.suspended && row.enabled && phase === "open" && !muted && holds,
+      canPost: member && row.suspended === false && row.enabled === true && phase === "open" && !muted && holds,
       ...(muted ? { mutedUntil: muted.toISOString() } : {}),
       lastReadSeq: Number(row.last_read_seq),
       unreadCount: Math.min(row.unread ?? 0, unreadCap),

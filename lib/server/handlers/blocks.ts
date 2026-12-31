@@ -51,7 +51,9 @@ export const listBlocks: Handler = async (req, _params, { db, verifyAccessToken 
  * Rate-limited (429). Signed in is enough: protecting yourself is never gated
  * on verification (except by profileId, which only verified members see).
  * By chatMemberId: a sender in an event chat both are (or were) in; the same
- * 404 rules; 503 `event_chat_unavailable` before its migration.
+ * 404 rules; never that chat's host (400 `cannot_block_host`: the host sees
+ * everyone in their event's chat, so it wouldn't hide the blocker from them);
+ * 503 `event_chat_unavailable` before its migration.
  * Atomic in private.create_block / private.create_block_by_profile /
  * private.create_block_by_chat_member.
  */
@@ -107,6 +109,13 @@ export const createBlock: Handler = async (req, _params, { db, verifyAccessToken
       throw new HttpError(404, NOT_FOUND);
     case "self":
       throw new HttpError(400, "You can't block yourself.");
+    case "host":
+      throw new HttpError(
+        400,
+        "You can't block the host in their event's chat. Report a message, or leave the chat.",
+        undefined,
+        { code: "cannot_block_host" },
+      );
     case "rate_limited":
       throw tooManyRequests(
         "You've blocked a lot of members today. Try again tomorrow, or email support@sheltuh.com.au if someone is bothering you.",
