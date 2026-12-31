@@ -186,6 +186,7 @@ const PUBLIC_GETS = new Set([
   "getEventExtraPhoto", // event-extra-photos.test.ts pins its headers, live and not
   "getOrganiserLogo",
   "getOrganiserCover",
+  "getLibraryCoverImage", // cover-library.test.ts pins its headers, visible and hidden
   "getSeatMap",
   "getSeatAvailability",
   "getEventClip",
@@ -229,6 +230,9 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   getReceivedTicket: "ticket-transfers.test.ts (a ticket the caller accepted)",
   getEventInsights: "insights.test.ts (a host with Pro)",
   compareEvents: "insights.test.ts (a host with Pro; needs ?events)",
+  adminListCoverLibrary: "cover-library.test.ts (`private, no-store`)",
+  adminGetOrganiserCoverChoices: "cover-library.test.ts (`private, no-store`)",
+  getMyCoverChoices: "cover-library.test.ts (`private, no-store`; a host with an organiser)",
   getMyPayoutStatement: "order-transfers.test.ts (needs ?year; a `private, no-store` CSV attachment)",
 };
 

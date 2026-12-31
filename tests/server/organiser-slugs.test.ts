@@ -135,9 +135,8 @@ describe("the migration's backfill", () => {
     expect((await api.call(getPublicEventBySlug, { params: { slug: event.slug } })).body.organiserSlug).toBe("early-birds");
 
     const keys = (await readSitemapEntries(api.db)).organisers.map((o) => o.key);
-    expect(keys).toEqual(expect.arrayContaining(["early-birds", "mkay-presents", "mkay-presents-2", "sheltuh-nights"]));
-    expect(keys).not.toContain(early.organiserId);
-    expect(keys.some((key) => key.startsWith("pending") || key.startsWith("rejected"))).toBe(false);
+    // At their address; the backfilled organisers have nothing published, so they aren't listed.
+    expect(keys).toEqual(["early-birds"]);
 
     const fan = await api.signUp();
     expect((await api.call(followOrganiser, { token: fan.token, params: { organiserId: early.organiserId }, body: {} })).status).toBe(201);

@@ -24,6 +24,8 @@ interface FeedProps {
   /** Starting filters (from /events?category=&pricing=). They only seed the filter state. */
   initialCategory?: CategoryFilter;
   initialPricing?: PricingFilter;
+  /** A category's own page (/whats-on/[category]): initialCategory is fixed, with no Category field. */
+  categoryFixed?: boolean;
   /**
    * The first screen's events as the page's server render read them (/events: app/events/page.tsx), so
    * they're in the HTML and paint without a loading state. Used only when it's for this mode.
@@ -37,6 +39,7 @@ function DemoEventFeed({
   near,
   initialCategory,
   initialPricing,
+  categoryFixed,
   initial,
 }: Omit<FeedProps, "initial"> & { initial?: DemoFeedInitial }) {
   const categories = getEventCategories();
@@ -78,6 +81,7 @@ function DemoEventFeed({
           near={near}
           initialCategory={initialCategory}
           initialPricing={initialPricing}
+          categoryFixed={categoryFixed}
           onSummaryChange={setSummary}
           now={initial?.readAt}
         />
@@ -86,7 +90,7 @@ function DemoEventFeed({
   );
 }
 
-export default function EventFeed({ query, near, initialCategory, initialPricing, initial }: FeedProps = {}) {
+export default function EventFeed({ query, near, initialCategory, initialPricing, categoryFixed, initial }: FeedProps = {}) {
   const categories = getEventCategories();
 
   if (!isApiConfigured) {
@@ -96,6 +100,7 @@ export default function EventFeed({ query, near, initialCategory, initialPricing
         near={near}
         initialCategory={initialCategory}
         initialPricing={initialPricing}
+        categoryFixed={categoryFixed}
         initial={initial?.mode === "demo" ? initial : undefined}
       />
     );
@@ -108,6 +113,7 @@ export default function EventFeed({ query, near, initialCategory, initialPricing
       near={near}
       initialCategory={initialCategory}
       initialPricing={initialPricing}
+      categoryFixed={categoryFixed}
       initialPage={initial?.mode === "live" ? initial : undefined}
     />
   );

@@ -118,6 +118,7 @@ describe("Admin hub", () => {
       "/admin/invites",
       "/admin/payouts",
       "/admin/trending",
+      "/admin/banners",
       "/admin/campaign-links",
       "/admin/sales",
       "/admin/events?status=published&view=door",

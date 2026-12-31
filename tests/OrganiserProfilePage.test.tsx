@@ -854,9 +854,9 @@ describe("/organisers/[organiserId] (demo)", () => {
   });
 
   it("an unknown id: a 404 with the demo's unavailable state, without calling the API", async () => {
-    await expect(renderTree("no-such-organiser")).rejects.toMatchObject({ digest: expect.stringMatching(/^NEXT_HTTP_ERROR_FALLBACK;404/) });
-    // What the segment's not-found.tsx shows.
-    render(OrganiserNotFound());
+    // notFound(): Next sends a 404 with the segment's not-found.tsx.
+    await expect(renderTree("no-such-organiser")).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+    render(<OrganiserNotFound />);
 
     expect(screen.getByRole("heading", { level: 1, name: "This organiser isn’t available" })).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("Demo");

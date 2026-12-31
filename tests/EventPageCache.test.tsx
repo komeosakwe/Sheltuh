@@ -120,6 +120,8 @@ describe("/events/[slug] caching", () => {
     deps.revalidateEventPages();
     expect(nextCache.revalidatePath).toHaveBeenCalledWith("/events/[slug]", "page");
     expect(EVENT_PAGE_ROUTE).toBe("/events/[slug]");
+    // Each category's page lists the same events.
+    expect(nextCache.revalidatePath).toHaveBeenCalledWith("/whats-on/[category]", "page");
     // /events' cached first page (lib/server/events-page.ts) holds the same events: dropped at once.
     expect(nextCache.revalidateTag).toHaveBeenCalledWith("events-feed", { expire: 0 });
 

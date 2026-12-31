@@ -1951,10 +1951,21 @@ about the other addresses. Until it's run everyone has one unnamed address, and
 saving another or a name answers 503 (docs/architecture.md, "Sales tracker",
 "More than one address").
 
+## Banner library
+
+Run `20270103000000_cover_library.sql` before or after the deploy: it adds
+`private.cover_library`, a nullable `private.organiser_covers.library_cover_id`
+and the banner functions, and replaces `put_organiser_cover` (same signature;
+a host's own upload now clears `library_cover_id`). Until it's run,
+`/admin/banners` says banners aren't set up, hosts see no banner choice, and
+host uploads work as before. Then upload the supplied banner artwork at
+`/admin/banners` (each needs a name and alt text); nothing ships with the
+code (docs/architecture.md, "Banner library").
+
 ## Organiser addresses
 
 Run `20270104000000_organiser_slugs.sql` (after
-`20261231000060_sales_named_emails.sql`), **before** merging the code that
+`20270103000000_cover_library.sql`), **before** merging the code that
 links organiser pages by their address. It adds `public.organisers.slug`, gives
 every approved organiser an address from their name (oldest application
 first: a second organiser of the same name gets `-2`), and from
