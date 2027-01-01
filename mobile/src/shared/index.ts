@@ -463,9 +463,47 @@ export {
   EVENT_ALBUM_UPLOAD_TYPES,
   EVENT_ALBUM_UPLOADS_CLOSE_AFTER_END_HOURS,
   EVENT_ALBUM_UPLOADS_OPEN_BEFORE_START_HOURS,
+  eventAlbumReportHidesAtOnce,
   eventAlbumTimes,
   type EventAlbumUploadType,
 } from "@/lib/event-album-rules";
+// Event album's shared engine (src/fan/album): what a failed request means and its words, the feed that polls and
+// keeps links fresh, and the upload queue. The app's thin adapters are src/fan/album/album-errors.ts, album-feed.ts
+// and upload-queue.ts.
+export {
+  ALBUM_FAILURE_WORDS,
+  AlbumPhotoPrepError,
+  albumFailureText,
+  albumGoneWords,
+  albumLoadOutcome,
+  classifyAlbumError,
+  type AlbumAction,
+  type AlbumErrorInfo,
+  type AlbumErrorReader,
+  type AlbumFailure,
+  type AlbumFailureKind,
+  type AlbumGone,
+  type AlbumLoadOutcome,
+} from "@/lib/event-album-failures";
+export {
+  ALBUM_FEED_WORDS,
+  ALBUM_POLL_MS,
+  AlbumFeed,
+  EMPTY_ALBUM_FEED_SNAPSHOT,
+  type AlbumFeedApi,
+  type AlbumFeedOptions,
+  type AlbumFeedSnapshot,
+} from "@/lib/event-album-feed";
+export {
+  ALBUM_UPLOAD_WORDS,
+  AlbumUploadQueue,
+  EMPTY_ALBUM_UPLOADS,
+  type AlbumUploadItem,
+  type AlbumUploadQueueDeps,
+  type AlbumUploadSnapshot,
+  type AlbumUploadStatus,
+  type PreparedAlbumPhoto,
+} from "@/lib/event-album-upload-queue";
 // Event chat's feed and view rules (src/fan/chat): the polling and sending engine (the app's thin adapter is
 // src/fan/chat/useEventChat.ts), the list's rows, the closed bar's reasons and words, and how a host's text links.
 export {

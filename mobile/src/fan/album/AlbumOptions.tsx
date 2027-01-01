@@ -51,7 +51,7 @@ export function AlbumOptions({
           </View>
         ) : null}
         <Pressable
-          accessibilityRole="link"
+          accessibilityRole="button"
           accessibilityLabel={JOIN_RULES}
           onPress={() => setStep("rules")}
           style={({ pressed }) => [styles.row, { borderBottomColor: palette.surfaceBorder }, pressed && { backgroundColor: palette.hover }]}
@@ -60,7 +60,7 @@ export function AlbumOptions({
           <AppText>{JOIN_RULES}</AppText>
         </Pressable>
       </Sheet>
-      <Sheet visible={visible && step === "rules"} title={JOIN_RULES} onClose={close}>
+      <Sheet visible={visible && step === "rules"} title={JOIN_RULES} onClose={close} returnFocusTo={returnFocusTo}>
         <RulesList />
         <TextLink label="Privacy Policy" hint="Opens our privacy policy" onPress={() => openSitePage(privacyUrl())} />
       </Sheet>

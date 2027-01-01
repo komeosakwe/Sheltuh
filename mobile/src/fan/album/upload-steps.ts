@@ -1,9 +1,10 @@
 import { File, UploadType } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import { ApiError, type ApiClient } from "~/api/client";
+import type { ApiClient } from "~/api/client";
 import { addAlbumPhoto, createAlbumUpload } from "~/api/event-album";
 import { EVENT_ALBUM_FULL_SIDE } from "~/shared";
-import type { PickedPhoto, UploadSteps } from "./upload-queue";
+import { PutFailedError } from "./album-errors";
+import type { PhoneSteps, PickedPhoto } from "./upload-queue";
 
 /** The JPEG quality photos are written again at: small, and still good at 2048 px. */
 export const ALBUM_JPEG_QUALITY = 0.82;
@@ -42,22 +43,33 @@ export async function preparePhoto(photo: PickedPhoto): Promise<{ uri: string; s
 /**
  * Step 2 with progress: the file PUT to the signed address with exactly the signed headers (the native uploader, so the
  * bytes never pass through JavaScript). In front only: iOS's background session would outlive the JavaScript that waits
- * for it. An HTTP failure is an ApiError with storage's status.
+ * for it. Storage's refusal is PutFailedError with its status; no answer is PutFailedError(0); once `signal` aborts,
+ * an AbortError.
  */
 export async function putPhoto(url: string, headers: Record<string, string>, uri: string, onProgress: (sent: number) => void, signal: AbortSignal): Promise<void> {
-  const result = await new File(uri).upload(url, {
-    httpMethod: "PUT",
-    uploadType: UploadType.BINARY_CONTENT,
-    headers,
-    onProgress: ({ bytesSent }) => onProgress(bytesSent),
-    sessionType: "foreground",
-    signal,
-  });
-  if (result.status < 200 || result.status >= 300) throw new ApiError(result.status, "Photo upload failed.", undefined, undefined, null, true);
+  let result: { status: number };
+  try {
+    result = await new File(uri).upload(url, {
+      httpMethod: "PUT",
+      uploadType: UploadType.BINARY_CONTENT,
+      headers,
+      onProgress: ({ bytesSent }) => onProgress(bytesSent),
+      sessionType: "foreground",
+      signal,
+    });
+  } catch (error) {
+    if (signal.aborted) {
+      const aborted = new Error("The upload was stopped.");
+      aborted.name = "AbortError";
+      throw aborted;
+    }
+    throw error instanceof PutFailedError ? error : new PutFailedError(0);
+  }
+  if (result.status < 200 || result.status >= 300) throw new PutFailedError(result.status);
 }
 
 /** The phone's steps for adding photos to `eventId`'s album with `api`. */
-export function phoneUploadSteps(api: ApiClient, eventId: string): UploadSteps {
+export function phoneUploadSteps(api: ApiClient, eventId: string): PhoneSteps {
   return {
     prepare: preparePhoto,
     create: (input) => createAlbumUpload(api, eventId, input),

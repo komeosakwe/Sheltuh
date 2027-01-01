@@ -5,14 +5,17 @@ import { ApiError, isRouteMissing, type ApiClient } from "~/api/client";
 import { getEventBySlug, NotFoundError } from "~/api/events";
 import { reportAlbumPhoto } from "~/api/event-album";
 import { reportEventChatMessage } from "~/api/event-chat";
-import { reportEvent, reportMember } from "~/api/people";
+import { blockMember, reportEvent, reportMember } from "~/api/people";
 import { useApiClient } from "~/api/useApiClient";
 import { PageAction, SettingsScreen } from "~/fan/account/SettingsScreen";
-import { existingAlbumFeed } from "~/fan/album/album-feed";
+import { albumErrorText, albumFailure } from "~/fan/album/album-errors";
+import { existingAlbum } from "~/fan/album/album-feed";
 import { REPORT_HIDDEN, REPORT_PHOTO, REPORT_REVIEW } from "~/fan/album/album-words";
 import {
+  endSentence,
   EVENT_PHOTO_REPORT_REASONS,
   EVENT_REPORT_REASONS,
+  eventAlbumReportHidesAtOnce,
   reportEventHref,
   SUPPORT_EMAIL,
   type EventReportReason,
@@ -22,12 +25,13 @@ import {
 import { brand, figma, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
+import { DialogSheet } from "~/ui/DialogSheet";
 import { openSitePage, privacyUrl, siteUrl } from "~/ui/legal";
 import { ResultScreen } from "~/ui/ResultScreen";
 import { StateMessage } from "~/ui/StateMessage";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
-import { REPORT_MESSAGE, REPORT_NOTE, REPORT_SENT_BODY, REPORT_SENT_TITLE } from "~/fan/chat/chat-words";
+import { BLOCK_BODY, REPORT_MESSAGE, REPORT_NOTE, REPORT_SENT_BODY, REPORT_SENT_TITLE } from "~/fan/chat/chat-words";
 import { peopleStore, type AlbumPhotoSubject, type ChatMessageSubject, type EventSubject, type MemberSubject } from "./people-store";
 
 /** The website's reasons, in its order (components/messages/ReportDialog.tsx). */
@@ -66,6 +70,8 @@ interface ReportKind<R extends string> {
   onSent?: (reason: R) => void;
   /** For a failure that trying again won't mend: the same report as an email. Null for one that might. */
   emailFor?: (error: unknown, reason: string, details: string) => string | null;
+  /** The sent page offers to block who it's about (a photo's: never the host's, yours, or for the host). */
+  block?: { name: string; run: (api: ApiClient) => Promise<void>; failureText: (error: unknown) => string | null };
 }
 
 function aboutMember({ target, name }: MemberSubject): ReportKind<ReportReason> {
@@ -116,28 +122,45 @@ function aboutChatMessage({ chatMessage }: ChatMessageSubject): ReportKind<Repor
   };
 }
 
-/** Report reasons that hide a photo at once (EVENT_ALBUM_INSTANT_HIDE_REASONS). */
-const HIDES_AT_ONCE: ReadonlySet<PhotoReportReason> = new Set(["includes_me", "child"]);
-
 /**
  * A photo in an event's album (docs/design/event-chat.md §5.11): the photo reasons. Someone in it, or a child, hides it
  * at once: it leaves the grid (the host's stays, marked hidden), and the done page says so.
  */
 function aboutAlbumPhoto({ albumPhoto }: AlbumPhotoSubject): ReportKind<PhotoReportReason> {
+  const blockable = albumPhoto.blockable;
+  const name = albumPhoto.name;
   return {
     title: REPORT_PHOTO,
-    subtitle: albumPhoto.name,
+    subtitle: name,
     reasons: EVENT_PHOTO_REPORT_REASONS,
-    sent: (reason) => (HIDES_AT_ONCE.has(reason) ? REPORT_HIDDEN : REPORT_REVIEW),
+    sent: (reason) => {
+      const line = eventAlbumReportHidesAtOnce(reason) ? REPORT_HIDDEN : REPORT_REVIEW;
+      return blockable ? `${line} You can also block ${endSentence(name)}` : line;
+    },
     sentTitle: REPORT_SENT_TITLE,
-    note: REPORT_NOTE(albumPhoto.name),
+    note: REPORT_NOTE(name),
     send: (api, reason, details) => reportAlbumPhoto(api, { albumPhotoId: albumPhoto.photoId, reason, ...(details ? { details } : {}) }),
     onSent: (reason) => {
-      if (!HIDES_AT_ONCE.has(reason)) return;
-      const feed = existingAlbumFeed(albumPhoto.eventId);
-      if (albumPhoto.hostView) feed?.setHidden(albumPhoto.photoId, true);
-      else feed?.removed(albumPhoto.photoId);
+      if (!eventAlbumReportHidesAtOnce(reason)) return;
+      const feed = existingAlbum(albumPhoto.eventId)?.feed;
+      if (albumPhoto.hostView) feed?.markHidden(albumPhoto.photoId, true);
+      else feed?.removeWhere((photo) => photo.photoId === albumPhoto.photoId);
     },
+    ...(blockable
+      ? {
+          block: {
+            name,
+            run: async (api: ApiClient) => {
+              await blockMember(api, { chatMemberId: blockable });
+              // Their photos leave the album (yours never do).
+              existingAlbum(albumPhoto.eventId)?.feed.removeWhere((photo) => !photo.fromYou && photo.uploader.chatMemberId === blockable);
+              AccessibilityInfo.announceForAccessibility(`${name} blocked.`);
+            },
+            // Not in the chat any more: nothing to block, which is what they wanted.
+            failureText: (error: unknown) => (albumFailure(error, "block").kind === "gone" ? null : albumErrorText(error, "block")),
+          },
+        }
+      : {}),
   };
 }
 
@@ -166,6 +189,53 @@ function NoSubject() {
     <SettingsScreen raised title="Report" onBack={back}>
       <StateMessage title="Start your report again" body="Go back to the person or event, then choose Report." action={{ label: "Back", onPress: back }} />
     </SettingsScreen>
+  );
+}
+
+/** The sent page (H10), with a photo report's "Block {name}" and its confirm. */
+function SentScreen({ title, body, block, onDone }: { title: string; body: string; block: ReportKind<string>["block"]; onDone: () => void }) {
+  const api = useApiClient();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const confirm = () => {
+    if (!api || !block || busy) return;
+    setBusy(true);
+    setFailed(null);
+    block.run(api).then(onDone, (error: unknown) => {
+      setBusy(false);
+      const text = block.failureText(error);
+      if (text === null) return onDone();
+      setFailed(text);
+      AccessibilityInfo.announceForAccessibility(text);
+    });
+  };
+  return (
+    <ResultScreen
+      title={title}
+      body={body}
+      action={{ label: "Done", onPress: onDone }}
+      secondary={block ? { label: `Block ${block.name}`, hint: `Asks before blocking ${block.name}`, onPress: () => setAsking(true) } : undefined}
+    >
+      {block ? (
+        <DialogSheet
+          visible={asking}
+          title={`Block ${block.name}?`}
+          body={BLOCK_BODY}
+          secondary={{ label: "Cancel", onPress: () => !busy && setAsking(false) }}
+          primary={{ label: "Block", variant: "danger", hint: `Blocks ${block.name}`, onPress: confirm }}
+          dismissLabel="Cancel"
+          busyLabel={busy ? "Blocking…" : undefined}
+          onDismiss={() => !busy && setAsking(false)}
+        >
+          {failed ? (
+            <AppText variant="bodyS" tone="danger" accessibilityRole="alert" style={styles.blockFailed}>
+              {failed}
+            </AppText>
+          ) : null}
+        </DialogSheet>
+      ) : null}
+    </ResultScreen>
   );
 }
 
@@ -208,7 +278,7 @@ function ReportForm<R extends string>({ kind }: { kind: ReportKind<R> }) {
 
   if (state === "sent") {
     const body = typeof kind.sent === "string" ? kind.sent : reason ? kind.sent(reason) : "";
-    return <ResultScreen title={kind.sentTitle ?? "Thanks for telling us"} body={body} action={{ label: "Done", onPress: back }} />;
+    return <SentScreen title={kind.sentTitle ?? "Thanks for telling us"} body={body} block={kind.block} onDone={back} />;
   }
 
   return (
@@ -274,6 +344,7 @@ function ReportForm<R extends string>({ kind }: { kind: ReportKind<R> }) {
 
 const styles = StyleSheet.create({
   form: { rowGap: space(2) },
+  blockFailed: { marginTop: space(1) },
   reasons: { rowGap: space(1) },
   // H9's `App / Option`: 58 tall, radius 8, 16 in, the choice's ring at the right.
   reason: { minHeight: 58, flexDirection: "row", alignItems: "center", columnGap: space(2), paddingHorizontal: space(2), borderWidth: 1, borderRadius: radius.control, borderColor: figma.line },

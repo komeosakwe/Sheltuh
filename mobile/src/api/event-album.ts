@@ -92,9 +92,18 @@ export async function getAlbumPhotoDownload(api: ApiClient, eventId: string, pho
   return found(api.request<EventPhotoDownload>(`${photo(eventId, photoId)}/download`));
 }
 
-/** Deletes the account's own photo, for everyone. Idempotent. */
+/**
+ * Deletes the account's own photo, for everyone. Idempotent: one already gone is NotFoundError, which is what they
+ * wanted. ApiError 409 `under_review` while it has an open report or Sheltüh has hidden it: it stays until the review
+ * is over (isUnderReview), so nothing on screen may say it's gone.
+ */
 export async function deleteAlbumPhoto(api: ApiClient, eventId: string, photoId: string): Promise<void> {
-  await api.request<void>(photo(eventId, photoId), { method: "DELETE", noContent: true });
+  await found(api.request<void>(photo(eventId, photoId), { method: "DELETE", noContent: true }));
+}
+
+/** A delete refused because the photo is under review (409 `under_review`). */
+export function isUnderReview(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && error.body?.code === "under_review";
 }
 
 /** Reports a photo to Sheltüh. `includes_me` and `child` hide it at once. ApiError 400 their own, 429. */

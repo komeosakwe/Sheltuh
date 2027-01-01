@@ -1,4 +1,3 @@
-import { ApiError, SignedOutError } from "~/api/client";
 import { eventAlbumEnabled } from "~/config/env";
 import {
   EVENT_ALBUM_EVENT_PHOTO_CAP,
@@ -28,11 +27,14 @@ export const ALBUM_OPTIONS = "Album options";
 export const ALBUM_SETTINGS = "Album settings";
 export const PHOTOS_ON = "Photos on";
 export const LOADING_PHOTOS = "Loading photos";
+export const LOAD_MORE = "Load more photos";
 export const LOADING_MORE = "Loading more photos";
 export const ALL_SHOWN = "That’s every photo.";
 export const MORE_FAILED = "Couldn’t load more photos. Try again.";
 export const HIDDEN_TILE = "Hidden";
 export const TILE_FAILED = "Couldn’t load this photo. Tap to try again.";
+/** A tile that didn't load, as a screen reader says what a tap does. */
+export const TILE_RETRY_HINT = "Loads the photo again";
 export const OPENS_PHOTO = "Opens the photo";
 
 // States (§5.14).
@@ -47,12 +49,18 @@ export const OFF_BODY = "The host has turned them off.";
 export const HOST_OFF_NOTICE = "Photos are off. Only you can see them.";
 export const NOT_JOINED_TITLE = "Photos are for people in the chat";
 export const NOT_JOINED_BODY = "Join the event’s chat to see and add photos.";
+/** …once adding photos has closed: they can still see them. */
+export const NOT_JOINED_BODY_CLOSED = "Join the event’s chat to see them.";
+export const JOIN_TO_SEE = "Join to see photos";
 export const BUSY_LOAD = "Lots of people are here right now. Try again in a minute.";
 export const POLL_FAILED = "Can’t reach Sheltüh. Trying again.";
+/** Offline with photos in the tray: they carry on by themselves once the phone is back online (upload-queue.ts). */
 export const OFFLINE_NOTICE = "You’re offline. Photos add when you’re back.";
 
 // Upload (§5.10).
 export const CAPTION_LABEL = "Caption (optional)";
+/** A caption's label in the review: "Caption (optional) for photo 2 of 7". */
+export const captionLabel = (n: number, total: number) => `${CAPTION_LABEL} for photo ${n} of ${total}`;
 export const CAPTION_HELP = "Helps people using screen readers.";
 export const REMOVE = "Remove";
 export const REVIEW_NOTE = "People at this event can see and save these. Only add photos you took.";
@@ -64,23 +72,6 @@ export const ALBUM_FULL = "This album is full.";
 export const MEMBER_FULL = `You’ve added ${EVENT_ALBUM_MEMBER_PHOTO_CAP} photos, the most for one event.`;
 export const PICKER_FAILED = "Couldn’t open your photos. Try again.";
 export const PREPARING = "Getting photos ready…";
-export const UPLOAD_ERRORS = {
-  tooLarge: "Too large to add.",
-  unusable: "This file isn’t a photo we can use.",
-  albumFull: "The album is full.",
-  memberFull: MEMBER_FULL,
-  closed: UPLOADS_CLOSED,
-  albumOff: "The host has turned photos off.",
-  network: "Couldn’t upload. Check your connection.",
-  tooMany: "Too many uploads today. Try again tomorrow.",
-  busy: "Lots of photos are being added right now. Try again later.",
-  off: "Adding photos isn’t available right now.",
-  session: "Your session has expired. Sign in again, then try again.",
-  other: "Couldn’t add it. Try again.",
-} as const;
-export type UploadErrorKind = keyof typeof UPLOAD_ERRORS;
-/** Errors that trying again won't mend: no Try again for them. */
-export const FINAL_UPLOAD_ERRORS: ReadonlySet<UploadErrorKind> = new Set(["tooLarge", "unusable", "albumFull", "memberFull", "closed", "albumOff", "off"]);
 
 // Viewer (§5.11).
 export const CLOSE = "Close";
@@ -90,7 +81,7 @@ export const NEXT = "Next";
 export const FIRST_PHOTO = "First photo";
 export const LAST_PHOTO = "Last photo";
 export const SHARE = "Share";
-export const SHARING = "Getting it…";
+export const SHARING = "Preparing…";
 export const OPEN_IN = "Open";
 export const SHARE_FAILED = "Couldn’t share it. Try again.";
 export const HIDDEN_NOTICE = "Hidden from members.";
@@ -103,13 +94,18 @@ export const HIDE_PHOTO = "Hide photo";
 export const UNHIDE_PHOTO = "Unhide photo";
 export const DELETE_PHOTO = "Delete photo";
 export const DELETE_QUESTION = "Delete this photo?";
-export const DELETE_BODY = "It’s removed for everyone.";
+/** Not "removed" outright: a photo under review (a report, or hidden by Sheltüh) can't be deleted yet (409 `under_review`). */
+export const DELETE_BODY = "It’s removed for everyone, unless it’s under review.";
 export const DELETE = "Delete";
 export const DELETING = "Deleting…";
 export const DELETED = "Photo deleted.";
 export const HIDDEN = "Photo hidden.";
 export const UNHIDDEN = "Photo shown again.";
 export const ACTION_FAILED = "Couldn’t change that. Try again.";
+/** The host's Hide or Unhide didn't work: the line shown, then why. */
+export const hideFailedText = (hiding: boolean, why: string) => `${hiding ? "Couldn’t hide the photo." : "Couldn’t unhide the photo."} ${why}`;
+/** The viewer's mark on a photo the host added. */
+export const HOST_MARK = "Host";
 /** The report page's done line for a photo reported as showing the reporter, or a child (hidden at once). */
 export const REPORT_HIDDEN = "Thanks. The photo is hidden while we review it.";
 /** …and for any other reason. */
@@ -129,13 +125,23 @@ export function uploadsOpen(album: Pick<EventAlbumSummary, "uploadsOpenAt" | "up
   return at >= Date.parse(album.uploadsOpenAt) && at < Date.parse(album.uploadsCloseAt);
 }
 
+/**
+ * Whether "Add photos" shows (as the web's canAdd): the server's `canUpload` (which knows the times, caps, locks and
+ * the member's standing), or, with nothing left of their 30 or the album's 1,000 while photos are still being taken,
+ * so a tap can say why nothing more can be added (§5.10).
+ */
+export function canAddPhotos(album: EventAlbumSummary, now: Date): boolean {
+  if (album.canUpload) return true;
+  return album.uploadsLeft === 0 && album.enabled && !album.locked && uploadsOpen(album, now);
+}
+
 /** The notice under the album's actions (§5.9 item 3). */
 export function noticeLine(album: EventAlbumSummary, now: Date, zone: string): string {
   const deleted = formatDayMonth(album.deletesAt, zone);
   if (now.getTime() >= Date.parse(album.uploadsCloseAt)) {
-    return `Adding photos closed on ${formatDayWithYear(album.uploadsCloseAt, now, zone)}. Deleted on ${deleted}.`;
+    return `Adding photos closed on ${formatDayWithYear(album.uploadsCloseAt, now, zone)}. Photos are deleted on ${deleted}.`;
   }
-  return `For people at this event. Ask before you post someone. Deleted on ${deleted}.`;
+  return `For people at this event. Ask before you post someone. Photos are deleted on ${deleted}.`;
 }
 
 /** The empty album's line (§5.14): uploads open, or closed. */
@@ -144,12 +150,13 @@ export const emptyBody = (album: EventAlbumSummary | null, now: Date) => (album 
 /**
  * Whether an event's chat state offers its album to this account (§5.1, "hidden, not dead"): a build with photos on
  * (EXPO_PUBLIC_EVENT_ALBUM), a server that has them (the state carries `album`), the host's switch on (the host sees
- * theirs either way), and someone who can see them (a member or the host: `photoCount` is null for anyone else).
+ * theirs either way), and someone in the chat (`photoCount` is null for anyone else). The album is the chat's: a host
+ * who hasn't joined it is sent to join first, as on the web (AlbumScreen's "Join to add photos").
  */
 export function albumVisible(chat: EventChatState): boolean {
   const album = chat.album;
   if (!eventAlbumEnabled() || !album || album.photoCount === null) return false;
-  if (!chat.me.member && !chat.me.isHost) return false;
+  if (!chat.me.member) return false;
   return album.enabled || chat.me.isHost;
 }
 
@@ -209,37 +216,3 @@ export function addedLine(photo: EventPhoto, now: Date, zone: string): string {
 
 /** The viewer's counter: "12 of 48". */
 export const counterText = (index: number, total: number) => ofText(index, total);
-
-/**
- * A failed step of adding a photo, as the tray lists it (§5.10). Network failures and a server that's busy for now can be
- * tried again; a file the album won't take, a full album and closed uploads can't.
- */
-export function uploadErrorKind(error: unknown): UploadErrorKind {
-  if (error instanceof SignedOutError) return "session";
-  if (!(error instanceof ApiError)) return "network";
-  const code = typeof error.body?.code === "string" ? error.body.code : undefined;
-  switch (error.status) {
-    case 0:
-      return "network";
-    case 400:
-      return "unusable";
-    case 401:
-      return "session";
-    case 409:
-      if (code === "album_full") return "albumFull";
-      if (code === "member_full") return "memberFull";
-      if (code === "uploads_closed" || code === "chat_locked") return "closed";
-      if (code === "album_off") return "albumOff";
-      return "other";
-    case 413:
-      return "tooLarge";
-    case 429:
-      return "tooMany";
-    case 503:
-      if (code === "album_busy") return "busy";
-      if (code === "album_uploads_off" || code === "event_album_off" || code === "event_album_unavailable") return "off";
-      return "network";
-    default:
-      return error.status >= 500 ? "network" : "other";
-  }
-}

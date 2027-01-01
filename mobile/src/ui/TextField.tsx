@@ -29,9 +29,10 @@ const FIELD_HEIGHT = 58;
 /**
  * A labelled field (App v8 A2–A6): the label in mono inside the box, over the text; the 1.5pt `foreground` stroke at
  * rest (WCAG 1.4.11, docs/design/app-fan-b1.md #19), 2pt in orange while focused, red with an error (also in words).
- * A tap anywhere on the box focuses the text. VoiceOver reads the label, then the error.
+ * A tap anywhere on the box focuses the text. VoiceOver reads the label (or `accessibilityLabel`, a fuller name for the
+ * same field), then the error.
  */
-export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, error, formError, help, minHeight, subtle = false, onFocus, onBlur, ...input }, ref) {
+export const TextField = forwardRef<TextInputInstance, Props>(function TextField({ label, error, formError, help, minHeight, subtle = false, onFocus, onBlur, accessibilityLabel: spoken, ...input }, ref) {
   const palette = usePalette();
   const look = useFanLook();
   const said = error ?? formError;
@@ -66,7 +67,7 @@ export const TextField = forwardRef<TextInputInstance, Props>(function TextField
             setFocused(false);
             onBlur?.(event);
           }}
-          accessibilityLabel={said ? `${label}. ${said}` : label}
+          accessibilityLabel={said ? `${spoken ?? label}. ${said}` : (spoken ?? label)}
           aria-invalid={said ? true : undefined}
           placeholderTextColor={palette.muted}
           selectionColor={palette.foreground}

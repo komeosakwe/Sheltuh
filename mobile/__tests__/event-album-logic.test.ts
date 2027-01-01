@@ -1,20 +1,25 @@
-import { ApiError } from "~/api/client";
+import { AppState, type AppStateStatus } from "react-native";
+import { ApiError, SignedOutError } from "~/api/client";
 import { NotFoundError } from "~/api/events";
-import { AlbumFeed } from "~/fan/album/album-feed";
+import { albumFailure, PutFailedError } from "~/fan/album/album-errors";
+import { AppAlbum } from "~/fan/album/album-feed";
 import {
-  albumVisible,
   addedLine,
+  albumVisible,
+  canAddPhotos,
+  captionLabel,
+  DELETE_BODY,
   entryPhotosLine,
   noRoomText,
   noticeLine,
   pickLimit,
   tileLabel,
-  uploadErrorKind,
 } from "~/fan/album/album-words";
-import { UploadQueue, type PickedPhoto, type UploadSteps } from "~/fan/album/upload-queue";
+import { stopWatchingPhone } from "~/fan/album/phone-state";
+import { forgetUploadQueues, uploadQueueFor, type AppUploadQueue, type PhoneSteps, type PickedPhoto } from "~/fan/album/upload-queue";
 import { fitInside, preparePhoto, putPhoto } from "~/fan/album/upload-steps";
-import type { EventAlbumPage, EventAlbumSummary, EventAlbumUpload, EventChatState, EventPhoto } from "~/shared";
-import { eventId } from "./fan-fixtures";
+import { albumFailureText, type EventAlbumPage, type EventAlbumSummary, type EventAlbumUpload, type EventChatState, type EventPhoto } from "~/shared";
+import { eventId, fakeApi } from "./fan-fixtures";
 
 const mockRender = jest.fn();
 const mockResize = jest.fn();
@@ -38,6 +43,14 @@ jest.mock("expo-image-manipulator", () => ({
 const mockUpload = jest.fn();
 jest.mock("expo-file-system", () => ({
   UploadType: { BINARY_CONTENT: 0, MULTIPART: 1 },
+  Paths: { cache: "file:///cache" },
+  Directory: class {
+    get exists() {
+      return false;
+    }
+    create() {}
+    delete() {}
+  },
   File: class {
     mockUri: string;
     constructor(mockPath: string) {
@@ -50,6 +63,23 @@ jest.mock("expo-file-system", () => ({
       return mockUpload(this.mockUri, ...args);
     }
     delete() {}
+  },
+}));
+// The phone's steps for the queue (a stand-in per test); preparePhoto and putPhoto themselves are tested below.
+let mockPhoneSteps: PhoneSteps;
+jest.mock("~/fan/album/upload-steps", () => ({
+  ...jest.requireActual<typeof import("~/fan/album/upload-steps")>("~/fan/album/upload-steps"),
+  phoneUploadSteps: () => mockPhoneSteps,
+}));
+// NetInfo, as the album's uploads hear it.
+let mockNet: { onChange: (online: boolean) => void; onBack?: () => void } | null = null;
+jest.mock("~/door/useOnline", () => ({
+  useOnline: () => true,
+  watchOnline: (onChange: (online: boolean) => void, onBack?: () => void) => {
+    mockNet = { onChange, ...(onBack ? { onBack } : {}) };
+    return () => {
+      mockNet = null;
+    };
   },
 }));
 
@@ -132,8 +162,10 @@ describe("the album's words", () => {
   });
 
   it("says when photos are deleted, and when adding them closed", () => {
-    expect(noticeLine(summary(), NOW, "Australia/Melbourne")).toBe("For people at this event. Ask before you post someone. Deleted on 13 Feb.");
-    expect(noticeLine(summary(), new Date("2026-11-18T00:00:00.000Z"), "Australia/Melbourne")).toBe("Adding photos closed on Wed 18 Nov. Deleted on 13 Feb.");
+    expect(noticeLine(summary(), NOW, "Australia/Melbourne")).toBe("For people at this event. Ask before you post someone. Photos are deleted on 13 Feb.");
+    expect(noticeLine(summary(), new Date("2026-11-18T00:00:00.000Z"), "Australia/Melbourne")).toBe(
+      "Adding photos closed on Wed 18 Nov. Photos are deleted on 13 Feb.",
+    );
   });
 
   it("offers at most 10 at once, and says why none can be added", () => {
@@ -145,29 +177,29 @@ describe("the album's words", () => {
     expect(noRoomText(summary({ uploadsLeft: 0 }), new Date("2026-11-18T00:00:00.000Z"))).toBe("Adding photos has closed.");
   });
 
-  it("reads each refusal of an upload as the tray's words", () => {
-    const refused = (status: number, code?: string) => new ApiError(status, "No.", undefined, code ? { code } : undefined);
-    expect(uploadErrorKind(refused(0))).toBe("network");
-    expect(uploadErrorKind(refused(400, "unsupported_photo"))).toBe("unusable");
-    expect(uploadErrorKind(refused(409, "album_full"))).toBe("albumFull");
-    expect(uploadErrorKind(refused(409, "member_full"))).toBe("memberFull");
-    expect(uploadErrorKind(refused(409, "uploads_closed"))).toBe("closed");
-    expect(uploadErrorKind(refused(409, "album_off"))).toBe("albumOff");
-    expect(uploadErrorKind(refused(413))).toBe("tooLarge");
-    expect(uploadErrorKind(refused(429))).toBe("tooMany");
-    expect(uploadErrorKind(refused(503, "album_busy"))).toBe("busy");
-    expect(uploadErrorKind(refused(503, "album_uploads_off"))).toBe("off");
-    expect(uploadErrorKind(refused(503, "album_storage_unavailable"))).toBe("network");
-    expect(uploadErrorKind(new Error("socket"))).toBe("network");
+  it("shows Add photos as the server says (canUpload), and while open with no room left, so a tap says why", () => {
+    expect(canAddPhotos(summary(), NOW)).toBe(true);
+    // No ticket, a suspended profile: the server says no, whatever the clock.
+    expect(canAddPhotos(summary({ canUpload: false }), NOW)).toBe(false);
+    expect(canAddPhotos(summary({ canUpload: false, uploadsLeft: 0, yourPhotoCount: 30 }), NOW)).toBe(true);
+    expect(canAddPhotos(summary({ canUpload: false, uploadsLeft: 0 }), new Date("2026-11-18T00:00:00.000Z"))).toBe(false);
+    expect(canAddPhotos(summary({ canUpload: false, uploadsLeft: 0, locked: true }), NOW)).toBe(false);
   });
 
-  it("shows the album's way in only to members and the host, with the build's switch on", () => {
+  it("names each caption by its photo, and doesn't promise a delete that a review stops", () => {
+    expect(captionLabel(2, 7)).toBe("Caption (optional) for photo 2 of 7");
+    expect(DELETE_BODY).toBe("It’s removed for everyone, unless it’s under review.");
+  });
+
+  it("shows the album's way in only to people in the chat (the host too), with the build's switch on", () => {
     expect(albumVisible(chat())).toBe(true);
     expect(albumVisible(chat({ album: undefined }))).toBe(false);
     expect(albumVisible(chat({ album: summary({ photoCount: null }) }))).toBe(false);
     expect(albumVisible(chat({}, { member: false, canJoin: true }))).toBe(false);
     expect(albumVisible(chat({ album: summary({ enabled: false }) }))).toBe(false);
-    expect(albumVisible(chat({ album: summary({ enabled: false }) }, { member: false, isHost: true }))).toBe(true);
+    expect(albumVisible(chat({ album: summary({ enabled: false }) }, { isHost: true }))).toBe(true);
+    // A host who hasn't joined the chat is sent to join it from the album, as on the web.
+    expect(albumVisible(chat({}, { member: false, isHost: true }))).toBe(false);
     process.env.EXPO_PUBLIC_EVENT_ALBUM = "0";
     expect(albumVisible(chat())).toBe(false);
   });
@@ -180,98 +212,140 @@ describe("the album's words", () => {
   });
 });
 
-describe("the album feed", () => {
-  const page = (items: EventPhoto[], more: Partial<EventAlbumPage> = {}): EventAlbumPage => ({ items, hasMore: false, removedSince: [], serverTime: "2026-11-14T09:00:00.000Z", ...more });
+describe("the app's errors, as the shared classifier reads them", () => {
+  const refused = (status: number, code?: string) => new ApiError(status, "No.", undefined, code ? { code } : undefined);
+  const online = () => true;
+  const offline = () => false;
 
-  it("reads the newest page, older ones on request, and drops what went since", async () => {
-    const read = jest.fn(async (query: { before?: number; since?: string }): Promise<EventAlbumPage> => {
-      if (query.before === 3) return page([photo(2), photo(1)]);
-      if (query.since) return page([photo(6), photo(5), photo(4)], { hasMore: true, removedSince: [photo(2).photoId], album: summary({ photoCount: 5 }) });
-      return page([photo(5), photo(4), photo(3)], { hasMore: true, album: summary({ photoCount: 5 }) });
-    });
-    const feed = new AlbumFeed(EVENT, read);
-    await feed.load();
-    expect(feed.getSnapshot().photos.map((shown) => shown.seq)).toEqual([5, 4, 3]);
-    expect(feed.getSnapshot().summary?.photoCount).toBe(5);
-    await feed.loadOlder();
-    expect(feed.getSnapshot().photos.map((shown) => shown.seq)).toEqual([5, 4, 3, 2, 1]);
-    expect(feed.getSnapshot().hasOlder).toBe(false);
-    await feed.refresh();
-    expect(read).toHaveBeenLastCalledWith({ since: "2026-11-14T09:00:00.000Z" });
-    // New photos lead, the older ones shown stay, and what went meanwhile goes.
-    expect(feed.getSnapshot().photos.map((shown) => shown.seq)).toEqual([6, 5, 4, 3, 1]);
-    expect(feed.getSnapshot().gone.has(photo(2).photoId)).toBe(true);
+  it("reads a photo not there any more as gone, and a photo under review as not deletable yet", () => {
+    expect(albumFailure(new NotFoundError(), "delete", online)).toMatchObject({ kind: "gone", words: "photoGone", final: true });
+    const review = albumFailure(refused(409, "under_review"), "delete", online);
+    expect(review).toMatchObject({ kind: "under_review", final: true });
+    expect(albumFailureText(review)).toBe("It’s under review, so it can’t be deleted yet.");
   });
 
-  it("says why there's nothing to show", async () => {
-    const failing = (error: unknown) => new AlbumFeed(EVENT, async () => Promise.reject(error));
-    const statusOf = async (error: unknown) => {
-      const feed = failing(error);
-      await feed.load();
-      return feed.getSnapshot().load;
-    };
-    expect(await statusOf(new NotFoundError())).toEqual({ status: "not-found" });
-    expect(await statusOf(new ApiError(503, "Off.", undefined, { code: "event_album_off" }))).toEqual({ status: "unavailable" });
-    expect(await statusOf(new ApiError(409, "Off.", undefined, { code: "album_off" }))).toEqual({ status: "off" });
-    expect(await statusOf(new ApiError(429, "Busy."))).toEqual({ status: "error", message: "Busy.", busy: true });
+  it("tells offline from no answer by what the phone says, and a signed-out session from both", () => {
+    expect(albumFailure(refused(0), "read", offline)).toMatchObject({ kind: "offline" });
+    expect(albumFailure(refused(0), "read", online)).toMatchObject({ kind: "unreachable" });
+    expect(albumFailure(new PutFailedError(0), "upload", offline)).toMatchObject({ kind: "offline", stopBatch: true });
+    expect(albumFailure(new PutFailedError(0), "upload", online)).toMatchObject({ kind: "unreachable" });
+    expect(albumFailure(new SignedOutError(), "upload", online)).toMatchObject({ kind: "session", stopBatch: true });
   });
 
-  it("keeps what's shown when reading again fails, and starts again when told to", async () => {
-    let answer: "ok" | "fail" | "reload" = "ok";
-    const read = jest.fn(async (): Promise<EventAlbumPage> => {
-      if (answer === "fail") throw new ApiError(0, "Offline.");
-      if (answer === "reload") {
-        answer = "ok";
-        return page([], { reload: true });
-      }
-      return page([photo(2), photo(1)], { album: summary() });
-    });
-    const feed = new AlbumFeed(EVENT, read);
-    await feed.load();
-    answer = "fail";
-    await feed.refresh();
-    expect(feed.getSnapshot().refreshFailed).toBe(true);
-    expect(feed.getSnapshot().photos).toHaveLength(2);
-    answer = "reload";
-    await feed.refresh();
-    expect(feed.getSnapshot().load).toEqual({ status: "ready" });
-    expect(feed.getSnapshot().refreshFailed).toBe(false);
-  });
-
-  it("moves the counts as photos are added and deleted, and marks hides", async () => {
-    const feed = new AlbumFeed(EVENT, async () => page([photo(2), photo(1, { fromYou: true })], { album: summary({ photoCount: 2, yourPhotoCount: 1, uploadsLeft: 29 }) }));
-    await feed.load();
-    feed.added(photo(3, { fromYou: true }));
-    expect(feed.getSnapshot().photos[0]?.seq).toBe(3);
-    expect(feed.getSnapshot().summary).toMatchObject({ photoCount: 3, yourPhotoCount: 2, uploadsLeft: 28 });
-    feed.removed(photo(1).photoId);
-    expect(feed.getSnapshot().summary).toMatchObject({ photoCount: 2, yourPhotoCount: 1 });
-    feed.setHidden(photo(2).photoId, true);
-    expect(feed.getSnapshot().photos.find((shown) => shown.seq === 2)?.hidden).toBe(true);
-    feed.setHidden(photo(2).photoId, false);
-    expect(feed.getSnapshot().photos.find((shown) => shown.seq === 2)?.hidden).toBeUndefined();
+  it("reads storage's refusal, the caps and the album's own 404 and 403 as the upload tray needs them", () => {
+    expect(albumFailure(new PutFailedError(403), "upload", online)).toMatchObject({ kind: "put_refused" });
+    expect(albumFailure(new NotFoundError(), "upload", online)).toMatchObject({ kind: "gone", final: true, stopBatch: true });
+    expect(albumFailure(refused(403, "no_ticket"), "upload", online)).toMatchObject({ kind: "no_ticket", final: true, stopBatch: true });
+    expect(albumFailure(refused(409, "member_full"), "upload", online)).toMatchObject({ kind: "member_full", final: true, stopBatch: true });
+    expect(albumFailure(refused(429), "upload", online)).toMatchObject({ kind: "rate_limited", words: "daily", final: true });
+    // A server with no album route: photos aren't available.
+    expect(albumFailure(new ApiError(404, "Not found", undefined, undefined, null, true), "read", online)).toMatchObject({ status: 503, kind: "unavailable" });
   });
 });
 
-describe("the upload queue", () => {
-  const picked = (n: number): PickedPhoto => ({ uri: `file:///picked/${n}.heic`, width: 4032, height: 3024, caption: n === 1 ? " Front left " : "" });
-  const address = (n: number, expiresIn = 900_000): EventAlbumUpload => ({
+const page = (items: EventPhoto[], more: Partial<EventAlbumPage> = {}): EventAlbumPage => ({
+  items,
+  hasMore: false,
+  removedSince: [],
+  serverTime: "2026-11-14T09:00:00.000Z",
+  ...more,
+});
+const flush = async () => {
+  for (let i = 0; i < 20; i += 1) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+};
+
+describe("the album (the shared feed over the app's client)", () => {
+  const ALBUM = `/events/${EVENT}/album`;
+
+  it("opens the newest page, and says why there's nothing to show", async () => {
+    const album = new AppAlbum(EVENT, fakeApi(() => page([photo(2), photo(1)], { album: summary({ photoCount: 2 }) })), { isHost: false });
+    await album.open();
+    expect(album.getSnapshot().load).toEqual({ status: "ready" });
+    expect(album.getSnapshot().snap.photos.map((shown) => shown.seq)).toEqual([2, 1]);
+
+    const statusOf = async (error: unknown) => {
+      const failing = new AppAlbum(
+        EVENT,
+        fakeApi(() => {
+          throw error;
+        }),
+        { isHost: false },
+      );
+      await failing.open();
+      return failing.getSnapshot().load;
+    };
+    expect(await statusOf(new NotFoundError())).toEqual({ status: "gone", reason: "unavailable" });
+    expect(await statusOf(new ApiError(409, "Off.", undefined, { code: "album_off" }))).toEqual({ status: "gone", reason: "off" });
+    expect(await statusOf(new ApiError(503, "Off.", undefined, { code: "event_album_off" }))).toEqual({ status: "gone", reason: "paused" });
+    expect(await statusOf(new ApiError(429, "Busy."))).toEqual({ status: "error", message: "Lots of people are here right now. Try again in a minute." });
+    expect(await statusOf(new SignedOutError())).toEqual({ status: "error", message: "Your session has expired. Sign in again, then try again." });
+  });
+
+  it("polls with since on every page, follows more than 60 new photos, and drops removals from every page", async () => {
+    const api = fakeApi((path) => {
+      const query = new URLSearchParams(path.split("?")[1] ?? "");
+      if (!query.has("after")) return page([photo(3), photo(2), photo(1)], { nextAfter: 3, album: summary({ photoCount: 3 }) });
+      if (query.get("after") === "3") return page([photo(4)], { hasMore: true, nextAfter: 4, removedSince: [photo(1).photoId], serverTime: "2026-11-14T09:01:00.000Z" });
+      return page([photo(5)], { nextAfter: 5, removedSince: [photo(2).photoId], serverTime: "2026-11-14T09:01:00.000Z" });
+    });
+    const album = new AppAlbum(EVENT, api, { isHost: false });
+    await album.open();
+    await album.feed.poll();
+    const polls = api.calls.map((call) => call.path).filter((path) => path.includes("after="));
+    expect(polls).toEqual([
+      `${ALBUM}?after=3&since=${encodeURIComponent("2026-11-14T09:00:00.000Z")}`,
+      `${ALBUM}?after=4&since=${encodeURIComponent("2026-11-14T09:00:00.000Z")}`,
+    ]);
+    expect(album.getSnapshot().snap.photos.map((shown) => shown.seq)).toEqual([5, 4, 3]);
+  });
+
+  it("asks for fresh links when an image doesn't load", async () => {
+    jest.useFakeTimers({ now: NOW, doNotFake: ["setTimeout", "clearTimeout", "setImmediate", "nextTick", "queueMicrotask"] });
+    try {
+      let version = 0;
+      const api = fakeApi(() => page([photo(2, { thumbUrl: `https://r2.example/t2?v=${version}` }), photo(1)], { album: summary({ photoCount: 2 }) }));
+      const album = new AppAlbum(EVENT, api, { isHost: false });
+      await album.open();
+      version = 1;
+      album.feed.linkFailed(photo(2).photoId, { fromUser: true });
+      await flush();
+      expect(api.calls.map((call) => call.path).at(-1)).toBe(`${ALBUM}?before=3`);
+      expect(album.getSnapshot().snap.photos[0]?.thumbUrl).toBe("https://r2.example/t2?v=1");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("raises what's left to add after a delete, and marks and drops photos the host and reports hide", async () => {
+    const album = new AppAlbum(EVENT, fakeApi(() => page([photo(2), photo(1, { fromYou: true })], { album: summary({ photoCount: 2, yourPhotoCount: 1, uploadsLeft: 28 }) })), { isHost: true });
+    await album.open();
+    album.feed.added(photo(3, { fromYou: true }));
+    expect(album.getSnapshot().snap.summary).toMatchObject({ photoCount: 3, yourPhotoCount: 2, uploadsLeft: 27 });
+    album.feed.deleted(photo(1).photoId);
+    expect(album.getSnapshot().snap.summary).toMatchObject({ photoCount: 2, yourPhotoCount: 1, uploadsLeft: 28 });
+    album.feed.hidHere(photo(2).photoId);
+    expect(album.getSnapshot().snap.photos.find((shown) => shown.seq === 2)?.hidden).toBe(true);
+    album.feed.unhidHere(photo(2).photoId);
+    expect(album.getSnapshot().snap.photos.find((shown) => shown.seq === 2)?.hidden).toBeUndefined();
+  });
+});
+
+describe("the upload queue (the shared queue over the phone's steps)", () => {
+  const ACCOUNT = "account-1";
+  const picked = (n: number): PickedPhoto => ({ uri: `file:///cache/ImagePicker/${n}.heic`, width: 4032, height: 3024, caption: n === 1 ? " Front left " : "" });
+  const address = (n: number, expiresAt = new Date(Date.now() + 900_000).toISOString()): EventAlbumUpload => ({
     uploadId: eventId(7000 + n),
     url: `https://r2.example/staged/${n}`,
     headers: { "content-type": "image/jpeg", "content-length": "1000" },
-    expiresAt: new Date(Date.now() + expiresIn).toISOString(),
+    expiresAt,
     maxBytes: 8_388_608,
   });
-  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-  const flush = async () => {
-    for (let i = 0; i < 20; i += 1) await settle();
-  };
 
-  function steps(overrides: Partial<UploadSteps> = {}) {
+  function phoneSteps(overrides: Partial<PhoneSteps> = {}) {
     let made = 0;
     const calls = { create: 0, put: [] as string[], add: [] as unknown[], discard: [] as string[] };
-    const base: UploadSteps = {
-      prepare: async (photo) => ({ uri: photo.uri.replace("/picked/", "/ImageManipulator/").replace(".heic", ".jpg"), size: 1000 }),
+    const base: PhoneSteps = {
+      prepare: async (photo) => ({ uri: photo.uri.replace("/ImagePicker/", "/ImageManipulator/").replace(".heic", ".jpg"), size: 1000 }),
       create: async () => {
         calls.create += 1;
         return address(++made);
@@ -286,104 +360,156 @@ describe("the upload queue", () => {
         return photo(100 + calls.add.length, { photoId: input.uploadId, fromYou: true });
       },
       discard: (uri) => calls.discard.push(uri),
-      wait: async () => undefined,
       ...overrides,
     };
-    return { steps: base, calls };
+    mockPhoneSteps = base;
+    return calls;
   }
+  const api = fakeApi(() => undefined);
+  const start = (queue: AppUploadQueue, photos: PickedPhoto[]) => queue.start(photos.map((p) => ({ file: { ...p }, caption: p.caption, preview: p.uri })));
 
-  it("adds each photo in three steps, two at a time, and says the start and the end once", async () => {
-    const { steps: s, calls } = steps();
+  let appState: ((next: AppStateStatus) => void) | null = null;
+  beforeEach(() => {
+    jest.spyOn(AppState, "addEventListener").mockImplementation((type, listener) => {
+      if (type === "change") appState = listener as (next: AppStateStatus) => void;
+      return { remove: () => undefined } as ReturnType<typeof AppState.addEventListener>;
+    });
+  });
+  afterEach(() => {
+    forgetUploadQueues();
+    stopWatchingPhone();
+    appState = null;
+    jest.restoreAllMocks();
+  });
+
+  it("adds each photo in three steps, two at a time, with its caption, and deletes the copies it made", async () => {
+    const calls = phoneSteps();
     const added: EventPhoto[] = [];
-    const said: string[] = [];
-    const queue = new UploadQueue(s, (shown) => added.push(shown), (text) => said.push(text));
-    queue.start([picked(1), picked(2), picked(3)]);
-    expect(queue.getSnapshot().items.filter((item) => item.status === "working")).toHaveLength(2);
+    const queue = uploadQueueFor(api, ACCOUNT, EVENT, (shown) => added.push(shown));
+    start(queue, [picked(1), picked(2), picked(3)]);
+    expect(queue.getSnapshot().items.filter((item) => item.status !== "waiting")).toHaveLength(2);
     await flush();
     expect(queue.getSnapshot().items.map((item) => item.status)).toEqual(["done", "done", "done"]);
     expect(added).toHaveLength(3);
-    // The caption trimmed; none sent for a photo without one.
     expect(calls.add[0]).toEqual({ uploadId: eventId(7001), caption: "Front left" });
     expect(calls.add[1]).toEqual({ uploadId: eventId(7002) });
-    expect(said).toEqual(["Adding 3 photos.", "3 photos added."]);
-    // The shrunk copies are deleted; the originals never.
-    expect(calls.discard).toEqual(["file:///ImageManipulator/1.jpg", "file:///ImageManipulator/2.jpg", "file:///ImageManipulator/3.jpg"]);
-    queue.dismiss();
-    expect(queue.getSnapshot().items).toHaveLength(0);
+    // The shrunk copies go once added; the picker's copies (the tray's pictures) when the tray is cleared.
+    expect(calls.discard).toEqual(["file:///cache/ImageManipulator/1.jpg", "file:///cache/ImageManipulator/2.jpg", "file:///cache/ImageManipulator/3.jpg"]);
+    queue.clear();
+    expect(calls.discard.slice(3)).toEqual([picked(1).uri, picked(2).uri, picked(3).uri]);
   });
 
-  it("says why each failed, tries again only what trying can mend, and keeps the rest", async () => {
-    let refuse = true;
-    const { steps: s } = steps({
-      prepare: async (photo) => (photo.uri.includes("/3.") ? { uri: "file:///ImageManipulator/3.jpg", size: 9_000_000 } : { uri: photo.uri, size: 1000 }),
-      put: async (upload) => {
-        if (refuse && upload.uploadId === eventId(7002)) throw new ApiError(0, "Offline.");
+  it("keeps one queue per account and event", () => {
+    phoneSteps();
+    const mine = uploadQueueFor(api, ACCOUNT, EVENT, () => undefined);
+    expect(uploadQueueFor(api, ACCOUNT, EVENT, () => undefined)).toBe(mine);
+    expect(uploadQueueFor(api, "account-2", EVENT, () => undefined)).not.toBe(mine);
+  });
+
+  it("fails for good a file it can't read or that's too large, and stops the batch on the album's own 404", async () => {
+    phoneSteps({
+      prepare: async (photo) => {
+        if (photo.uri.includes("/1.")) throw new Error("Can't decode.");
+        return { uri: "file:///cache/ImageManipulator/x.jpg", size: photo.uri.includes("/2.") ? 9_000_000 : 1000 };
       },
-    });
-    const said: string[] = [];
-    const queue = new UploadQueue(s, () => undefined, (text) => said.push(text));
-    queue.start([picked(1), picked(2), picked(3)]);
-    await flush();
-    const items = queue.getSnapshot().items;
-    expect(items.map((item) => [item.status, item.error])).toEqual([
-      ["done", undefined],
-      ["failed", "network"],
-      ["failed", "tooLarge"],
-    ]);
-    expect(said.at(-1)).toBe("2 couldn’t be added.");
-    refuse = false;
-    queue.retry();
-    await flush();
-    expect(queue.getSnapshot().items.map((item) => item.status)).toEqual(["done", "done", "failed"]);
-    expect(said.at(-1)).toBe("1 couldn’t be added.");
-  });
-
-  it("asks again, without a word, for an address that ran out, an upload that had gone, or a claim made too soon", async () => {
-    let creates = 0;
-    let claims = 0;
-    const { steps: s, calls } = steps({
       create: async () => {
-        creates += 1;
-        // The first address is all but expired: a fresh one is asked for before the PUT.
-        return address(creates, creates === 1 ? 10_000 : 900_000);
-      },
-      add: async (input) => {
-        claims += 1;
-        if (claims === 1) throw new ApiError(409, "Not yet.", undefined, { code: "upload_not_received" });
-        if (claims === 2) throw new ApiError(410, "Gone.", undefined, { code: "upload_gone" });
-        return photo(9, { photoId: input.uploadId });
+        throw new NotFoundError();
       },
     });
-    const queue = new UploadQueue(s, () => undefined, () => undefined);
-    queue.start([picked(1)]);
+    const queue = uploadQueueFor(api, ACCOUNT, EVENT, () => undefined);
+    start(queue, [picked(1), picked(2), picked(3), picked(4)]);
+    await flush();
+    const failures = queue.getSnapshot().items.map((item) => item.failure && [item.failure.kind, item.failure.final]);
+    expect(failures).toEqual([
+      ["not_photo", true],
+      ["too_large", true],
+      ["gone", true],
+      // Waiting behind the 404: stopped with it.
+      ["gone", true],
+    ]);
+  });
+
+  it("trusts a new upload address whatever the phone's clock says", async () => {
+    const calls = phoneSteps({ create: async () => address(1, "2020-01-01T00:00:00.000Z") });
+    const queue = uploadQueueFor(api, ACCOUNT, EVENT, () => undefined);
+    start(queue, [picked(2)]);
     await flush();
     expect(queue.getSnapshot().items[0]?.status).toBe("done");
-    expect(creates).toBe(3);
-    expect(calls.put).toEqual([eventId(7002), eventId(7003)]);
-    expect(claims).toBe(3);
+    expect(calls.put).toEqual([eventId(7001)]);
   });
 
-  it("stops the rest on Cancel, and pauses in the background", async () => {
-    let release: (() => void) | null = null;
-    const { steps: s } = steps({
-      put: (_upload, _uri, _progress, signal) =>
+  it("in the background stops the PUT, and sends it again to the same address once back in front", async () => {
+    const stopped: string[] = [];
+    const held: { finish?: () => void } = {};
+    const calls = phoneSteps({
+      put: (upload, _uri, _progress, signal) =>
         new Promise<void>((resolve, reject) => {
-          release = resolve;
-          signal.addEventListener("abort", () => reject(Object.assign(new Error("Aborted."), { name: "AbortError" })));
+          calls.put.push(upload.uploadId);
+          held.finish = resolve;
+          signal.addEventListener("abort", () => {
+            stopped.push(upload.uploadId);
+            reject(Object.assign(new Error("Aborted."), { name: "AbortError" }));
+          });
         }),
     });
-    const queue = new UploadQueue(s, () => undefined, () => undefined);
-    queue.start([picked(1), picked(2), picked(3)]);
+    const queue = uploadQueueFor(api, ACCOUNT, EVENT, () => undefined);
+    start(queue, [picked(2)]);
     await flush();
-    queue.pause();
-    expect(queue.getSnapshot().paused).toBe(true);
-    expect(queue.getSnapshot().items.map((item) => item.status)).toEqual(["waiting", "waiting", "waiting"]);
-    queue.resume();
+    expect(calls.put).toEqual([eventId(7001)]);
+    appState?.("background");
     await flush();
-    expect(queue.getSnapshot().items.filter((item) => item.status === "working")).toHaveLength(2);
-    queue.cancel();
-    expect(queue.getSnapshot().items).toHaveLength(0);
-    expect(release).not.toBeNull();
+    expect(stopped).toEqual([eventId(7001)]);
+    // Not failed: waiting to carry on.
+    expect(queue.getSnapshot().items[0]?.status).toBe("uploading");
+    appState?.("active");
+    await flush();
+    expect(calls.put).toEqual([eventId(7001), eventId(7001)]);
+    expect(calls.create).toBe(1);
+    held.finish?.();
+    await flush();
+    expect(queue.getSnapshot().items[0]?.status).toBe("done");
+  });
+
+  it("tries again by itself what failed for the connection, once the phone is back online", async () => {
+    let down = true;
+    phoneSteps({
+      put: async () => {
+        if (down) throw new PutFailedError(0);
+      },
+    });
+    const queue = uploadQueueFor(api, ACCOUNT, EVENT, () => undefined);
+    start(queue, [picked(2)]);
+    await flush();
+    expect(queue.getSnapshot().items[0]?.failure?.kind).toBe("unreachable");
+    down = false;
+    mockNet?.onBack?.();
+    await flush();
+    expect(queue.getSnapshot().items[0]?.status).toBe("done");
+  });
+
+  it("deletes a photo shrunk after it was cancelled, and on sign-out stops everything and deletes what it made", async () => {
+    const held: { shrunk?: () => void } = {};
+    const calls = phoneSteps({
+      prepare: (photo) =>
+        new Promise((resolve) => {
+          held.shrunk = () => resolve({ uri: photo.uri.replace("/ImagePicker/", "/ImageManipulator/"), size: 1000 });
+        }),
+    });
+    const queue = uploadQueueFor(api, ACCOUNT, EVENT, () => undefined);
+    start(queue, [picked(2)]);
+    await flush();
+    expect(queue.cancel()).toEqual({ cancelled: 1, finishing: 0 });
+    held.shrunk?.();
+    await flush();
+    expect(calls.discard).toEqual([picked(2).uri, "file:///cache/ImageManipulator/2.heic"]);
+
+    start(queue, [picked(3)]);
+    await flush();
+    forgetUploadQueues();
+    held.shrunk?.();
+    await flush();
+    expect(calls.discard.slice(2)).toEqual([picked(3).uri, "file:///cache/ImageManipulator/3.heic"]);
+    expect(calls.create).toBe(0);
   });
 });
 
@@ -400,7 +526,7 @@ describe("the phone's steps", () => {
     expect(made).toEqual({ uri: "file:///cache/ImageManipulator/a.jpg", size: 123_456 });
   });
 
-  it("PUTs the file with exactly the signed headers, and reads storage's refusal as an error", async () => {
+  it("PUTs the file with exactly the signed headers, and reads storage's refusal and no answer as PutFailedError", async () => {
     const signal = new AbortController().signal;
     const progress = jest.fn();
     mockUpload.mockImplementation(async (_uri: string, _url: string, options: { onProgress: (p: { bytesSent: number }) => void }) => {
@@ -415,6 +541,8 @@ describe("the phone's steps", () => {
     );
     expect(progress).toHaveBeenCalledWith(10);
     mockUpload.mockResolvedValueOnce({ status: 403, body: "", headers: {} });
-    await expect(putPhoto("https://r2.example/put", {}, "file:///cache/a.jpg", progress, signal)).rejects.toMatchObject({ status: 403 });
+    await expect(putPhoto("https://r2.example/put", {}, "file:///cache/a.jpg", progress, signal)).rejects.toEqual(new PutFailedError(403));
+    mockUpload.mockRejectedValueOnce(new Error("The network connection was lost."));
+    await expect(putPhoto("https://r2.example/put", {}, "file:///cache/a.jpg", progress, signal)).rejects.toEqual(new PutFailedError(0));
   });
 });

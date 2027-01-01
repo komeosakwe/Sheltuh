@@ -6,7 +6,7 @@ import type { EventChatState } from "~/shared";
 import { space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { ToggleRow } from "~/ui/Toggle";
-import { existingAlbumFeed } from "./album-feed";
+import { existingAlbum } from "./album-feed";
 import { ACTION_FAILED, PHOTOS_ON } from "./album-words";
 
 /**
@@ -36,7 +36,7 @@ export function PhotosSwitch({ api, chat, onChanged }: { api: ApiClient; chat: E
       (settings) => {
         setSwitching(false);
         setEnabled(settings.enabled);
-        existingAlbumFeed(chat.eventId)?.setEnabled(settings.enabled);
+        existingAlbum(chat.eventId)?.feed.setSummary({ enabled: settings.enabled, locked: settings.locked });
         onChanged();
       },
       (error: unknown) => {

@@ -5,8 +5,9 @@ import AlbumRoute from "~/app/(fan)/album/[eventId]";
 import PhotoRoute from "~/app/(fan)/album/photo";
 import ChatRoute from "~/app/(fan)/chat/[eventId]";
 import ReportRoute from "~/app/(fan)/people/report";
-import { existingAlbumFeed, forgetAlbumFeeds } from "~/fan/album/album-feed";
-import { forgetUploadQueues, type UploadSteps } from "~/fan/album/upload-queue";
+import { existingAlbum, forgetAlbumFeeds } from "~/fan/album/album-feed";
+import { stopWatchingPhone } from "~/fan/album/phone-state";
+import { forgetUploadQueues, type PhoneSteps } from "~/fan/album/upload-queue";
 import { CommunityCard } from "~/fan/chat/CommunityCard";
 import type { EventAlbumSummary, EventChatState, EventPhoto } from "~/shared";
 import { eventId, fakeApi, publicEvent } from "./fan-fixtures";
@@ -36,10 +37,11 @@ jest.mock("~/api/useApiClient", () => ({ useApiClient: () => mockApi }));
 // The phone's parts (the system picker, the native uploader, the share sheet) as stand-ins.
 const mockPick = jest.fn();
 jest.mock("~/fan/album/pick-photos", () => ({ pickAlbumPhotos: (limit: number) => mockPick(limit) }));
-let mockSteps: UploadSteps;
-jest.mock("~/fan/album/upload-steps", () => ({ phoneUploadSteps: () => mockSteps }));
+let mockSteps: PhoneSteps;
+const mockDiscard = jest.fn();
+jest.mock("~/fan/album/upload-steps", () => ({ phoneUploadSteps: () => mockSteps, discardCopy: (uri: string) => mockDiscard(uri) }));
 const mockShare = jest.fn();
-jest.mock("~/fan/album/share-photo", () => ({ SHARE_KIND: "share", sharePhoto: (...args: unknown[]) => mockShare(...args) }));
+jest.mock("~/fan/album/share-photo", () => ({ SHARE_KIND: "share", sharePhoto: (...args: unknown[]) => mockShare(...args), clearSharedPhotos: () => undefined }));
 
 const EVENT = eventId(1);
 const CHAT = `/events/${EVENT}/chat`;
@@ -139,7 +141,7 @@ const openViewer = async (photoId: string) => {
 };
 
 /** Steps that finish at once: each photo added as the next seq. */
-function quickSteps(overrides: Partial<UploadSteps> = {}): UploadSteps & { added: unknown[] } {
+function quickSteps(overrides: Partial<PhoneSteps> = {}): PhoneSteps & { added: unknown[] } {
   const added: unknown[] = [];
   let made = 0;
   return {
@@ -175,6 +177,7 @@ beforeEach(() => {
 afterEach(() => {
   forgetUploadQueues();
   forgetAlbumFeeds();
+  stopWatchingPhone();
   jest.useRealTimers();
   jest.restoreAllMocks();
   for (const [name, value] of [
@@ -194,7 +197,7 @@ describe("the album screen", () => {
     expect(await screen.findByLabelText("Front left, added by Mia T.")).toBeTruthy();
     expect(screen.getByRole("header", { name: "Photos" })).toBeTruthy();
     expect(screen.getByText("Neon Static · 3 photos")).toBeTruthy();
-    expect(screen.getByText("For people at this event. Ask before you post someone. Deleted on 13 Feb.")).toBeTruthy();
+    expect(screen.getByText("For people at this event. Ask before you post someone. Photos are deleted on 13 Feb.")).toBeTruthy();
     expect(screen.getByLabelText("Photo 2 of 3, added by you")).toBeTruthy();
     expect(screen.getByLabelText("Photo 3 of 3, added by Mia T.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add photos" })).toBeTruthy();
@@ -205,7 +208,7 @@ describe("the album screen", () => {
     albumApi();
     await openAlbum();
     await fireEvent.press(await screen.findByLabelText("Front left, added by Mia T."));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: "/album/photo", params: { eventId: EVENT, photoId: eventId(3003) } });
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/album/photo", params: { eventId: EVENT, photoId: eventId(3003), slug: "event-1" } });
   });
 
   it("a build without the album never asks for it, and says it isn't available", async () => {
@@ -287,9 +290,46 @@ describe("the album screen", () => {
     }
     await fireEvent.press(screen.getByRole("radio", { name: "I’m in it and want it removed" }));
     await fireEvent.press(screen.getByRole("button", { name: "Send report" }));
-    expect(await screen.findByText("Thanks. The photo is hidden while we review it.")).toBeTruthy();
+    expect(await screen.findByText("Thanks. The photo is hidden while we review it. You can also block Mia T.")).toBeTruthy();
     expect(sent()).toContainEqual(["POST", "/reports", { albumPhotoId: eventId(3003), reason: "includes_me" }]);
-    expect(existingAlbumFeed(EVENT)?.getSnapshot().photos.map((shownPhoto) => shownPhoto.seq)).toEqual([2, 1]);
+    expect(existingAlbum(EVENT)?.feed.getSnapshot().photos.map((shownPhoto) => shownPhoto.seq)).toEqual([2, 1]);
+  });
+
+  it("the report's done step offers to block who added it, and their photos leave the album", async () => {
+    const MIA_TWO = photo(4, { uploader: MIA });
+    albumApi([MIA_TWO, ...PHOTOS], chatState(), (path, options) => {
+      if (path === "/reports" && options.method === "POST") return { reportId: "r1" };
+      if (path === "/blocks" && options.method === "POST") return { blockId: "b1" };
+      return undefined;
+    });
+    const shown = await openAlbum();
+    await fireEvent(await screen.findByLabelText("Front left, added by Mia T."), "longPress");
+    await fireEvent.press(screen.getByRole("button", { name: "Report photo" }));
+    await shown.unmount();
+    await render(wrap(<ReportRoute />));
+    await fireEvent.press(screen.getByRole("radio", { name: "Spam or a scam" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Send report" }));
+    expect(await screen.findByText("We’ll review it. You can also block Mia T.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Block Mia T." }));
+    expect(screen.getByText("Block Mia T.?")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Block" }));
+    await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    expect(sent()).toContainEqual(["POST", "/blocks", { chatMemberId: MIA.chatMemberId }]);
+    // Theirs go; yours stay.
+    expect(existingAlbum(EVENT)?.feed.getSnapshot().photos.map((shownPhoto) => shownPhoto.seq)).toEqual([2]);
+  });
+
+  it("never offers to block the host, or for a report on the host's own photo", async () => {
+    albumApi([photo(1, { uploader: { ...MIA, isHost: true } })], chatState(), (path, options) => (path === "/reports" && options.method === "POST" ? { reportId: "r1" } : undefined));
+    const shown = await openAlbum();
+    await fireEvent(await screen.findByLabelText("Photo 1 of 1, added by Mia T."), "longPress");
+    await fireEvent.press(screen.getByRole("button", { name: "Report photo" }));
+    await shown.unmount();
+    await render(wrap(<ReportRoute />));
+    await fireEvent.press(screen.getByRole("radio", { name: "Spam or a scam" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Send report" }));
+    expect(await screen.findByText("We’ll review it.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Block Mia T." })).toBeNull();
   });
 
   it("a screen reader's action on your own tile deletes it, after asking", async () => {
@@ -304,6 +344,71 @@ describe("the album screen", () => {
     expect(sent()).toContainEqual(["DELETE", `${ALBUM}/${eventId(3002)}`, undefined]);
     expect(saidQueued()).toContain("Photo deleted.");
     expect(screen.getByText("Neon Static · 2 photos")).toBeTruthy();
+  });
+
+  it("a photo under review isn't deleted, and the sheet says why", async () => {
+    albumApi(PHOTOS, chatState(), (_path, options) => {
+      if (options.method === "DELETE") throw new ApiError(409, "It’s under review, so it can’t be deleted yet.", undefined, { code: "under_review" });
+      return undefined;
+    });
+    await openAlbum();
+    const mine = await screen.findByLabelText("Photo 2 of 3, added by you");
+    await fireEvent(mine, "accessibilityAction", { nativeEvent: { actionName: "delete" } });
+    expect(screen.getByText("It’s removed for everyone, unless it’s under review.")).toBeTruthy();
+    queued.mockClear();
+    await fireEvent.press(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("It’s under review, so it can’t be deleted yet.")).toBeTruthy();
+    expect(screen.getByLabelText("Photo 2 of 3, added by you")).toBeTruthy();
+    expect(saidQueued()).not.toContain("Photo deleted.");
+  });
+
+  it("the host's Hide that fails says so on the screen", async () => {
+    albumApi(PHOTOS, chatState({}, { isHost: true }), (path, options) => {
+      if (path.endsWith("/hide") && options.method === "POST") throw new ApiError(429, "Slow down.");
+      return undefined;
+    });
+    await openAlbum();
+    const theirs = await screen.findByLabelText("Front left, added by Mia T.");
+    await fireEvent(theirs, "accessibilityAction", { nativeEvent: { actionName: "hide" } });
+    expect(await screen.findByText("Couldn’t hide the photo. You’ve made a lot of changes. Try again later.")).toBeTruthy();
+    expect(announce).toHaveBeenCalledWith("Couldn’t hide the photo. You’ve made a lot of changes. Try again later.");
+  });
+
+  it("a tile whose image didn't load asks for fresh links, and a tap tries again", async () => {
+    albumApi();
+    await openAlbum();
+    const tile = await screen.findByTestId(`album-tile-${eventId(3003)}`);
+    const reads = () => mockApi.calls.filter((call) => call.path.startsWith(ALBUM) && !call.options.method).length;
+    const before = reads();
+    await fireEvent(within(tile).getByTestId(`album-thumb-${eventId(3003)}`), "error", { nativeEvent: { error: "Expired." } });
+    expect(screen.getByLabelText("Front left, added by Mia T.. Couldn’t load this photo. Tap to try again.")).toBeTruthy();
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await fireEvent.press(screen.getByLabelText("Front left, added by Mia T.. Couldn’t load this photo. Tap to try again."));
+    expect(await screen.findByLabelText("Front left, added by Mia T.")).toBeTruthy();
+  });
+
+  it("someone in the chat sees Load more photos, and it reads the older ones", async () => {
+    const older = [photo(0)];
+    albumApi(PHOTOS, chatState(), (path, options) => {
+      if (options.method) return undefined;
+      if (path === `${ALBUM}?before=1`) return page(older, null);
+      if (path === ALBUM) return { ...page(PHOTOS, summary({ photoCount: 4 })), hasMore: true };
+      return undefined;
+    });
+    await openAlbum();
+    const more = await screen.findByRole("button", { name: "Load more photos" });
+    await fireEvent.press(more);
+    expect(await screen.findByLabelText("Photo 4 of 4, added by Mia T.")).toBeTruthy();
+    expect(screen.getByText("That’s every photo.")).toBeTruthy();
+  });
+
+  it("a host who hasn't joined the chat is sent to join it, and once adding has closed it's to see them", async () => {
+    jest.setSystemTime(Date.parse("2026-11-18T00:00:00.000Z"));
+    albumApi(PHOTOS, chatState({}, { member: false, isHost: true, canJoin: true, chatMemberId: undefined }));
+    await openAlbum();
+    await fireEvent.press(await screen.findByRole("button", { name: "Join to see photos" }));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/chat/[eventId]", params: { eventId: EVENT, slug: "event-1" } });
+    expect(mockApi.calls.some((call) => call.path.startsWith(ALBUM))).toBe(false);
   });
 
   it("others' photos offer a member Report", async () => {
@@ -328,7 +433,8 @@ describe("adding photos", () => {
     expect(mockPick).toHaveBeenCalledWith(10);
     expect(await screen.findByRole("header", { name: "Add 2 photos" })).toBeTruthy();
     expect(screen.getByText("People at this event can see and save these. Only add photos you took.")).toBeTruthy();
-    const [firstCaption] = screen.getAllByLabelText("Caption (optional)");
+    const firstCaption = screen.getByLabelText("Caption (optional) for photo 1 of 2");
+    expect(screen.getByLabelText("Caption (optional) for photo 2 of 2")).toBeTruthy();
     await fireEvent.changeText(firstCaption, "Front left");
     await fireEvent.press(screen.getByRole("button", { name: "Add 2 photos" }));
     expect(await screen.findByText("2 photos added")).toBeTruthy();
@@ -382,9 +488,10 @@ describe("adding photos", () => {
 
   it("uploads closed: no Add photos, and the notice says when they closed", async () => {
     jest.setSystemTime(Date.parse("2026-11-18T00:00:00.000Z"));
-    albumApi();
+    // The server says so too (canUpload), as it would after the close.
+    albumApi(PHOTOS, chatState({ album: summary({ canUpload: false }) }));
     await openAlbum();
-    expect(await screen.findByText("Adding photos closed on Wed 18 Nov. Deleted on 13 Feb.")).toBeTruthy();
+    expect(await screen.findByText("Adding photos closed on Wed 18 Nov. Photos are deleted on 13 Feb.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add photos" })).toBeNull();
   });
 });
@@ -396,14 +503,38 @@ describe("the viewer", () => {
     expect(await screen.findByLabelText("1 of 3")).toBeTruthy();
     expect(screen.getByText("Front left")).toBeTruthy();
     expect(screen.getByText("Added by Mia T. · Sat 14 Nov, 7:05 pm")).toBeTruthy();
-    // At the start: Previous stays focusable and says so.
+    // At the start: Previous stays focusable and says so, on screen too.
     expect(screen.getByRole("button", { name: "First photo" })).toBeTruthy();
+    expect(screen.getByText("First photo")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByLabelText("2 of 3")).toBeTruthy();
     expect(saidQueued()).toContain("2 of 3");
     expect(screen.getByText("Added by you · Sat 14 Nov, 7:05 pm")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("button", { name: "Last photo" })).toBeTruthy();
+  });
+
+  it("counts the whole album, and Next at the end of what's loaded reads the older photos", async () => {
+    albumApi(PHOTOS, chatState(), (path, options) => {
+      if (options.method) return undefined;
+      if (path === `${ALBUM}?before=1`) return page([photo(0)], null);
+      if (path === ALBUM) return { ...page(PHOTOS, summary({ photoCount: 4 })), hasMore: true };
+      return undefined;
+    });
+    await openViewer(eventId(3001));
+    expect(await screen.findByLabelText("3 of 4")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(screen.getByLabelText("4 of 4")).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Last photo" })).toBeTruthy();
+    expect(screen.getByText("Last photo")).toBeTruthy();
+  });
+
+  it("marks the host's photos, and names the photo as an image", async () => {
+    albumApi([photo(1, { uploader: { ...MIA, isHost: true } })]);
+    await openViewer(eventId(3001));
+    expect(await screen.findByLabelText("From the host. Added by Mia T. · Sat 14 Nov, 7:05 pm")).toBeTruthy();
+    expect(screen.getByText("Host")).toBeTruthy();
+    expect(screen.getByRole("image", { name: "Photo 1 of 1" })).toBeTruthy();
   });
 
   it("shares the photo's file", async () => {
@@ -446,7 +577,7 @@ describe("the viewer", () => {
     albumApi();
     await openViewer(eventId(3002));
     expect(await screen.findByLabelText("2 of 3")).toBeTruthy();
-    await act(async () => existingAlbumFeed(EVENT)?.removed(eventId(3002)));
+    await act(async () => existingAlbum(EVENT)?.feed.removeWhere((gone) => gone.photoId === eventId(3002)));
     expect(await screen.findByText("This photo isn’t available any more.")).toBeTruthy();
     expect(screen.getByLabelText("2 of 2")).toBeTruthy();
   });

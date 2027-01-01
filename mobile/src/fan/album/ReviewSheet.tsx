@@ -8,7 +8,7 @@ import { AppText } from "~/ui/AppText";
 import { Sheet } from "~/ui/Sheet";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
-import { addCountText, CAPTION_HELP, CAPTION_LABEL, REMOVE, REVIEW_NOTE } from "./album-words";
+import { addCountText, CAPTION_HELP, CAPTION_LABEL, captionLabel, REMOVE, REVIEW_NOTE } from "./album-words";
 import type { PickedPhoto } from "./upload-queue";
 
 interface Props {
@@ -50,6 +50,7 @@ export function ReviewSheet({ photos, notice, onChange, onAdd, onClose, returnFo
           <View style={styles.column}>
             <TextField
               label={CAPTION_LABEL}
+              accessibilityLabel={captionLabel(at + 1, shown.length)}
               help={CAPTION_HELP}
               value={photo.caption}
               onChangeText={(caption) => onChange(shown.map((other, i) => (i === at ? { ...other, caption: caption.replace(/[\r\n]+/g, " ") } : other)))}

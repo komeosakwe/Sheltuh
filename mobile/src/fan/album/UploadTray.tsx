@@ -1,61 +1,51 @@
 import { Image } from "expo-image";
-import { useEffect, useState } from "react";
-import { Animated, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useEffect, useState, type Ref } from "react";
+import { Animated, Pressable, ScrollView, StyleSheet, View, type HostInstance } from "react-native";
+import { albumFailureText, type AlbumUploadItem, type AlbumUploadSnapshot } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { radius, space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
 import { useReducedMotion } from "~/ui/useReducedMotion";
-import {
-  addedText,
-  addingText,
-  CANCEL,
-  DETAILS,
-  doneText,
-  FINAL_UPLOAD_ERRORS,
-  failedText,
-  ofText,
-  TRY_AGAIN,
-  UPLOAD_ERRORS,
-} from "./album-words";
-import type { UploadItem, UploadSnapshot } from "./upload-queue";
+import { addedText, addingText, CANCEL, DETAILS, doneText, failedText, ofText, TRY_AGAIN } from "./album-words";
+import type { PickedPhoto } from "./upload-queue";
 
 /** How long "7 photos added" stays before the tray folds away. */
 export const DONE_SHOWN_MS = 4_000;
 
-/** The batch's progress, 0 to 1: each photo's share by its bytes sent (a finished one is whole). */
-export function batchProgress(items: readonly UploadItem[]): number {
-  if (items.length === 0) return 0;
-  const sum = items.reduce((total, item) => total + (item.status === "done" ? 1 : item.total > 0 ? Math.min(1, item.sent / item.total) : 0), 0);
-  return sum / items.length;
-}
+/** A failed photo that Try again can mend (not the file, a cap, a rule or a review). */
+const canRetry = (item: AlbumUploadItem<PickedPhoto>) => item.status === "failed" && !item.failure?.final;
 
 interface Props {
-  uploads: UploadSnapshot;
+  uploads: AlbumUploadSnapshot<PickedPhoto>;
   onCancel: () => void;
-  onRetry: (key?: string) => void;
+  /** One photo (its id) or, with none, every one that can be tried again. */
+  onRetry: (id?: string) => void;
+  /** Folded away: done (after 4 s) or closed after failures. */
   onDismiss: () => void;
+  /** The tray's title, for focus after Cancel. */
+  titleRef?: Ref<HostInstance | null>;
 }
 
 /**
- * The upload tray (docs/design/event-chat.md §5.10 Upload), at the top of the album while photos are being added: "Adding
- * 7 photos" and how many are done, a 4pt bar of the bytes sent across the batch (a progress bar a screen reader can read
- * at any time: "3 of 7"), each photo's thumbnail with its state under it (nothing, a check, or the alert mark), and Cancel,
- * Details and Try again. Done with nothing failed, it says "7 photos added" for 4 s and folds away.
+ * The upload tray (docs/design/event-chat.md §5.10 Upload), at the top of the album while photos are being added (the
+ * shared queue, lib/event-album-upload-queue.ts): "Adding 7 photos" and how many are done, a 4pt bar across the batch
+ * (a progress bar a screen reader can read at any time: "3 of 7"), each photo's thumbnail with its state under it
+ * (nothing, a check, or the alert mark), and Cancel, Details (each failure's reason, with Try again where it can help)
+ * and Try again. Done with nothing failed, it says "7 photos added" for 4 s and folds away.
  */
-export function UploadTray({ uploads, onCancel, onRetry, onDismiss }: Props) {
+export function UploadTray({ uploads, onCancel, onRetry, onDismiss, titleRef }: Props) {
   const palette = usePalette();
   const reducedMotion = useReducedMotion();
   const [details, setDetails] = useState(false);
-  const { items } = uploads;
-  const done = items.filter((item) => item.status === "done").length;
+  const { items, done, running } = uploads;
   const failed = items.filter((item) => item.status === "failed");
-  const settled = items.every((item) => item.status === "done" || item.status === "failed");
-  const retryable = failed.some((item) => !item.error || !FINAL_UPLOAD_ERRORS.has(item.error));
+  const settled = !running;
+  const retryable = failed.some(canRetry);
   const allDone = settled && failed.length === 0 && items.length > 0;
 
   // The bar: scaleX from the left, 150 ms a step (jumps under Reduce Motion).
-  const progress = batchProgress(items);
+  const progress = uploads.fraction;
   const [scale] = useState(() => new Animated.Value(progress));
   useEffect(() => {
     if (reducedMotion) {
@@ -80,7 +70,7 @@ export function UploadTray({ uploads, onCancel, onRetry, onDismiss }: Props) {
     <View testID="upload-tray" style={[styles.box, { borderColor: palette.surfaceBorder, backgroundColor: palette.card }]}>
       <View style={styles.head}>
         {allDone ? <Icon name="check" size={20} color={palette.foreground} /> : null}
-        <AppText variant="itemTitle" style={styles.title}>
+        <AppText ref={titleRef} variant="itemTitle" accessibilityRole="header" style={styles.title}>
           {allDone ? addedText(done) : addingText(items.length)}
         </AppText>
         {allDone ? null : (
@@ -100,8 +90,8 @@ export function UploadTray({ uploads, onCancel, onRetry, onDismiss }: Props) {
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbs} accessible={false}>
         {items.map((item) => (
-          <View key={item.key} style={styles.thumbColumn} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-            <Image source={{ uri: item.uri }} style={[styles.thumb, { backgroundColor: palette.surface }]} contentFit="cover" />
+          <View key={item.id} style={styles.thumbColumn} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <Image source={item.preview ? { uri: item.preview } : null} style={[styles.thumb, { backgroundColor: palette.surface }]} contentFit="cover" />
             <View style={styles.glyph}>
               {item.status === "done" ? <Icon name="check" size={16} color={palette.foreground} /> : null}
               {item.status === "failed" ? <Icon name="alert" size={16} color={palette.danger} /> : null}
@@ -117,15 +107,14 @@ export function UploadTray({ uploads, onCancel, onRetry, onDismiss }: Props) {
       {details && failed.length > 0 ? (
         <View accessibilityRole="list" style={styles.details}>
           {failed.map((item) => {
-            const canRetry = !item.error || !FINAL_UPLOAD_ERRORS.has(item.error);
-            const why = UPLOAD_ERRORS[item.error ?? "other"];
+            const why = item.failure ? albumFailureText(item.failure) : "";
             return (
-              <View key={item.key} style={styles.detail}>
-                <Image source={{ uri: item.uri }} style={[styles.detailThumb, { backgroundColor: palette.surface }]} contentFit="cover" accessible={false} />
-                <AppText variant="bodyS" tone="danger" style={styles.detailText} accessibilityLabel={`Photo ${items.indexOf(item) + 1}: ${why}`}>
+              <View key={item.id} style={styles.detail}>
+                <Image source={item.preview ? { uri: item.preview } : null} style={[styles.detailThumb, { backgroundColor: palette.surface }]} contentFit="cover" accessible={false} />
+                <AppText variant="bodyS" tone="danger" style={styles.detailText} accessibilityLabel={`Photo ${item.n}: ${why}`}>
                   {why}
                 </AppText>
-                {canRetry ? <TextButton label={TRY_AGAIN} a11y={`Try photo ${items.indexOf(item) + 1} again`} onPress={() => onRetry(item.key)} /> : null}
+                {canRetry(item) ? <TextButton label={TRY_AGAIN} a11y={`Try photo ${item.n} again`} onPress={() => onRetry(item.id)} /> : null}
               </View>
             );
           })}
@@ -133,7 +122,7 @@ export function UploadTray({ uploads, onCancel, onRetry, onDismiss }: Props) {
       ) : null}
       <View style={styles.actions}>
         {!settled ? <TextButton label={CANCEL} a11y="Cancel adding photos" onPress={onCancel} /> : null}
-        {failed.length > 0 ? <TextButton label={details ? "Hide details" : DETAILS} onPress={() => setDetails((open) => !open)} /> : null}
+        {failed.length > 0 ? <TextButton label={DETAILS} expanded={details} onPress={() => setDetails((open) => !open)} /> : null}
         {settled && retryable ? <TextButton label={TRY_AGAIN} a11y="Try the photos that failed again" onPress={() => onRetry()} /> : null}
         {settled && failed.length > 0 ? <TextButton label="Close" a11y="Close the upload tray" onPress={onDismiss} /> : null}
       </View>
@@ -142,9 +131,13 @@ export function UploadTray({ uploads, onCancel, onRetry, onDismiss }: Props) {
 }
 
 /** The tray's text buttons: underlined words in a 48pt target. */
-function TextButton({ label, a11y, onPress }: { label: string; a11y?: string; onPress: () => void }) {
+function TextButton({ label, a11y, expanded, onPress }: { label: string; a11y?: string; expanded?: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={a11y ?? label} onPress={onPress} style={({ pressed }) => [styles.textButton, pressed && styles.pressed]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11y ?? label}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      onPress={onPress} style={({ pressed }) => [styles.textButton, pressed && styles.pressed]}>
       <AppText variant="bodyS" style={styles.underline}>
         {label}
       </AppText>

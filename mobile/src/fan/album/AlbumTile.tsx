@@ -8,7 +8,7 @@ import { AppText } from "~/ui/AppText";
 import { Icon } from "~/ui/Icon";
 import { IMAGE_CACHE, imageFade } from "~/ui/image-cache";
 import { useReducedMotion } from "~/ui/useReducedMotion";
-import { HIDDEN_TILE, OPENS_PHOTO, TILE_FAILED, tileLabel } from "./album-words";
+import { HIDDEN_TILE, OPENS_PHOTO, TILE_FAILED, TILE_RETRY_HINT, tileLabel } from "./album-words";
 import { ALBUM_GRID } from "./options";
 import type { PhotoAction, PhotoActionId } from "./photo-actions";
 
@@ -23,8 +23,11 @@ interface Props {
   onOpen: (from: HostInstance | null) => void;
   onMenu: (from: HostInstance | null) => void;
   onAction: (id: PhotoActionId, from: HostInstance | null) => void;
-  /** The thumbnail didn't load (its link may have run out): read the album again for fresh ones. */
-  onFailed: () => void;
+  /**
+   * The thumbnail didn't load (its link may have run out): its links are read again (the feed's linkFailed). `fromUser`:
+   * a tap on the tile asked for it.
+   */
+  onLinkFailed: (fromUser: boolean) => void;
   tileRef?: (node: HostInstance | null) => void;
 }
 
@@ -32,10 +35,11 @@ interface Props {
  * One tile of the album's grid (docs/design/event-chat.md §4.2, §5.9): the 480 px thumbnail, square and cropped to fill,
  * on `surface` while it loads (fading in over 150 ms, at once from the cache), kept by the photo's id so fresh links
  * never load it again. Nothing is drawn on a photo. A hidden one (the host's view) shows the hide mark and "Hidden"
- * instead; one that didn't load shows the alert mark, and a tap tries again. A tap opens the viewer; a long press (and the
+ * instead; one that didn't load shows the alert mark and asks for fresh links (a new link tries again by itself), and a
+ * tap tries again at once. A tap opens the viewer; a long press (and the
  * screen reader's actions) the photo's options.
  */
-export const AlbumTile = memo(function AlbumTile({ photo, index, total, side, actions, onOpen, onMenu, onAction, onFailed, tileRef }: Props) {
+export const AlbumTile = memo(function AlbumTile({ photo, index, total, side, actions, onOpen, onMenu, onAction, onLinkFailed, tileRef }: Props) {
   const palette = usePalette();
   const reducedMotion = useReducedMotion();
   const [failed, setFailed] = useState<string | null>(null);
@@ -53,7 +57,7 @@ export const AlbumTile = memo(function AlbumTile({ photo, index, total, side, ac
       testID={`album-tile-${photo.photoId}`}
       accessibilityRole={Platform.OS === "ios" ? "imagebutton" : "button"}
       accessibilityLabel={label}
-      accessibilityHint={broken ? undefined : OPENS_PHOTO}
+      accessibilityHint={broken ? TILE_RETRY_HINT : OPENS_PHOTO}
       accessibilityActions={actions.map((action) => ({ name: action.id, label: action.label }))}
       onAccessibilityAction={(event: AccessibilityActionEvent) => {
         const chosen = actions.find((action) => action.id === event.nativeEvent.actionName);
@@ -63,7 +67,7 @@ export const AlbumTile = memo(function AlbumTile({ photo, index, total, side, ac
         if (broken) {
           setFailed(null);
           setAttempt((n) => n + 1);
-          onFailed();
+          onLinkFailed(true);
           return;
         }
         onOpen(node.current);
@@ -91,6 +95,7 @@ export const AlbumTile = memo(function AlbumTile({ photo, index, total, side, ac
       ) : (
         <Image
           key={attempt}
+          testID={`album-thumb-${photo.photoId}`}
           source={{ uri: photo.thumbUrl, cacheKey: `${photo.photoId}-thumb` }}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
@@ -98,7 +103,10 @@ export const AlbumTile = memo(function AlbumTile({ photo, index, total, side, ac
           cachePolicy={IMAGE_CACHE}
           recyclingKey={photo.photoId}
           accessible={false}
-          onError={() => setFailed(photo.thumbUrl)}
+          onError={() => {
+            setFailed(photo.thumbUrl);
+            onLinkFailed(false);
+          }}
         />
       )}
     </Pressable>

@@ -1,12 +1,11 @@
 import { useRouter } from "expo-router";
 import { useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View, type HostInstance } from "react-native";
-import { ApiError, type ApiClient } from "~/api/client";
+import type { ApiClient } from "~/api/client";
 import { deleteAlbumPhoto, hideAlbumPhoto, unhideAlbumPhoto } from "~/api/event-album";
-import { NotFoundError } from "~/api/events";
 import { focusSoon } from "~/fan/chat/focus-soon";
 import { peopleStore } from "~/fan/people/people-store";
-import type { EventPhoto } from "~/shared";
+import { albumFailureText, type EventPhoto } from "~/shared";
 import { usePalette } from "~/theme/palette";
 import { space } from "~/theme/tokens";
 import { announceQueued } from "~/ui/announce";
@@ -14,34 +13,40 @@ import { AppText } from "~/ui/AppText";
 import { DialogSheet } from "~/ui/DialogSheet";
 import { Icon } from "~/ui/Icon";
 import { Sheet } from "~/ui/Sheet";
-import type { AlbumFeed } from "./album-feed";
-import { ACTION_FAILED, DELETE, DELETE_BODY, DELETE_QUESTION, DELETED, DELETING, HIDDEN, PHOTO_OPTIONS, UNHIDDEN } from "./album-words";
+import { albumFailure } from "./album-errors";
+import type { AppAlbum } from "./album-feed";
+import { DELETE, DELETE_BODY, DELETE_QUESTION, DELETED, DELETING, HIDDEN, hideFailedText, PHOTO_OPTIONS, UNHIDDEN } from "./album-words";
 import { photoActions, type PhotoAction, type PhotoActionId } from "./photo-actions";
 
 interface Options {
   api: ApiClient;
   eventId: string;
-  feed: AlbumFeed;
+  album: AppAlbum;
   viewerIsHost: boolean;
-  /** Just before a deleted photo leaves (the viewer moves on to the next). */
-  onDeleting?: (photo: EventPhoto) => void;
+  /** Just before a deleted photo leaves (the viewer moves on to the next; the grid's focus goes to the next tile). */
+  onRemoving?: (photo: EventPhoto) => void;
 }
 
 /**
  * A photo's options and what they do (§5.11): `open` from a long press or the viewer's ⋯, `run` from a screen reader's
- * action (the same rows). Hide and Unhide act at once (they can be undone); Delete asks first; Report opens the app's
- * report page. `sheets` is what to render. Focus goes back to the tile or button a sheet came from when it closes.
+ * action (the same rows). Hide and Unhide act at once (they can be undone): a failure is `failure`, for the screen to
+ * show (and said as an alert). Delete asks first; a photo under review (409 `under_review`) isn't deleted, and the
+ * sheet says why. Report opens the app's report page. `sheets` is what to render. Focus goes back to the tile or button
+ * a sheet came from when it closes without a change.
  */
 export function usePhotoMenu(options: Options | null): {
   open: (photo: EventPhoto, from: HostInstance | null) => void;
   run: (id: PhotoActionId, photo: EventPhoto, from?: HostInstance | null) => void;
   sheets: ReactNode;
+  /** Why the last Hide or Unhide didn't work, until the next action. */
+  failure: string | null;
 } {
   const router = useRouter();
   const [photo, setPhoto] = useState<EventPhoto | null>(null);
   const [step, setStep] = useState<"menu" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const opener = useRef<HostInstance | null>(null);
 
   const close = () => {
@@ -56,30 +61,46 @@ export function usePhotoMenu(options: Options | null): {
 
   const run = (id: PhotoActionId, chosen: EventPhoto, from?: HostInstance | null) => {
     if (!options) return;
-    const { api, eventId, feed, viewerIsHost } = options;
+    const { api, eventId, album, viewerIsHost } = options;
     if (from !== undefined) opener.current = from;
     setPhoto(chosen);
     setFailed(null);
+    setFailure(null);
     switch (id) {
       case "report":
         setStep(null);
-        peopleStore.reportOn({ albumPhoto: { eventId, photoId: chosen.photoId, name: chosen.uploader.displayName, hostView: viewerIsHost } });
+        peopleStore.reportOn({
+          albumPhoto: {
+            eventId,
+            photoId: chosen.photoId,
+            name: chosen.uploader.displayName,
+            hostView: viewerIsHost,
+            // Block after reporting: never the host (in their own event), nor yourself, nor by the host.
+            ...(!viewerIsHost && !chosen.uploader.isHost && !chosen.fromYou ? { blockable: chosen.uploader.chatMemberId } : {}),
+          },
+        });
         router.push("/people/report");
         return;
       case "hide":
-      case "unhide":
+      case "unhide": {
         setStep(null);
-        (id === "hide" ? hideAlbumPhoto(api, eventId, chosen.photoId) : unhideAlbumPhoto(api, eventId, chosen.photoId)).then(
+        const hiding = id === "hide";
+        (hiding ? hideAlbumPhoto(api, eventId, chosen.photoId) : unhideAlbumPhoto(api, eventId, chosen.photoId)).then(
           () => {
-            feed.setHidden(chosen.photoId, id === "hide");
-            announceQueued(id === "hide" ? HIDDEN : UNHIDDEN);
+            if (hiding) album.feed.hidHere(chosen.photoId);
+            else album.feed.unhidHere(chosen.photoId);
+            announceQueued(hiding ? HIDDEN : UNHIDDEN);
           },
           (error: unknown) => {
-            const conflict = error instanceof ApiError && (error.status === 409 || error.status === 429);
-            AccessibilityInfo.announceForAccessibility(conflict && error.message ? error.message : ACTION_FAILED);
+            const why = albumFailure(error, "moderate");
+            if (why.kind === "hidden_by_sheltuh") album.feed.markHiddenBySheltuh(chosen.photoId);
+            const text = hideFailedText(hiding, albumFailureText(why));
+            setFailure(text);
+            AccessibilityInfo.announceForAccessibility(text);
           },
         );
         return;
+      }
       case "delete":
         setStep("delete");
         return;
@@ -96,26 +117,29 @@ export function usePhotoMenu(options: Options | null): {
 
   const remove = () => {
     if (!options || !photo || busy) return;
-    const { api, eventId, feed, onDeleting } = options;
+    const { api, eventId, album, onRemoving } = options;
+    const gone = () => {
+      setStep(null);
+      onRemoving?.(photo);
+      album.feed.deleted(photo.photoId);
+    };
     setBusy(true);
     setFailed(null);
     deleteAlbumPhoto(api, eventId, photo.photoId).then(
       () => {
         setBusy(false);
-        setStep(null);
-        onDeleting?.(photo);
-        feed.removed(photo.photoId);
+        gone();
         announceQueued(DELETED);
       },
       (error: unknown) => {
         setBusy(false);
-        if (error instanceof NotFoundError || (error instanceof ApiError && error.status === 404)) {
-          setStep(null);
-          onDeleting?.(photo);
-          feed.removed(photo.photoId);
+        const why = albumFailure(error, "delete");
+        // Already gone is what they wanted; anything else (under review, offline) stays in the sheet, saying why.
+        if (why.kind === "gone") {
+          gone();
           return;
         }
-        const text = error instanceof ApiError && error.status < 500 && error.message ? error.message : ACTION_FAILED;
+        const text = albumFailureText(why);
         setFailed(text);
         AccessibilityInfo.announceForAccessibility(text);
       },
@@ -147,7 +171,7 @@ export function usePhotoMenu(options: Options | null): {
     </>
   );
 
-  return { open, run, sheets };
+  return { open, run, sheets, failure };
 }
 
 /** A menu row (§5.8's style): 56 tall, a 24 icon, the label, a line under it; Delete's in `danger`. */

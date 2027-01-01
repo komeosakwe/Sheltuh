@@ -25,18 +25,25 @@ function ensureReachability(): boolean {
  */
 export function useOnline(onBackOnline?: () => void): boolean {
   const [online, setOnline] = useState(true);
-  useEffect(() => {
-    if (!ensureReachability()) return;
-    let wasOffline = false;
-    return NetInfo.addEventListener((state) => {
-      const offline = state.isConnected === false || state.isInternetReachable === false;
-      setOnline(!offline);
-      if (offline) wasOffline = true;
-      else if (wasOffline && state.isInternetReachable === true) {
-        wasOffline = false;
-        onBackOnline?.();
-      }
-    });
-  }, [onBackOnline]);
+  useEffect(() => watchOnline(setOnline, onBackOnline), [onBackOnline]);
   return online;
+}
+
+/**
+ * useOnline's subscription outside React (the album's uploads, which outlive its screen): `onChange` hears whether the
+ * phone says it's online, and `onBackOnline` once Sheltüh's own check says reachable after an offline spell. Returns
+ * the unsubscribe (nothing to undo in a build with no API origin).
+ */
+export function watchOnline(onChange: (online: boolean) => void, onBackOnline?: () => void): () => void {
+  if (!ensureReachability()) return () => undefined;
+  let wasOffline = false;
+  return NetInfo.addEventListener((state) => {
+    const offline = state.isConnected === false || state.isInternetReachable === false;
+    onChange(!offline);
+    if (offline) wasOffline = true;
+    else if (wasOffline && state.isInternetReachable === true) {
+      wasOffline = false;
+      onBackOnline?.();
+    }
+  });
 }
