@@ -4,6 +4,7 @@ import AddToCalendar from "@/components/AddToCalendar";
 import BeforeYouGo from "@/components/events/BeforeYouGo";
 import EventExtraPhotos from "@/components/events/EventExtraPhotos";
 import EventSections from "@/components/events/EventSections";
+import { EVENT_SECTION_GAP } from "@/components/events/spacing";
 import EventViewBeacon from "@/components/analytics/EventViewBeacon";
 import EventViewedTracker from "@/components/analytics/EventViewedTracker";
 import EventArt from "@/components/EventArt";
@@ -382,7 +383,7 @@ export default function EventDetailsView({
       {/* One Who's Going load, shared by the row under the title and the panel further down
           (always closed, with no request, for an external event), and one read of the organiser's profile. */}
       <GoingScope event={event} preview={Boolean(preview)} demo={demo} related={related}>
-        <div className="grid grid-cols-1 gap-y-2 sm:gap-y-6 lg:grid-cols-12 lg:gap-x-8 lg:gap-y-24">
+        <div className="grid grid-cols-1 gap-y-2 sm:gap-y-6 lg:grid-cols-12 lg:gap-x-8 lg:gap-y-16">
           {/* The photo, with Save and Share on it; no date chip (owner, 27 Nov 2026: the date line under the title
               already gives the date). The page's LCP image. On phones never more than 22% of the screen's height,
               so the title and facts fit above the buy bar (owner request, 26 Oct 2026: e2e/event-page.spec.ts). On a short phone (below 640px wide and up to 700px tall,
@@ -426,8 +427,10 @@ export default function EventDetailsView({
 
           {/* The key facts and the ticket panel: beside the photo from lg, and down the page with it (its rows
               span the photo's and the details'), so the panel can stick while the details scroll by. Below lg, 12px
-              between its rows and a hairline under it, before the tickets (the owner's event reference). */}
-          <div className="flex min-w-0 flex-col gap-3 max-lg:border-b max-lg:border-surface-border max-lg:pb-6 lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-1 xl:col-span-4 xl:col-start-9">
+              between its rows and a hairline under it, before the tickets (the owner's event reference); 16px
+              above that hairline and 16px below it (8px of the grid's gap and the column's 8px), compacted from 24
+              and 24 (1 Jan 2027). */}
+          <div className="flex min-w-0 flex-col gap-3 max-lg:border-b max-lg:border-surface-border max-lg:pb-4 lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-1 xl:col-span-4 xl:col-start-9">
             <div data-event-tags="" className="flex flex-wrap gap-2">
               <CategoryTag tone={event.category}>{categoryLabel}</CategoryTag>
               {soon && <SoonTag event={soon} />}
@@ -604,7 +607,7 @@ export default function EventDetailsView({
             {!preview && <WhosGoingCard source={goingFillerSource(event)} className="max-lg:hidden" />}
           </div>
 
-          <div className="flex min-w-0 flex-col gap-10 max-lg:pt-4 lg:col-span-7 lg:row-start-2 lg:gap-12 xl:col-span-8">
+          <div className={`flex min-w-0 flex-col ${EVENT_SECTION_GAP} max-lg:pt-2 lg:col-span-7 lg:row-start-2 xl:col-span-8`}>
             {/* Owner's order (24 Dec 2026): Who's Going, before the tickets; then About, Location, Refunds and Good to know. */}
             {!external && !preview && <WhosGoing source={goingFillerSource(event)} />}
             {external && !preview && <ExternalGoing event={event} />}
@@ -722,9 +725,10 @@ export default function EventDetailsView({
 
           {/* Where to go next (the audit's fix: the page used to end at the organiser): in the server's HTML when it
               read them (`related`), else read after the first paint; each hidden when there's nothing to show, and
-              never in the editor's preview. */}
+              never in the editor's preview. 32px on top of the grid's 64px row gap from lg: still 96px above them,
+              as before the page was compacted (1 Jan 2027), which only tightened the photo, Who's going and tickets. */}
           {!preview && (
-            <div className="flex flex-col gap-16 pt-8 lg:col-span-12 lg:gap-24 lg:pt-0">
+            <div className="flex flex-col gap-16 pt-8 lg:col-span-12 lg:gap-24">
               <MoreFromOrganiser event={event} now={new Date(nowMs)} />
               <SimilarNearby event={event} demo={demo} initial={related?.similar} now={new Date(nowMs)} />
             </div>

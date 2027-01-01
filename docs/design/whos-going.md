@@ -221,8 +221,10 @@ demo and live. All API calls go through a new `lib/api/whos-going.ts` (backend d
    `text-xs text-muted` "Shown as {displayName}". It spans both columns (`col-span-2`).
 4. **Show more** (when `nextCursor`): `Button variant="outline"` with
    `className="mt-4 min-h-11 w-full sm:w-auto"`, label "Show more".
-5. **Action row** `mt-5 border-t border-surface-border pt-4 flex flex-col gap-3`, content per
-   state below.
+5. **Action row** `mt-4 border-t border-surface-border pt-3 flex flex-col gap-2`, content per
+   state below (compacted from `mt-5 pt-4 gap-3`, 1 Jan 2027). Its inline links keep a 44px
+   target but take 36px of the line (`-my-1 inline-flex min-h-11`), as does the "How Who's Going
+   works" summary under it (`mt-2`, was `mt-4`).
 6. Visually hidden live region: `<p role="status" className="sr-only">` (one per panel,
    always mounted, text replaced per announcement).
 

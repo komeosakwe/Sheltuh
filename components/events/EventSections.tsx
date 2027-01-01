@@ -1,3 +1,4 @@
+import { EVENT_SECTION_GAP } from "@/components/events/spacing";
 import { Panel } from "@/components/ui/Section";
 import { playlistProviderName, type EventSection } from "@/lib/event-sections";
 
@@ -29,7 +30,7 @@ const SECTION_TITLE: Record<Exclude<EventSection["type"], "custom">, string> = {
 export default function EventSections({ sections, className = "" }: { sections?: readonly EventSection[]; className?: string }) {
   if (!sections || sections.length === 0) return null;
   return (
-    <div data-event-sections="" className={`flex flex-col gap-10 ${className}`.trim()}>
+    <div data-event-sections="" className={`flex flex-col ${EVENT_SECTION_GAP} ${className}`.trim()}>
       {sections.map((section, index) => {
         const titleId = `event-section-${index}-title`;
         const title = section.type === "custom" ? section.title : SECTION_TITLE[section.type];

@@ -14,12 +14,13 @@ export const HOW_IT_WORKS_STEPS = [
 /**
  * A native disclosure at the foot of the Who's Going panel: closed at first,
  * opened with the summary (Enter or Space, the browser's own behaviour), and
- * the page's focus ring on the summary.
+ * the page's focus ring on the summary. The summary's 44px target takes 36px of the panel (`-my-1`), so it sits
+ * 16px under the line above it, as the panel's other lines do.
  */
 export default function HowItWorks() {
   return (
-    <details data-how-it-works="" className="group/how mt-4">
-      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm leading-5 font-semibold underline underline-offset-4 [&::-webkit-details-marker]:hidden">
+    <details data-how-it-works="" className="group/how mt-2">
+      <summary className="-my-1 inline-flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm leading-5 font-semibold underline underline-offset-4 [&::-webkit-details-marker]:hidden">
         How Who&rsquo;s Going works
         <svg
           aria-hidden="true"

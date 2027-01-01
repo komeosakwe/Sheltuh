@@ -36,7 +36,11 @@ export const MORE_PAGE_SIZE = 12;
 const LOAD_ERROR = "Couldn't load who's going.";
 const RATE_LIMITED = "Too many requests. Try again in a few minutes.";
 const inlineLinkClass = "underline underline-offset-4 hover:decoration-2";
-const tallInlineLinkClass = `inline-flex min-h-11 items-center ${inlineLinkClass}`;
+/**
+ * A 44px target that takes 36px of the line (4px over the gap each side, which is never under 8px here), so a line
+ * with a link in it isn't 24px further from its neighbours than one without (event page compacted, 1 Jan 2027).
+ */
+const tallInlineLinkClass = `-my-1 inline-flex min-h-11 items-center ${inlineLinkClass}`;
 
 type PendingFocus = { kind: "you" } | { kind: "action" } | { kind: "add" } | { kind: "row"; index: number };
 
@@ -411,7 +415,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
     return (
       <>
         {(countShown || (listShown && others) || source) && (
-          <div className={`flex flex-wrap items-center gap-3 ${countShown || (listShown && others) ? "" : "mb-4 lg:hidden"}`.trim()}>
+          <div className={`flex flex-wrap items-center gap-3 ${countShown || (listShown && others) ? "" : "mb-3 lg:hidden"}`.trim()}>
             <span className={`flex shrink-0 empty:hidden ${faces === 0 ? "lg:hidden" : ""}`.trim()}>
               {listShown && others && (
                 <GoingFaces attendees={others} youName={youName} getToken={mode === "live" ? getToken : undefined} />
@@ -449,7 +453,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
             aria-expanded={listOpen}
             aria-controls={listOpen ? "wg-list" : undefined}
             onClick={toggleList}
-            className={`w-full gap-2 sm:w-auto ${countShown || others ? "mt-4" : ""}`.trim()}
+            className={`w-full gap-2 sm:w-auto ${countShown || others ? "mt-3" : ""}`.trim()}
           >
             See who&rsquo;s going
             <ChevronIcon open={listOpen} />
@@ -457,7 +461,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
         )}
 
         {listOpen && listShown && others && (
-          <div id="wg-list" className="mt-4">
+          <div id="wg-list" className="mt-3">
             <NameList
               attendees={others.slice(0, shown)}
               youName={youName}
@@ -480,7 +484,7 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
               }
             />
             {hasMore && (
-              <div className="mt-4 flex flex-col items-start gap-3">
+              <div className="mt-3 flex flex-col items-start gap-3">
                 {loadMoreError && <Notice tone="danger">{loadMoreError}</Notice>}
                 <Button variant="outline" busy={loadingMore} onClick={showMore} className="min-h-11 w-full sm:w-auto">
                   {loadingMore ? "Loading…" : "Show more"}
@@ -512,8 +516,8 @@ export default function WhosGoing({ source }: { /** The event's own photo and ho
         <div
           ref={actionRowRef}
           tabIndex={-1}
-          className={`flex flex-col items-start gap-3 outline-offset-2 ${
-            somethingAbove ? "mt-5 border-t border-surface-border pt-4" : ""
+          className={`flex flex-col items-start gap-2 outline-offset-2 ${
+            somethingAbove ? "mt-4 border-t border-surface-border pt-3" : ""
           }`.trim()}
         >
           {mode === "live" && d.interestedCount != null && (
