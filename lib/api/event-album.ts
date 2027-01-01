@@ -81,7 +81,11 @@ export async function getAlbumPhotoDownload(eventId: string, photoId: string, ge
   return apiFetch<EventPhotoDownload>(`${photo(eventId, photoId)}/download`, { token });
 }
 
-/** Deletes the caller's own photo, for everyone. Idempotent. */
+/**
+ * Deletes the caller's own photo, for everyone. Idempotent: someone else's photo, or one already gone, is a silent
+ * success too. ApiError 409 `under_review` when it's theirs but Sheltüh is reviewing it (an open report, or hidden by
+ * an admin or by reports): it stays until that's done.
+ */
 export async function deleteAlbumPhoto(eventId: string, photoId: string, getToken: GetToken) {
   const token = await getToken();
   await apiFetch<void>(photo(eventId, photoId), { method: "DELETE", token });

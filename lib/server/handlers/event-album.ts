@@ -617,23 +617,35 @@ export const downloadAlbumPhoto: Handler<PhotoParams> = async (req, { eventId, p
 /**
  * DELETE /api/events/[eventId]/album/[photoId] — deletes the caller's own
  * photo, for everyone (its files are queued for deletion; reports keep their
- * copy). 204, idempotent; someone else's id is a no-op too. Always allowed,
- * switched on or not, but a photo an admin or members' reports hid, or one
- * with an open report, is left as it is (still 204) until an admin shows it
+ * copy). 204, idempotent; someone else's id, or an unknown one, is a silent
+ * 204 too (nothing about other people's photos leaks). Always allowed,
+ * switched on or not, but their own photo that an admin or members' reports
+ * hid, or one with an open report, is left as it is until an admin shows it
  * again or closes the reports, so what Sheltüh is reviewing isn't destroyed
- * under it.
+ * under it: 409 `under_review`. One statement, so the check and the delete
+ * see the same rows.
  */
 export const deleteAlbumPhoto: Handler<PhotoParams> = async (req, { eventId, photoId }, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
   await requireEventAlbumTables(deps.db);
-  const deleted = await deps.db.query(
-    `delete from private.event_photos p
-      where p.id = $1 and p.event_id = $2 and p.uploader_id = $3 and (p.hidden_by is null or p.hidden_by = 'host')
-        and not exists (select 1 from private.user_reports r where r.album_photo_id = p.id and r.status = 'open')
-     returning 1`,
+  const [row] = await deps.db.query<{ found: boolean; deleted: boolean }>(
+    `with own as (
+       select p.id,
+              (p.hidden_by is null or p.hidden_by = 'host')
+                and not exists (select 1 from private.user_reports r where r.album_photo_id = p.id and r.status = 'open') as deletable
+         from private.event_photos p
+        where p.id = $1 and p.event_id = $2 and p.uploader_id = $3
+     ), gone as (
+       delete from private.event_photos p using own o where p.id = o.id and o.deletable returning 1
+     )
+     select exists (select 1 from own) as found, exists (select 1 from gone) as deleted`,
     [albumPathId(photoId, PHOTO_NOT_FOUND), albumPathId(eventId, EVENT_NOT_FOUND), caller.userId],
   );
-  if (deleted.length > 0) drainEventMediaDeletionsSoon(deps);
+  if (row?.deleted) {
+    drainEventMediaDeletionsSoon(deps);
+    return noContentPrivate();
+  }
+  if (row?.found) throw conflict("It's under review, so it can't be deleted yet.", "under_review");
   return noContentPrivate();
 };
 

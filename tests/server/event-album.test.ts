@@ -672,6 +672,13 @@ describe("deleting and moderation", () => {
     const del = (m: Account) => api.call(deleteAlbumPhoto, { token: m.token, params: { ...params(), photoId: photo.photoId }, method: "DELETE" });
     expect((await del(b)).status).toBe(204);
     expect(await ids(a)).toEqual([photo.photoId]);
+    // An unknown id is the same silent 204 (nothing about other people's photos leaks).
+    const unknown = await api.call(deleteAlbumPhoto, {
+      token: a.token,
+      params: { ...params(), photoId: "00000000-0000-4000-8000-000000000000" },
+      method: "DELETE",
+    });
+    expect(unknown.status).toBe(204);
     const since = new Date(Date.now() - 1000).toISOString();
     expect((await del(a)).status).toBe(204);
     expect(await queued()).toEqual([`p/${event.eventId}/${photo.photoId}/full.jpg`, `p/${event.eventId}/${photo.photoId}/thumb.webp`]);
@@ -699,18 +706,32 @@ describe("deleting and moderation", () => {
     expect(log).toEqual({ action: "hide", photo_id: photo.photoId });
   });
 
-  it("the host can't show a photo Sheltüh hid (409); an admin can; the uploader can't delete it meanwhile", async () => {
+  it("the host can't show a photo Sheltüh hid (409); an admin can; the uploader can't delete it meanwhile (409 under_review)", async () => {
     const a = await inChat();
+    const b = await inChat();
     await joined(organiser);
     const photo = await added(a);
     expect((await hide(admin, photo.photoId)).status).toBe(204);
     expect((await unhide(organiser, photo.photoId)).body.code).toBe("hidden_by_sheltuh");
-    await api.call(deleteAlbumPhoto, { token: a.token, params: { ...params(), photoId: photo.photoId }, method: "DELETE" });
+    const del = (m: Account) => api.call(deleteAlbumPhoto, { token: m.token, params: { ...params(), photoId: photo.photoId }, method: "DELETE" });
+    const refused = await del(a);
+    expect([refused.status, refused.body.code]).toEqual([409, "under_review"]);
+    // Someone else asking about it still learns nothing.
+    expect((await del(b)).status).toBe(204);
     expect((await api.db.query(`select 1 from private.event_photos where id = $1`, [photo.photoId])).length).toBe(1);
     expect((await unhide(admin, photo.photoId)).status).toBe(204);
   });
 
-  it("the uploader can't delete a photo with an open report (still 204); once the report is closed they can", async () => {
+  it("a photo the host hid can still be deleted by its uploader", async () => {
+    const a = await inChat();
+    await joined(organiser);
+    const photo = await added(a);
+    expect((await hide(organiser, photo.photoId)).status).toBe(204);
+    expect((await api.call(deleteAlbumPhoto, { token: a.token, params: { ...params(), photoId: photo.photoId }, method: "DELETE" })).status).toBe(204);
+    expect((await api.db.query(`select 1 from private.event_photos where id = $1`, [photo.photoId])).length).toBe(0);
+  });
+
+  it("the uploader can't delete a photo with an open report (409 under_review); once the report is closed they can (204)", async () => {
     const a = await inChat();
     const b = await inChat();
     const photo = await added(a);
@@ -718,7 +739,8 @@ describe("deleting and moderation", () => {
     expect(filed.status).toBe(201);
     const del = () => api.call(deleteAlbumPhoto, { token: a.token, params: { ...params(), photoId: photo.photoId }, method: "DELETE" });
     const exists = async () => (await api.db.query(`select 1 from private.event_photos where id = $1`, [photo.photoId])).length === 1;
-    expect((await del()).status).toBe(204);
+    const refused = await del();
+    expect([refused.status, refused.body.code]).toEqual([409, "under_review"]);
     expect(await exists()).toBe(true);
     const closed = await api.call(adminResolveReport, {
       token: admin.token,
