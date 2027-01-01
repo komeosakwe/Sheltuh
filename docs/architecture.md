@@ -4593,8 +4593,11 @@ days, as the chat's. The chat's state carries `album` (times, counts,
 **Moderation.** The host hides and shows photos (`…/hide`, `…/unhide`,
 sharing the chat's 120 moderation changes an hour); a host can't show one
 Sheltüh hid (409 `hidden_by_sheltuh`). Members delete their own (`DELETE`,
-204, not while an admin or reports hid it, nor while any report of it is
-open, so what Sheltüh is reviewing isn't destroyed under it). Admins read any
+204), but not while an admin or reports hid it, nor while any report of it is
+open, so what Sheltüh is reviewing isn't destroyed under it: that's 409
+`under_review` (one statement checks and deletes). Someone else's photo, or an
+unknown id, is a silent 204, so nothing leaks about other people's photos.
+Admins read any
 album (`GET /admin/events/{id}/album`, logged as `album_admin_read`),
 download any photo, hidden ones too
 (`GET /admin/events/{id}/album/{photoId}/download`, the admin page's
