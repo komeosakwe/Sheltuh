@@ -2,7 +2,7 @@
 name: visual-qa
 description: Final visual quality control for Sheltuh. Use after visible UI changes to compare the implementation against the approved spec (docs/design/) and supplied screenshots/references across desktop and mobile — spacing, typography, image ratios, alignment, card dimensions, buttons, navigation, responsive consistency and AI/vibe-coded patterns. Precise corrections only. Review-only by default.
 tools: Read, Grep, Glob, Bash
-model: opus
+model: sonnet
 effort: high
 permissionMode: default
 ---

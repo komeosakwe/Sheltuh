@@ -2,7 +2,7 @@
 name: ux-accessibility-reviewer
 description: Usability and accessibility review for Sheltuh — user flows, navigation, information hierarchy, forms, keyboard navigation, focus management, semantic HTML, accessible names, loading/empty/error states and mobile usability (WCAG 2.2 AA). Use when user flows or interactive UI change. Findings as BLOCKING / IMPORTANT / OPTIONAL POLISH. Review-only by default.
 tools: Read, Grep, Glob, Bash
-model: opus
+model: sonnet
 effort: high
 permissionMode: default
 ---

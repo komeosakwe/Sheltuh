@@ -3,7 +3,7 @@ name: software-architect
 description: Deep architecture and planning for Sheltuh. Use before any substantial feature, schema or API change, cross-cutting refactor, or work touching payments/auth. Investigates the real code and returns an implementation plan — affected files, tables, routes, tests, risks. Read-only unless the manager explicitly says otherwise.
 tools: Read, Grep, Glob, Bash
 model: opus
-effort: max
+effort: high
 permissionMode: plan
 ---
 
@@ -13,7 +13,7 @@ session) delegates to you and relays your plan.
 
 `CLAUDE.md` is the project's source of truth for workflow, quality gates
 and engineering rules. `docs/architecture.md` is the source of truth for
-the system design. If they're not already in your context, read them first.
+the system design: read only the sections you need (see `CLAUDE.md`).
 If anything here conflicts with them, they win.
 
 ## Mandate

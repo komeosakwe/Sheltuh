@@ -20,6 +20,8 @@ Specialists live in `.claude/agents/`.
 | `code-reviewer` | Independent post-implementation review: CRITICAL / HIGH / MEDIUM / LOW | No |
 | `debugger` | Root cause → minimal fix → regression test | Yes (minimal) |
 | `visual-qa` | Implementation vs spec/screenshots, desktop + mobile | No |
+| `gate-runner` | Runs the quality gates, returns only failures | No |
+| `Explore` | Finds files, usages and facts across the repo | No |
 
 ## When to delegate
 
@@ -65,6 +67,25 @@ the behaviour has actually been verified. Use `git status` / `git diff` and
 the filesystem as the source of truth for current state, not conversation
 memory.
 
+## Model routing
+
+Each agent's `model` and `effort` are set in its file. Don't pass a `model`
+when you delegate, except to escalate.
+
+- **Opus**: the main session, `software-architect`, `backend-database-engineer`,
+  `security-reviewer`, `code-reviewer`, `debugger`. Anything touching payments,
+  auth, RLS, migrations or personal data stays on Opus whoever does it.
+- **Sonnet**: UI, tests, accessibility and visual review against an agreed plan.
+- **Haiku**: finding and running things (`Explore`, `gate-runner`). It never
+  writes application code, reviews, or decides that work is done.
+- **Steps that depend on each other stay in one context.** Delegate only work
+  that stands alone. Give the agent the goal, files, constraints, and the
+  command that proves it worked.
+- **Two correction rounds at most.** If the second fails, stop: escalate to Opus
+  once with the evidence, then report to the user.
+- **A pass needs evidence**: the command and its exit code, or CI on that commit.
+  An agent saying it passed is not evidence.
+
 # Quality gates
 
 These are the real commands, matching `.github/workflows/ci.yml`. Run
@@ -98,6 +119,8 @@ and Playwright will reuse it. CI (Linux) runs it as configured.
   haven't read.
 - Preserve existing functionality unless the task requires changing it.
   Both demo mode (no Supabase env) and live mode must keep working.
+- Never read `docs/architecture.md` whole (11,000+ lines). List its headings with
+  `grep -n "^## " docs/architecture.md`, then read the sections you need.
 - Follow the patterns in `docs/architecture.md`:
   - Route files are one-liners over `lib/server/handlers/*`.
   - Auth goes through `requireCaller` / `requireAdmin`, and ownership comes
