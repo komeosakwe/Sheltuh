@@ -107,8 +107,13 @@ const xmlEscape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&
 const xmlUnescape = (text: string) =>
   text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
-/** The keys a DeleteObjects answer lists under <Error> (with Quiet, only failures are listed). */
-export function failedDeleteKeys(xml: string): string[] {
+/**
+ * The keys a DeleteObjects answer lists under <Error> (with Quiet, only failures are listed). An answer that isn't
+ * a <DeleteResult> at all (an error page, a proxy's body, something cut short) says nothing was deleted: null, so
+ * the caller treats the whole batch as failed rather than as done.
+ */
+export function failedDeleteKeys(xml: string): string[] | null {
+  if (!/<DeleteResult[\s>/]/.test(xml)) return null;
   const failed: string[] = [];
   for (const match of xml.matchAll(/<Error>([\s\S]*?)<\/Error>/g)) {
     const key = /<Key>([\s\S]*?)<\/Key>/.exec(match[1]);
@@ -263,7 +268,9 @@ export function createObjectStorage(
         const text = await res.text().catch(() => {
           throw new ObjectStorageError("remove", res.status);
         });
-        failed.push(...failedDeleteKeys(text));
+        const notDeleted = failedDeleteKeys(text);
+        if (notDeleted === null) throw new ObjectStorageError("remove", res.status);
+        failed.push(...notDeleted);
       }
       return failed;
     },

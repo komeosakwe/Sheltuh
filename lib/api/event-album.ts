@@ -118,6 +118,18 @@ export async function adminGetEventAlbum(eventId: string, getToken: GetToken, be
   return apiFetch<AdminEventAlbumPage>(`/admin/events/${encodeURIComponent(eventId)}/album${qs}`, { token });
 }
 
+/**
+ * Admin: a 10-minute link that downloads any photo, hidden ones too (AdminEventPhoto.downloadUrl; each read is
+ * logged). ApiError 404 for an unknown photo.
+ */
+export async function adminGetAlbumPhotoDownload(eventId: string, photoId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<EventPhotoDownload>(
+    `/admin/events/${encodeURIComponent(eventId)}/album/${encodeURIComponent(photoId)}/download`,
+    { token },
+  );
+}
+
 /** Admin: deletes a photo for good (its files too). */
 export async function adminRemoveAlbumPhoto(eventId: string, photoId: string, input: EventPhotoModerationInput, getToken: GetToken) {
   const token = await getToken();

@@ -7,6 +7,7 @@ import { drainEventMediaDeletions, runEventMediaDeletions } from "@/lib/server/e
 import { createBlock } from "@/lib/server/handlers/blocks";
 import {
   addAlbumPhoto,
+  adminDownloadAlbumPhoto,
   adminGetEventAlbum,
   createAlbumUpload,
   deleteAlbumPhoto,
@@ -17,8 +18,8 @@ import {
   setEventAlbumSettings,
   unhideAlbumPhoto,
 } from "@/lib/server/handlers/event-album";
-import { adminSetEventChatLock, getEventChat, joinEventChat, setEventChatSettings } from "@/lib/server/handlers/event-chat";
-import { adminGetReport, adminGetReportPhoto, createReport } from "@/lib/server/handlers/reports";
+import { adminSetEventChatLock, getEventChat, joinEventChat, leaveEventChat, setEventChatSettings } from "@/lib/server/handlers/event-chat";
+import { adminGetReport, adminGetReportPhoto, adminResolveReport, createReport } from "@/lib/server/handlers/reports";
 import type { EventRecord } from "@/lib/server/types";
 import { FAKE_R2_ENV, FAKE_R2_ORIGIN } from "./helpers/fake-r2";
 import { TestApi } from "./helpers/api";
@@ -69,6 +70,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 type E = { eventId: string };
@@ -379,6 +381,131 @@ describe("adding photos", () => {
     await api.db.query(`update private.event_photo_uploads set created_at = now() - interval '61 minutes' where id = $1`, [asked.body.uploadId]);
     expect((await add(a, asked.body.uploadId)).status).toBe(410);
   });
+
+  it("a retry of a photo since hidden hands out no links (404), the same image again neither; the host still gets theirs", async () => {
+    const m = await inChat();
+    await joined(organiser);
+    const bytes = await photoBytes(20);
+    const first = await upload(m, bytes);
+    expect(first.status).toBe(201);
+    expect((await hide(organiser, first.body.photoId)).status).toBe(204);
+    for (const res of [await add(m, first.uploadId), await upload(m, bytes)]) {
+      expect([res.status, res.body.code, res.body.thumbUrl, res.body.fullUrl]).toEqual([404, undefined, undefined, undefined]);
+    }
+    expect((await unhide(organiser, first.body.photoId)).status).toBe(204);
+    expect((await add(m, first.uploadId)).status).toBe(200);
+
+    const mine = await upload(organiser, await photoBytes(21));
+    expect((await hide(organiser, mine.body.photoId)).status).toBe(204);
+    const again = await add(organiser, mine.uploadId);
+    expect([again.status, again.body.hidden]).toEqual([200, true]);
+  });
+
+  it("a retry of a photo already added passes every gate first: suspended, out of the chat, photos off or the chat locked", async () => {
+    const m = await inChat();
+    const first = await upload(m, await photoBytes(22));
+    expect(first.status).toBe(201);
+    const retry = () => add(m, first.uploadId);
+
+    await suspend(api, m);
+    const refused = await retry();
+    expect([refused.status, refused.body.code, refused.body.thumbUrl]).toEqual([403, "suspended", undefined]);
+    // The database's add step answers the same, before it would call it a duplicate.
+    const [direct] = await api.db.query<{ result: string; photo_id: string | null }>(
+      `select result, photo_id from private.add_event_photo($1, $2, $3, null, true, true, '\\x00'::bytea, 1, 1, 1, 1, null, 30, 1000)`,
+      [first.uploadId, event.eventId, m.userId],
+    );
+    expect(direct).toEqual({ result: "suspended", photo_id: null });
+    await api.db.query(`delete from private.social_suspensions where user_id = $1`, [m.userId]);
+
+    expect((await albumSettings(organiser, false)).status).toBe(200);
+    expect((await retry()).body.code).toBe("album_off");
+    expect((await albumSettings(organiser, true)).status).toBe(200);
+
+    const lock = (locked: boolean) => api.call(adminSetEventChatLock, { token: admin.token, params: params(), body: { locked }, method: "PUT" });
+    expect((await lock(true)).status).toBe(200);
+    expect((await retry()).body.code).toBe("album_off");
+    expect((await lock(false)).status).toBe(200);
+
+    expect((await retry()).status).toBe(200);
+    expect((await api.call(leaveEventChat, { token: m.token, params: params(), method: "DELETE" })).status).toBe(204);
+    expect((await retry()).status).toBe(404);
+  });
+
+  it("an upper-case event id is the same album (lower-case keys), not a 500", async () => {
+    const m = await inChat();
+    const upper = { eventId: event.eventId.toUpperCase() };
+    expect(upper.eventId).not.toBe(event.eventId);
+    const bytes = await photoBytes(23);
+    const asked = await api.call(createAlbumUpload, {
+      token: m.token,
+      params: upper,
+      body: { contentType: "image/jpeg", sizeBytes: bytes.length },
+      method: "POST",
+    });
+    expect(asked.status, JSON.stringify(asked.body)).toBe(201);
+    expect(stagedKeyOf(asked.body.url)).toBe(`staged/${event.eventId}/${m.userId}/${asked.body.uploadId}`);
+    api.r2.upload(stagedKeyOf(asked.body.url), bytes);
+    const res = await api.call(addAlbumPhoto, { token: m.token, params: upper, body: { uploadId: asked.body.uploadId }, method: "POST" });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(api.r2.keys("p/")).toEqual([`p/${event.eventId}/${res.body.photoId}/full.jpg`, `p/${event.eventId}/${res.body.photoId}/thumb.webp`]);
+    const view = await api.call(getEventAlbum, { token: m.token, params: upper });
+    expect(view.body.items.map((i: { photoId: string }) => i.photoId)).toEqual([res.body.photoId]);
+    const photoId = (res.body.photoId as string).toUpperCase();
+    const download = await api.call(downloadAlbumPhoto, { token: m.token, params: { ...upper, photoId } });
+    expect(download.status).toBe(200);
+  });
+
+  it("the thumbnail's write failing: 503, full.jpg queued for deletion, and the upload is used up (410 on a retry)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const m = await inChat();
+    const bytes = await photoBytes(24);
+    const asked = await ask(m, { contentType: "image/jpeg", sizeBytes: bytes.length });
+    api.r2.upload(stagedKeyOf(asked.body.url), bytes);
+    const full = `p/${event.eventId}/${asked.body.uploadId}/full.jpg`;
+    const thumb = `p/${event.eventId}/${asked.body.uploadId}/thumb.webp`;
+    api.r2.failingPuts.add(thumb);
+    const res = await add(m, asked.body.uploadId);
+    expect([res.status, res.body.code]).toEqual([503, "album_storage_unavailable"]);
+    expect(api.r2.keys("p/")).toEqual([full]);
+    expect(await queued()).toEqual([full, thumb]);
+    api.r2.failingPuts.clear();
+    expect((await add(m, asked.body.uploadId)).status).toBe(410);
+    await api.runDeferred();
+    await runEventMediaDeletions(api.deps);
+    expect(api.r2.keys()).toEqual([]);
+    expect(await queued()).toEqual([]);
+  });
+
+  it("the add step failing unexpectedly queues both files and keeps the upload used; not when the photo was recorded after all", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const m = await inChat();
+    const query = api.db.query.bind(api.db);
+    let commitThenFail = false;
+    vi.spyOn(api.db, "query").mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (!sql.includes("private.add_event_photo(")) return query(sql, params);
+      if (commitThenFail) await query(sql, params);
+      throw new Error("connection lost");
+    });
+
+    const lost = await upload(m, await photoBytes(25));
+    expect(lost.status).toBe(500);
+    const keys = (uploadId: string) => [`p/${event.eventId}/${uploadId}/full.jpg`, `p/${event.eventId}/${uploadId}/thumb.webp`];
+    expect(await queued()).toEqual(keys(lost.uploadId));
+    expect((await add(m, lost.uploadId)).status).toBe(410);
+
+    // The add committed and only its answer was lost: the files are the photo's, so nothing is queued.
+    await api.db.query(`delete from private.event_media_deletions`);
+    commitThenFail = true;
+    const recorded = await upload(m, await photoBytes(26));
+    expect(recorded.status).toBe(500);
+    expect(await queued()).toEqual([]);
+    expect((await query(`select 1 from private.event_photos where id = $1`, [recorded.uploadId])).length).toBe(1);
+    vi.mocked(api.db.query).mockRestore();
+    expect((await add(m, recorded.uploadId)).status).toBe(200);
+    await api.runDeferred();
+    expect(api.r2.keys("staged/")).toEqual([]);
+  });
 });
 
 describe("who can add and see photos", () => {
@@ -583,6 +710,27 @@ describe("deleting and moderation", () => {
     expect((await unhide(admin, photo.photoId)).status).toBe(204);
   });
 
+  it("the uploader can't delete a photo with an open report (still 204); once the report is closed they can", async () => {
+    const a = await inChat();
+    const b = await inChat();
+    const photo = await added(a);
+    const filed = await report(b, photo.photoId, "spam");
+    expect(filed.status).toBe(201);
+    const del = () => api.call(deleteAlbumPhoto, { token: a.token, params: { ...params(), photoId: photo.photoId }, method: "DELETE" });
+    const exists = async () => (await api.db.query(`select 1 from private.event_photos where id = $1`, [photo.photoId])).length === 1;
+    expect((await del()).status).toBe(204);
+    expect(await exists()).toBe(true);
+    const closed = await api.call(adminResolveReport, {
+      token: admin.token,
+      params: { reportId: filed.body.reportId },
+      body: { action: "dismiss" },
+      method: "POST",
+    });
+    expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+    expect((await del()).status).toBe(204);
+    expect(await exists()).toBe(false);
+  });
+
   it("admins remove photos for good (files deleted, logged); others get 403", async () => {
     const a = await inChat();
     const photo = await added(a);
@@ -628,6 +776,30 @@ describe("deleting and moderation", () => {
     expect(res.body.items[0]).toMatchObject({ photoId: photo.photoId, hiddenBy: "admin" });
     const logs = await api.db.query(`select 1 from private.event_chat_moderation_log where action = 'album_admin_read'`);
     expect(logs).toHaveLength(1);
+  });
+
+  it("admins download any photo, hidden ones too, through their own route; each read logged; others 401/403, unknown 404", async () => {
+    const a = await inChat();
+    const photo = await added(a);
+    await hide(admin, photo.photoId);
+    const page = await api.call(adminGetEventAlbum, { token: admin.token, params: params() });
+    expect(page.body.items[0].downloadUrl).toBe(`/api/admin/events/${event.eventId}/album/${photo.photoId}/download`);
+    const download = (m: Account | undefined, photoId = photo.photoId) =>
+      api.call(adminDownloadAlbumPhoto, { token: m?.token, params: { ...params(), photoId } });
+    expect((await download(undefined)).status).toBe(401);
+    expect((await download(organiser)).status).toBe(403);
+    expect((await download(a)).status).toBe(403);
+    expect((await download(admin, crypto.randomUUID())).status).toBe(404);
+    expect((await download(admin, "nope")).status).toBe(404);
+    const res = await download(admin);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.body.filename).toMatch(/^sheltuh-[a-z0-9-]+-1\.jpg$/);
+    const url = new URL(res.body.url);
+    expect(url.pathname).toBe(`/${FAKE_R2_ENV.R2_BUCKET}/p/${event.eventId}/${photo.photoId}/full.jpg`);
+    expect(url.searchParams.get("response-content-disposition")).toBe(`attachment; filename="${res.body.filename}"`);
+    const logs = await api.db.query(`select admin_id, photo_id from private.event_chat_moderation_log where action = 'album_admin_read' and photo_id is not null`);
+    expect(logs).toEqual([{ admin_id: admin.userId, photo_id: photo.photoId }]);
   });
 });
 
@@ -689,6 +861,28 @@ describe("reports", () => {
     expect(saved.result).toBe("child");
   });
 
+  it("a `child` report from someone who no longer counts neither hides the photo nor deletes copies; no new copy is made", async () => {
+    const a = await inChat();
+    const b = await inChat();
+    const c = await inChat();
+    const d = await inChat();
+    const photo = await added(a);
+    expect((await report(b, photo.photoId, "nudity")).status).toBe(201);
+    await api.runDeferred();
+    expect(await api.db.query(`select 1 from private.album_report_copies`)).toHaveLength(1);
+    expect((await api.call(leaveEventChat, { token: c.token, params: params(), method: "DELETE" })).status).toBe(204);
+    expect((await report(c, photo.photoId, "child")).status).toBe(201);
+    expect(await api.db.query(`select 1 from private.album_report_copies`)).toHaveLength(1);
+    expect(await ids(d)).toEqual([photo.photoId]);
+    expect((await report(d, photo.photoId, "spam")).status).toBe(201);
+    await api.runDeferred();
+    expect(await api.db.query(`select 1 from private.album_report_copies`)).toHaveLength(1);
+    // From a reporter who counts, it does both.
+    expect((await report(d, photo.photoId, "child")).status).toBe(200);
+    expect(await api.db.query(`select 1 from private.album_report_copies`)).toEqual([]);
+    expect(await ids(d)).toEqual([]);
+  });
+
   it("a photo report names only the photo (400 with another target); unknown ids are 404", async () => {
     const a = await inChat();
     const b = await inChat();
@@ -747,6 +941,21 @@ describe("the deletion queue and retention", () => {
     expect(await queued()).toEqual([`p/${event.eventId}/${one.photoId}/full.jpg`]);
     expect(api.r2.keys("p/")).toEqual([`p/${event.eventId}/${one.photoId}/full.jpg`]);
     expect(two.photoId).toBeTruthy();
+  });
+
+  it("a 200 from DeleteObjects that isn't a DeleteResult deletes nothing from the queue", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const a = await inChat();
+    await added(a);
+    await api.runDeferred();
+    await api.db.query(`delete from private.event_photos where event_id = $1`, [event.eventId]);
+    api.r2.deleteAnswer = "<html>Bad gateway</html>";
+    expect(await drainEventMediaDeletions(api.db, api.r2.storage)).toEqual({ deleted: 0, failed: 2 });
+    expect(await queued()).toHaveLength(2);
+    api.r2.deleteAnswer = undefined;
+    await api.db.query(`update private.event_media_deletions set next_attempt_at = now()`);
+    expect(await drainEventMediaDeletions(api.db, api.r2.storage)).toEqual({ deleted: 2, failed: 0 });
+    expect(api.r2.keys("p/")).toEqual([]);
   });
 
   it("the daily purge deletes old upload ids and removals, and an album 90 days after its event (files queued)", async () => {

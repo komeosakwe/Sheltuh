@@ -1807,9 +1807,14 @@ the live app until the last step.
 
    The native app doesn't need CORS. Add a preview origin only if previews
    get their own bucket and token.
-4. **Lifecycle rules** (bucket → Settings → Object lifecycle rules):
-   - prefix `staged/`: delete objects **1 day** after upload (uploads the
-     app never added, or whose deletion failed);
+4. **Lifecycle rules** (bucket → Settings → Object lifecycle rules).
+   **Required before the album goes on**: the `staged/` rule is what keeps
+   the promise that uploaded originals (which can carry EXIF and GPS) are
+   gone within a day. Check it's listed, enabled and on the right prefix
+   before step 7.
+   - prefix `staged/`: delete objects **1 day** after upload (required:
+     uploads the app never added, or whose deletion failed, with whatever
+     metadata the phone put in them);
    - prefix `p/`: delete objects **400 days** after upload (a backstop: the
      app deletes photos 90 days after their event through its queue).
    - Also "Abort incomplete multipart uploads" after 1 day (the app doesn't
