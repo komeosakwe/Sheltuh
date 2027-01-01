@@ -51,7 +51,9 @@ export type IconName =
   | "block"
   | "hide"
   | "eye"
-  | "trash";
+  | "trash"
+  | "photos"
+  | "download";
 
 interface Drawing {
   /** The drawing's grid: Latte's icons are drawn on 24 (the tab bar's and the large icon buttons'), 20 or 18. */
@@ -186,6 +188,13 @@ const DRAWINGS: Record<IconName, Drawing> = {
   hide: { grid: 24, width: 1.5, paths: ["M3 12C5 8 8.3 6 12 6C15.7 6 19 8 21 12C19 16 15.7 18 12 18C8.3 18 5 16 3 12Z", "M15 12C15 13.66 13.66 15 12 15C10.34 15 9 13.66 9 12C9 10.34 10.34 9 12 9C13.66 9 15 10.34 15 12Z", "M4 4L20 20"] },
   eye: { grid: 24, width: 1.5, paths: ["M3 12C5 8 8.3 6 12 6C15.7 6 19 8 21 12C19 16 15.7 18 12 18C8.3 18 5 16 3 12Z", "M15 12C15 13.66 13.66 15 12 15C10.34 15 9 13.66 9 12C9 10.34 10.34 9 12 9C13.66 9 15 10.34 15 12Z"] },
   trash: { grid: 24, width: 1.5, paths: ["M4 6H20M9 6V3H15V6M6 6L7 21H17L18 6"] },
+  // The event album's (§2.4): a frame with the sun and a hill line, and an arrow down onto a line.
+  photos: {
+    grid: 24,
+    width: 1.5,
+    paths: ["M3 5H21V19H3Z", "M18.5 9.5C18.5 10.88 17.38 12 16 12C14.62 12 13.5 10.88 13.5 9.5C13.5 8.12 14.62 7 16 7C17.38 7 18.5 8.12 18.5 9.5Z", "M3 17L9 11L14 16L16 14L21 19"],
+  },
+  download: { grid: 24, width: 1.5, paths: ["M12 3V15M7 10L12 15L17 10M4 20H20"] },
   offline: {
     grid: 20,
     width: 1.6,

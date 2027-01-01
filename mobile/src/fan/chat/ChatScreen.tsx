@@ -24,6 +24,7 @@ import { eventChatEnabled } from "~/config/env";
 import { useScreenReader } from "~/door/useScreenReader";
 import { useBackTo } from "~/fan/back-to";
 import { useLargeText } from "~/fan/large-text";
+import { albumVisible } from "~/fan/album/album-words";
 import { useOpenLink } from "~/fan/open-link";
 import { useEvent } from "~/fan/useEvent";
 import {
@@ -677,6 +678,7 @@ function ChatOpen({
         meta={meta}
         onBack={onBack}
         onEvent={onEvent}
+        onPhotos={albumVisible(chat) ? () => router.push({ pathname: "/album/[eventId]", params: { eventId: chat.eventId, ...(event ? { slug: event.slug } : {}) } }) : null}
         onOptions={member || chat.me.isHost ? () => setOptions(true) : null}
         titleRef={titleRef}
         optionsRef={optionsButton}

@@ -6,18 +6,20 @@ import { usePalette } from "~/theme/palette";
 import { radius, space, TARGET_MIN } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { IconButton } from "~/ui/IconButton";
+import { PHOTOS } from "~/fan/album/album-words";
 import { CHAT_OPTIONS } from "./chat-words";
 
 /**
  * The chat's header (docs/design/event-chat.md §5.3): Back; the event's title over "128 members · Live", a link to the
- * event; and Chat options. 56 under the status bar, a 1pt line under it always (the list scrolls under it). No Photos
- * button until the album (slice 2).
+ * event; Photos (the album, when there's one for this account); and Chat options. 56 under the status bar, a 1pt line
+ * under it always (the list scrolls under it).
  */
 export function ChatHeader({
   title,
   meta,
   onBack,
   onEvent,
+  onPhotos = null,
   onOptions,
   titleRef,
   optionsRef,
@@ -28,6 +30,8 @@ export function ChatHeader({
   onBack: () => void;
   /** Opens the event's page; null when it can't be (not read). */
   onEvent: (() => void) | null;
+  /** Opens the album; null (the default) when there's none for this account. */
+  onPhotos?: (() => void) | null;
   /** Null: no options yet (not in the chat). */
   onOptions: (() => void) | null;
   titleRef: RefObject<HostInstance | null>;
@@ -79,6 +83,7 @@ export function ChatHeader({
             {words}
           </View>
         )}
+        {onPhotos ? <IconButton icon="photos" label={PHOTOS} hint="Opens the photos" onPress={onPhotos} /> : null}
         {onOptions ? <IconButton ref={optionsRef} icon="more" label={CHAT_OPTIONS} onPress={onOptions} /> : <View style={styles.balance} />}
       </View>
     </View>

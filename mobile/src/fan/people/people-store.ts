@@ -13,8 +13,13 @@ export interface EventSubject {
 export interface ChatMessageSubject {
   chatMessage: { messageId: string; name: string };
 }
+/** A photo in an event's album, and the name of who added it (src/fan/album). */
+export interface AlbumPhotoSubject {
+  /** `hostView`: the host reporting one in their own event's album (a photo hidden by the report stays in their view, marked). */
+  albumPhoto: { eventId: string; photoId: string; name: string; hostView?: boolean };
+}
 /** Who or what a report is about, for the report page: in memory only, never route params. */
-export type ReportSubject = MemberSubject | EventSubject | ChatMessageSubject;
+export type ReportSubject = MemberSubject | EventSubject | ChatMessageSubject | AlbumPhotoSubject;
 
 let subject: ReportSubject | null = null;
 

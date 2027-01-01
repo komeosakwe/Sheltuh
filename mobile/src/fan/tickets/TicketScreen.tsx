@@ -208,6 +208,7 @@ export function TicketScreen({ cache = deviceTicketsCache() }: { cache?: Tickets
                 chat={chat}
                 zone={eventZone(event.event.timeZone)}
                 onOpenChat={() => router.push({ pathname: "/chat/[eventId]", params: { eventId: event.event.id, slug: event.event.slug } })}
+                onOpenPhotos={() => router.push({ pathname: "/album/[eventId]", params: { eventId: event.event.id, slug: event.event.slug } })}
               />
             ) : null
           }

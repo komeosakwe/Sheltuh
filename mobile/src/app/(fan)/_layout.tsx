@@ -67,6 +67,9 @@ export default function FanLayout() {
             <Stack.Screen name="people/followers" />
             {/* An event's chat, from its page or a ticket (docs/design/event-chat.md). */}
             <Stack.Screen name="chat/[eventId]" />
+            {/* Its photos, and one photo full screen (the route sets its own presentation). */}
+            <Stack.Screen name="album/[eventId]" />
+            <Stack.Screen name="album/photo" />
             {/* A seated event's seat picker (the event page's Choose seats, or a link to the web's seat page). */}
             <Stack.Screen name="seats/[slug]" />
             {/* The app's own checkout: a full-screen modal over the event (its options are the route's own). One at a

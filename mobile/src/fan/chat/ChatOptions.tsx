@@ -1,6 +1,7 @@
 import { useState, type RefObject } from "react";
 import { AccessibilityInfo, Pressable, StyleSheet, View, type HostInstance } from "react-native";
 import { ApiError, type ApiClient } from "~/api/client";
+import { eventAlbumEnabled } from "~/config/env";
 import { leaveEventChat, setEventChatSettings } from "~/api/event-chat";
 import type { EventChatState } from "~/shared";
 import { usePalette } from "~/theme/palette";
@@ -12,13 +13,14 @@ import { openSitePage, privacyUrl } from "~/ui/legal";
 import { Sheet } from "~/ui/Sheet";
 import { TextLink } from "~/ui/TextLink";
 import { ToggleRow } from "~/ui/Toggle";
+import { PhotosSwitch } from "~/fan/album/PhotosSwitch";
 import { ACTION_FAILED, CHAT_ON, CHAT_OPTIONS, CHAT_SETTINGS, JOIN_RULES, LEAVE, LEAVE_BODY, LEAVE_CHAT, LEAVE_QUESTION, LEAVING } from "./chat-words";
 import { RulesList } from "./JoinSheet";
 
 /**
  * Chat options (docs/design/event-chat.md §5.3), from the header's ⋯: for the host, Chat settings' "Chat on" switch
- * (applied at once, with its own busy state and error); for everyone, the community rules, and Leave chat, which asks
- * first. Photos on and Notifications come with the album and push (slices 2 and 3).
+ * (applied at once, with its own busy state and error) and, with the album (EXPO_PUBLIC_EVENT_ALBUM, a server that has it),
+ * "Photos on"; for everyone, the community rules, and Leave chat, which asks first. Notifications come with push (slice 3).
  */
 export function ChatOptions({
   visible,
@@ -111,6 +113,7 @@ export function ChatOptions({
                 {switchFailed}
               </AppText>
             ) : null}
+            {chat.album && eventAlbumEnabled() ? <PhotosSwitch api={api} chat={chat} onChanged={onChanged} /> : null}
           </View>
         ) : null}
         <OptionRow icon="help" label={JOIN_RULES} role="link" onPress={() => setStep("rules")} />

@@ -149,7 +149,7 @@ describe("the chat screen", () => {
     // The mark is drawn for the eye; the message's label says "host".
     expect(screen.getByText("Host", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Chat options" })).toBeTruthy();
-    // Not a member's place to see the album yet (slice 2).
+    // No album in the chat's state: no Photos button.
     expect(screen.queryByRole("button", { name: "Photos" })).toBeNull();
   });
 

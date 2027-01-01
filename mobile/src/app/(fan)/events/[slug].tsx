@@ -215,6 +215,7 @@ export default function EventScreen() {
                       chat={chat}
                       zone={eventZone(event.timeZone)}
                       onOpenChat={() => router.push({ pathname: "/chat/[eventId]", params: { eventId: event.id, slug: event.slug } })}
+                      onOpenPhotos={() => router.push({ pathname: "/album/[eventId]", params: { eventId: event.id, slug: event.slug } })}
                     />
                   ) : undefined
                 }

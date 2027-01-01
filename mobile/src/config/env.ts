@@ -79,6 +79,23 @@ export function eventChatFlagProblem(raw: string | undefined): string | null {
   return "EXPO_PUBLIC_EVENT_CHAT must be 1 (event chat on) or 0 / unset (off).";
 }
 
+/**
+ * The event album (src/fan/album), the app's side of the web's NEXT_PUBLIC_EVENT_ALBUM: "1" turns it on. It lives in an
+ * event's chat, so it also needs EXPO_PUBLIC_EVENT_CHAT. Anything else (unset, the default) and the app never asks for
+ * an album: no Photos button in the chat, no Photos row on the event page or the ticket, and an album link opens
+ * "Photos aren't available". Read when called (a literal name, which Expo inlines at build time), so tests can set it.
+ */
+export function eventAlbumEnabled(): boolean {
+  return eventChatEnabled() && process.env.EXPO_PUBLIC_EVENT_ALBUM?.trim() === "1";
+}
+
+/** What's wrong with EXPO_PUBLIC_EVENT_ALBUM, in words, or null: unset, empty, "0" or "1". */
+export function eventAlbumFlagProblem(raw: string | undefined): string | null {
+  const value = raw?.trim() ?? "";
+  if (value === "" || value === "0" || value === "1") return null;
+  return "EXPO_PUBLIC_EVENT_ALBUM must be 1 (event photos on) or 0 / unset (off).";
+}
+
 /** A Meta app ID: digits only. */
 export const META_APP_ID_PATTERN = /^\d{10,20}$/;
 

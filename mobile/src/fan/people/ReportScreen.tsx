@@ -3,11 +3,22 @@ import { useState } from "react";
 import { AccessibilityInfo, Linking, Pressable, StyleSheet, View } from "react-native";
 import { ApiError, isRouteMissing, type ApiClient } from "~/api/client";
 import { getEventBySlug, NotFoundError } from "~/api/events";
+import { reportAlbumPhoto } from "~/api/event-album";
 import { reportEventChatMessage } from "~/api/event-chat";
 import { reportEvent, reportMember } from "~/api/people";
 import { useApiClient } from "~/api/useApiClient";
 import { PageAction, SettingsScreen } from "~/fan/account/SettingsScreen";
-import { EVENT_REPORT_REASONS, reportEventHref, SUPPORT_EMAIL, type EventReportReason, type ReportReason } from "~/shared";
+import { existingAlbumFeed } from "~/fan/album/album-feed";
+import { REPORT_HIDDEN, REPORT_PHOTO, REPORT_REVIEW } from "~/fan/album/album-words";
+import {
+  EVENT_PHOTO_REPORT_REASONS,
+  EVENT_REPORT_REASONS,
+  reportEventHref,
+  SUPPORT_EMAIL,
+  type EventReportReason,
+  type PhotoReportReason,
+  type ReportReason,
+} from "~/shared";
 import { brand, figma, radius, space } from "~/theme/tokens";
 import { AppText } from "~/ui/AppText";
 import { Button } from "~/ui/Button";
@@ -17,7 +28,7 @@ import { StateMessage } from "~/ui/StateMessage";
 import { TextField } from "~/ui/TextField";
 import { TextLink } from "~/ui/TextLink";
 import { REPORT_MESSAGE, REPORT_NOTE, REPORT_SENT_BODY, REPORT_SENT_TITLE } from "~/fan/chat/chat-words";
-import { peopleStore, type ChatMessageSubject, type EventSubject, type MemberSubject } from "./people-store";
+import { peopleStore, type AlbumPhotoSubject, type ChatMessageSubject, type EventSubject, type MemberSubject } from "./people-store";
 
 /** The website's reasons, in its order (components/messages/ReportDialog.tsx). */
 export const REPORT_REASONS: readonly { value: ReportReason; label: string }[] = [
@@ -44,12 +55,15 @@ interface ReportKind<R extends string> {
   title: string;
   subtitle: string;
   reasons: readonly { value: R; label: string }[];
-  sent: string;
+  /** The sent page's line, or the line for the reason given. */
+  sent: string | ((reason: R) => string);
   /** The sent page's title, when it isn't H10's "Thanks for telling us". */
   sentTitle?: string;
   /** A line under the details ("We won't tell…"). */
   note?: string;
   send: (api: ApiClient, reason: R, details: string | undefined) => Promise<unknown>;
+  /** Once it's sent (a photo a report hides leaves the album's grid). */
+  onSent?: (reason: R) => void;
   /** For a failure that trying again won't mend: the same report as an email. Null for one that might. */
   emailFor?: (error: unknown, reason: string, details: string) => string | null;
 }
@@ -102,15 +116,41 @@ function aboutChatMessage({ chatMessage }: ChatMessageSubject): ReportKind<Repor
   };
 }
 
+/** Report reasons that hide a photo at once (EVENT_ALBUM_INSTANT_HIDE_REASONS). */
+const HIDES_AT_ONCE: ReadonlySet<PhotoReportReason> = new Set(["includes_me", "child"]);
+
+/**
+ * A photo in an event's album (docs/design/event-chat.md §5.11): the photo reasons. Someone in it, or a child, hides it
+ * at once: it leaves the grid (the host's stays, marked hidden), and the done page says so.
+ */
+function aboutAlbumPhoto({ albumPhoto }: AlbumPhotoSubject): ReportKind<PhotoReportReason> {
+  return {
+    title: REPORT_PHOTO,
+    subtitle: albumPhoto.name,
+    reasons: EVENT_PHOTO_REPORT_REASONS,
+    sent: (reason) => (HIDES_AT_ONCE.has(reason) ? REPORT_HIDDEN : REPORT_REVIEW),
+    sentTitle: REPORT_SENT_TITLE,
+    note: REPORT_NOTE(albumPhoto.name),
+    send: (api, reason, details) => reportAlbumPhoto(api, { albumPhotoId: albumPhoto.photoId, reason, ...(details ? { details } : {}) }),
+    onSent: (reason) => {
+      if (!HIDES_AT_ONCE.has(reason)) return;
+      const feed = existingAlbumFeed(albumPhoto.eventId);
+      if (albumPhoto.hostView) feed?.setHidden(albumPhoto.photoId, true);
+      else feed?.removed(albumPhoto.photoId);
+    },
+  };
+}
+
 /**
  * App v8's report page: a reason and anything to add (H9), then its "sent" (H10). About a member from U3, an event
- * from its page or a ticket, or a message in an event's chat.
+ * from its page or a ticket, a message in an event's chat, or a photo in its album.
  */
 export function ReportScreen() {
   const [subject] = useState(() => peopleStore.subject());
   if (!subject) return <NoSubject />;
   if ("event" in subject) return <ReportForm kind={aboutEvent(subject)} />;
   if ("chatMessage" in subject) return <ReportForm kind={aboutChatMessage(subject)} />;
+  if ("albumPhoto" in subject) return <ReportForm kind={aboutAlbumPhoto(subject)} />;
   return <ReportForm kind={aboutMember(subject)} />;
 }
 
@@ -154,6 +194,7 @@ function ReportForm<R extends string>({ kind }: { kind: ReportKind<R> }) {
     kind.send(api, reason, words || undefined).then(
       () => {
         setState("sent");
+        kind.onSent?.(reason);
       },
       (error: unknown) => {
         setState("form");
@@ -165,7 +206,10 @@ function ReportForm<R extends string>({ kind }: { kind: ReportKind<R> }) {
     );
   };
 
-  if (state === "sent") return <ResultScreen title={kind.sentTitle ?? "Thanks for telling us"} body={kind.sent} action={{ label: "Done", onPress: back }} />;
+  if (state === "sent") {
+    const body = typeof kind.sent === "string" ? kind.sent : reason ? kind.sent(reason) : "";
+    return <ResultScreen title={kind.sentTitle ?? "Thanks for telling us"} body={body} action={{ label: "Done", onPress: back }} />;
+  }
 
   return (
     <SettingsScreen

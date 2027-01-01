@@ -74,6 +74,11 @@ used, and it always wins when the two differ). `EXPO_PUBLIC_APPLE_PAY_MERCHANT_I
 never asks the server for an event's chat: no chat row on the event page or the ticket, and a chat link says the chat
 isn't available. Turn it on only once the server's is on. `app.config.ts` refuses anything but `1`, `0` or nothing.
 
+`EXPO_PUBLIC_EVENT_ALBUM=1` turns on the event's photo album, as the web's `NEXT_PUBLIC_EVENT_ALBUM`. Photos live in an
+event's chat, so it needs `EXPO_PUBLIC_EVENT_CHAT=1` too. Unset (the default), the app never asks for an album: no Photos
+button in the chat, no Photos row on the event page or the ticket, and an album link says photos aren't available. Turn it
+on only once the server's photos are on. `app.config.ts` refuses anything but `1`, `0` or nothing.
+
 ### The Android map's key
 
 The home screen's map is Google Maps on Android, which needs an API key in the app's manifest; without one the map can't

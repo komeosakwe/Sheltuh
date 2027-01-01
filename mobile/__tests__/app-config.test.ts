@@ -15,7 +15,7 @@ import appConfig, {
   signInPlugins,
   stripePlugin,
 } from "../app.config";
-import { eventChatEnabled, metaAppId } from "~/config/env";
+import { eventAlbumEnabled, eventChatEnabled, metaAppId } from "~/config/env";
 import SECRET_PATTERN_LIST from "../scripts/secret-patterns.json";
 
 const PUBLIC = {
@@ -600,6 +600,43 @@ describe("app.config.ts", () => {
       } finally {
         if (before === undefined) delete process.env.EXPO_PUBLIC_EVENT_CHAT;
         else process.env.EXPO_PUBLIC_EVENT_CHAT = before;
+      }
+    });
+  });
+
+  describe("the event album's switch", () => {
+    it("takes 1, 0 or nothing; anything else stops the build", () => {
+      for (const profile of [{}, { APP_PROFILE: "development" }, { APP_PROFILE: "production" }]) {
+        for (const good of [undefined, "", "0", "1", " 1 "]) expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_EVENT_ALBUM: good })).not.toThrow();
+        for (const bad of ["true", "on", "yes", "2"]) {
+          expect(() => assertReleaseEnv({ ...PUBLIC, ...profile, EXPO_PUBLIC_EVENT_ALBUM: bad })).toThrow(/EXPO_PUBLIC_EVENT_ALBUM must be 1/);
+        }
+      }
+    });
+
+    it("is on only for 1, and only with event chat on", () => {
+      const before = { chat: process.env.EXPO_PUBLIC_EVENT_CHAT, album: process.env.EXPO_PUBLIC_EVENT_ALBUM };
+      const set = (name: "EXPO_PUBLIC_EVENT_CHAT" | "EXPO_PUBLIC_EVENT_ALBUM", value: string | undefined) => {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      };
+      try {
+        for (const [chat, album, on] of [
+          ["1", undefined, false],
+          ["1", "", false],
+          ["1", "0", false],
+          ["1", "1", true],
+          ["1", "true", false],
+          [undefined, "1", false],
+          ["0", "1", false],
+        ] as const) {
+          set("EXPO_PUBLIC_EVENT_CHAT", chat);
+          set("EXPO_PUBLIC_EVENT_ALBUM", album);
+          expect(eventAlbumEnabled()).toBe(on);
+        }
+      } finally {
+        set("EXPO_PUBLIC_EVENT_CHAT", before.chat);
+        set("EXPO_PUBLIC_EVENT_ALBUM", before.album);
       }
     });
   });
