@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import DemoEventDetails from "@/components/DemoEventDetails";
+import EventPageTransition from "@/components/events/EventPageTransition";
 import LiveEventDetails from "@/components/LiveEventDetails";
 import JsonLd from "@/components/seo/JsonLd";
 import { isApiConfigured } from "@/lib/api/client";
@@ -74,7 +75,13 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
     // Keyed, so going from one date of an event to another loads that page afresh.
     const read = await readLiveEventPage(slug);
     if (read.status === "not-found") notFound();
-    if (read.status !== "found") return <LiveEventDetails key={slug} slug={slug} />;
+    if (read.status !== "found") {
+      return (
+        <EventPageTransition>
+          <LiveEventDetails key={slug} slug={slug} />
+        </EventPageTransition>
+      );
+    }
     const event = adaptPublicEvent(read.value);
     const origin = siteOrigin();
     // The tab's title as the metadata has it (the same read, React `cache`), which the page keeps once it has
@@ -86,7 +93,7 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
       readEventCardPath(slug),
     ]);
     return (
-      <>
+      <EventPageTransition>
         <JsonLd data={eventJsonLd(event, { origin, now: read.readAt, cardImage })} />
         <JsonLd data={breadcrumbJsonLd(eventBreadcrumb(event), origin)} />
         <LiveEventDetails
@@ -94,7 +101,7 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
           slug={slug}
           initial={{ event: read.value, renderedAt: read.readAt, related, ...(typeof title === "string" ? { pageTitle: title } : {}) }}
         />
-      </>
+      </EventPageTransition>
     );
   }
 
@@ -104,5 +111,9 @@ export default async function EventDetailsPage({ params }: EventDetailsPageProps
   }
   // The rows and the page read against one clock, which the browser keeps while it takes over this HTML.
   const { related, renderedAt } = await readDemoEventPage(event);
-  return <DemoEventDetails event={event} related={related} renderedAt={renderedAt} />;
+  return (
+    <EventPageTransition>
+      <DemoEventDetails event={event} related={related} renderedAt={renderedAt} />
+    </EventPageTransition>
+  );
 }

@@ -224,13 +224,15 @@ describe("the /events page's HTML", () => {
     expect(html).toContain("Second On The Page");
     expect(html).toContain("Showing 2 events");
     expect(html).not.toContain('role="progressbar"');
+    expect(html).not.toContain("data-feed-loading");
   });
 
   it("without a database it is the page as it was: it loads in the browser", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     mode.deps = undefined;
     const html = await renderPage();
-    expect(html).toContain('role="progressbar"');
+    // The feed's flat skeleton (docs/design/motion.md, "Waiting"), with no loader.
+    expect(html).toContain("data-feed-loading-grid");
     expect(html).toContain("Loading events…");
     error.mockRestore();
   });

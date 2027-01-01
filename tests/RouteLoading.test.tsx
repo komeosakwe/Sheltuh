@@ -38,14 +38,16 @@ describe("route loading states", () => {
     expect(container.querySelector("[data-my-tickets-loading]")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("Settings and Saved: their titles, then a named loader", () => {
+  it("Settings: its title, then a named loader; Saved: its title, then its cards' flat shapes", () => {
     render(<SettingsLoading />);
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Loading your account" })).toBeInTheDocument();
     cleanup();
     render(<SavedLoading />);
     expect(screen.getByRole("heading", { level: 1, name: "Saved" })).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "Loading" })).toBeInTheDocument();
+    // A flat skeleton (docs/design/motion.md, "Waiting"), with no loader; the page's own status line says it.
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(document.querySelector("[data-saved-loading]")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("a received ticket and an Accept link get their own page's loader, not My tickets' list", () => {

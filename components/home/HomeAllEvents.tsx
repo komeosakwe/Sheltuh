@@ -58,9 +58,9 @@ function useAllEventsPageSize(): number {
   return useSyncExternalStore(subscribePageSize, pageSizeSnapshot, serverPageSize);
 }
 
-const NO_MATCH = "No events match your filters";
-/** When the home didn't load every event: only what's loaded can be said not to match. */
-const NO_LOADED_MATCH = "None of the events loaded here match your filters";
+const NO_MATCH = "No events match your filters.";
+/** When the home didn't load every event: only what's loaded can be said not to match (seven words at most). */
+const NO_LOADED_MATCH = "Nothing loaded matches.";
 /** How long after clearing the status the new count is set (so a repeat is announced). */
 const ANNOUNCE_DELAY_MS = 100;
 
@@ -204,6 +204,7 @@ export default function HomeAllEvents({
       {matches.length === 0 ? (
         <div className="mt-8">
           <EmptyState
+            voice
             title={complete ? NO_MATCH : NO_LOADED_MATCH}
             action={
               <div className="flex flex-wrap gap-4">

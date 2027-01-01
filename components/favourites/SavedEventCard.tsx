@@ -52,6 +52,7 @@ export default function SavedEventCard({
           imageUrl={event.imageUrl}
           imageFocus={event.imageFocus}
           title={event.title}
+          scene={categoryLabel(event)}
           fit="poster"
           priority={priority}
           // The saved grid's one, two and three columns (SAVED_GRID).

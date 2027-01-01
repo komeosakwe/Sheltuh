@@ -292,7 +292,7 @@ describe("the home's event sections (redesign PR 3)", () => {
 
     fireEvent.change(within(all).getByRole("combobox", { name: "Date" }), { target: { value: "tonight" } });
     expect(screen.queryByRole("region", { name: "This weekend" })).toBeNull();
-    expect(within(all).getByText("No events match your filters")).toBeInTheDocument();
+    expect(within(all).getByText("No events match your filters.")).toBeInTheDocument();
     fireEvent.click(within(all).getAllByRole("button", { name: "Reset filters" }).at(-1) as HTMLElement);
     expect(titlesIn("This weekend")).toEqual(["Event sat", "Event sun"]);
     // The button it was on has gone: focus is on the section's heading.

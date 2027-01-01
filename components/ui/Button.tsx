@@ -58,7 +58,7 @@ export const photoMarkTargetClass =
 
 /**
  * The photo mark itself, inside its target (see photoMarkTargetClass). `group` is the target's group name. `onPoster`:
- * there's no photo, only the generated poster (EventArt), which can be paper-toned, so the white mark gets a faint ink
+ * there's no photo, only the generated poster (EventArt), which can be paper-toned, so the white mark gets an ink
  * edge of its own (keyboard focus still draws its two-tone ring over it).
  */
 export function photoMarkClass(group: "save" | "share", onPoster = false) {
@@ -68,7 +68,9 @@ export function photoMarkClass(group: "save" | "share", onPoster = false) {
       ? "group-focus-visible/save:ring-2 group-focus-visible/save:ring-paper group-focus-visible/save:ring-offset-2 group-focus-visible/save:ring-offset-ink"
       : "group-focus-visible/share:ring-2 group-focus-visible/share:ring-paper group-focus-visible/share:ring-offset-2 group-focus-visible/share:ring-offset-ink";
   const press = group === "save" ? "motion-safe:group-active/save:scale-90" : "motion-safe:group-active/share:scale-90";
-  const edge = onPoster ? "ring-1 ring-ink/10" : "";
+  // A full ink edge: the scene-word poster (docs/design/motion.md, "Poster fallback") can put cream letters right
+  // behind the white mark, where a faint edge is lost.
+  const edge = onPoster ? "ring-1 ring-ink" : "";
   return `flex size-10 items-center justify-center rounded-control bg-paper text-ink ${edge} motion-safe:transition motion-safe:duration-150 motion-safe:ease-out ${press} ${hover} ${focus} sm:h-11 sm:w-auto sm:gap-1.5 sm:px-3`.replace(/\s+/g, " ");
 }
 

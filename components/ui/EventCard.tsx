@@ -26,6 +26,9 @@ import type { TrendingSignal } from "@/lib/home-sections";
 import type { SheltuhEvent } from "@/lib/types";
 import { CARD_PHOTO_SIZES } from "@/lib/responsive-image";
 
+/** The view transition type of a card's link: the event page slides in (docs/design/motion.md, "Card to page"). */
+const PUSH = ["push"];
+
 /** The image box: 2:1 at every width (Round 2 §1.5), radius 16 (the rules' card anatomy). */
 const MEDIA = "aspect-[2/1]";
 
@@ -185,6 +188,7 @@ export default function EventCard({
           imageUrl={event.imageUrl}
           imageFocus={event.imageFocus}
           title={event.title}
+          scene={categoryLabel(event)}
           // For image search; the box is aria-hidden, so a screen reader hears the title once, from the link.
           alt={cardPosterAlt(cardTitle(event), event.venueName, city)}
           fit="poster"
@@ -210,6 +214,8 @@ export default function EventCard({
         <h3 className="event-title-display line-clamp-2 break-words">
           <Link
             href={href}
+            // The event page is pushed in from the right (components/events/EventPageTransition.tsx).
+            transitionTypes={PUSH}
             data-card-link=""
             className={`underline decoration-transparent underline-offset-4 group-hover/card:decoration-current focus-visible:decoration-current after:absolute after:z-0 ${look.link} after:content-[''] motion-safe:transition-colors motion-safe:duration-200 motion-safe:ease-out`}
           >
@@ -253,15 +259,40 @@ export default function EventCard({
   );
 }
 
-/** A card's shape while events load (the rules: image + 3 bars, surface/muted). No shimmer. */
+/** One line of a placeholder: a grey bar in a line box of the real text's own height (its class: its line-height). */
+function PlaceholderLine({ text, bar, className = "" }: { text: string; bar: string; className?: string }) {
+  return (
+    <p className={`${text} ${className}`.trim()}>
+      <span className={`inline-block h-3 rounded-badge bg-surface align-middle ${bar}`} />
+    </p>
+  );
+}
+
+/**
+ * A card's shape while events load: flat grey, no shimmer (docs/design/motion.md, "Waiting"). The real card's parts
+ * at their real heights, so the results land where the shapes were: the photo, the scene tag, the title (two lines on
+ * a phone's narrow card, one from 768px, as most are), the date and place (three lines, then two), and the foot (who's
+ * going and the 40px price, stacked on a narrow card, side by side from 16rem).
+ */
 export function EventCardPlaceholder({ className = "" }: { className?: string }) {
   return (
-    <div aria-hidden="true" className={`flex w-full flex-col ${className}`.trim()}>
+    <div aria-hidden="true" className={`@container flex w-full flex-col ${className}`.trim()}>
       <div className={`${MEDIA} rounded-card bg-surface`} />
       <div className="flex flex-col gap-1 pt-4">
         <div className="h-6 w-20 max-w-full rounded-badge bg-surface" />
-        <div className="h-4 w-full rounded-badge bg-surface" />
-        <div className="h-4 w-32 max-w-full rounded-badge bg-surface" />
+        <div>
+          <PlaceholderLine text="event-title-display" bar="w-full" />
+          <PlaceholderLine text="event-title-display" bar="w-2/3" className="md:hidden" />
+        </div>
+        <div>
+          <PlaceholderLine text="card-meta" bar="w-28 max-w-full" />
+          <PlaceholderLine text="card-meta" bar="w-full" />
+          <PlaceholderLine text="card-meta" bar="w-1/2" className="md:hidden" />
+        </div>
+      </div>
+      <div className="mt-auto flex min-h-14 flex-col justify-end gap-2 pt-4 @3xs:flex-row @3xs:items-center @3xs:justify-between">
+        <div className="h-6 w-28 max-w-full rounded-badge bg-surface" />
+        <div className="h-10 w-16 shrink-0 self-end rounded-badge bg-surface @3xs:self-auto" />
       </div>
     </div>
   );

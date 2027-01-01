@@ -269,6 +269,42 @@ describe("/map focus and layout on phones (WCAG 2.4.3, 2.4.11)", () => {
     expect(document.activeElement).toBe(await screen.findByRole("button", { name: /^Free Day\./ }));
   }, 40_000);
 
+  // Each event chosen is a new sheet (keyed, so it grows out of its pin): the room kept clear of it follows the new
+  // sheet, measured by its layout box, not the one that went with the first event.
+  it("choosing a second marker measures the new sheet, not the one it replaced", async () => {
+    stubViewport(false);
+    params = new URLSearchParams("view=map");
+    const sizes = new WeakMap<HTMLElement, number>();
+    let next = 200;
+    const sized = (el: HTMLElement) => {
+      if (!el.hasAttribute("data-map-sheet")) return 0;
+      if (!sizes.has(el)) {
+        sizes.set(el, next);
+        next += 100;
+      }
+      return sizes.get(el) ?? 0;
+    };
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return sized(this);
+    });
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return window.innerHeight - 12 - sized(this);
+    });
+    try {
+      await renderTwoSpots();
+      fireEvent.click(await screen.findByRole("button", { name: /^Free Day\./ }));
+      await waitFor(() => expect(sheet()).toHaveTextContent("Free Day"));
+      await waitFor(() => expect(document.documentElement.style.getPropertyValue("--map-sheet-h")).toBe("212px"));
+      // The first choice moves the map, so the second comes from the list's Locate (as on a phone after "List").
+      fireEvent.click(screen.getByRole("button", { name: "Locate Paid Night on the map" }));
+      await waitFor(() => expect(sheet()).toHaveTextContent("Paid Night"));
+      await waitFor(() => expect(document.documentElement.style.getPropertyValue("--map-sheet-h")).toBe("312px"));
+    } finally {
+      height.mockRestore();
+      top.mockRestore();
+    }
+  }, 40_000);
+
   it("on desktop, Locate keeps focus on the row, and Dismiss on the map's card returns it there", async () => {
     stubViewport(true);
     await renderTwoSpots();

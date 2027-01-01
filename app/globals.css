@@ -131,6 +131,15 @@
   --grey-700: #353330;
   --grey-800: #1f1e1c;
   --grey-900: #141413;
+  /* Motion durations (MOTION-PROPOSALS.md §1, owner's picks 31 Dec 2026): `duration-(--motion-base)`. The easings are
+     in @theme (`ease-settle`, `ease-move`, `ease-breathe`). Existing call sites keep their literal values until they're
+     touched. Nothing moves longer than --motion-moment except the photo push-in and the loaders. */
+  --motion-press: 100ms; /* press feedback in */
+  --motion-quick: 150ms; /* fades, colour, a frequent tap's settle */
+  --motion-base: 200ms; /* panels, state changes (a stack sliding, a card growing) */
+  --motion-mark: 400ms; /* the two dots joining, once */
+  --motion-moment: 600ms; /* the longest one-off (.rise) */
+  --motion-reduced: 100ms; /* reduced motion's fade or colour change, never movement */
 }
 
 /* Dark (docs/design/theme-white-dark.md §2.2): set on <html> by the no-flash script
@@ -799,6 +808,10 @@
   --radius-dot: 0.5rem; /* 8px: organiser logos and map markers (echo the umlaut) */
   --radius-plan: 2.75rem; /* 44px: /pricing's plan card only (the owner's pricing design, Dec 2026) */
   --ease-plan: cubic-bezier(0.3, 0.8, 0.3, 1); /* /pricing's plan switch: the white square sliding across */
+  /* Motion easings (MOTION-PROPOSALS.md §1): no overshoot, no bounce. */
+  --ease-settle: cubic-bezier(0.2, 0.7, 0.2, 1); /* things arriving */
+  --ease-move: cubic-bezier(0.2, 0, 0, 1); /* things moving between two places */
+  --ease-breathe: cubic-bezier(0.45, 0, 0.55, 1); /* the dots loader only */
   /* The exception to flat elevation, at the owner's request (mockups, 8 Nov 2026): /map's search and
      location fields and its chips, and the home's This weekend cards, sit on a soft shadow; the map's location
      card floats over the map. An open dropdown list sits on the soft one too (Nov 2026, "Dropdown lists" below). */
@@ -2213,6 +2226,161 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
   .seat-sheet,
   .seat-popover {
     animation: seat-sheet-fade 0.1s ease-out both;
+  }
+}
+
+/* The owner's motion picks (sheltuh-notes MOTION-DECISIONS.md, 31 Dec 2026; docs/design/motion.md): transform and
+   opacity only, in CSS, with script at most adding a class or attribute. Reduced motion: a 100ms fade where the change
+   itself is the news (Save, I'm going, the check-in stamp), and nothing at all anywhere else. The two dots join once, at a real moment only (You're in, Published, Checked in). */
+@keyframes motion-fade {
+  from {
+    opacity: 0;
+  }
+}
+/* From apart to joined: on a DotsMark drawn `joined` (its paths carry the joined transform), so with reduced motion,
+   or no CSS, the dots are simply joined. --join-d is when they start (after they've faded in). */
+@keyframes dots-join-left-once {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(12.5px);
+  }
+}
+@keyframes dots-join-right-once {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-12.5px);
+  }
+}
+/* Save: the orange fill grows from 60% inside the outline, on a saving tap only (never as saved state loads). */
+@keyframes heart-settle {
+  from {
+    transform: scale(0.6);
+  }
+}
+/* I'm going: your square arrives at the front of the stack, and what follows moves along one square (32px less the
+   4px overlap). */
+@keyframes going-you-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+@keyframes going-shift {
+  from {
+    transform: translateX(-28px);
+  }
+}
+/* The check-in stamp: the QR dims under it (its end opacity is the class's own). */
+@keyframes ticket-dim {
+  from {
+    opacity: 1;
+  }
+}
+/* The map's chosen event: its card grows out of the pin (--grow-origin, set from the pin's place). */
+@keyframes card-grow {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+.heart-settle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dots-arrive {
+    animation: motion-fade var(--motion-quick) ease-out both;
+  }
+  .dots-join > path:first-child {
+    animation: dots-join-left-once var(--motion-mark) var(--ease-settle) var(--join-d, 150ms) both;
+  }
+  .dots-join > path:last-child {
+    animation: dots-join-right-once var(--motion-mark) var(--ease-settle) var(--join-d, 150ms) both;
+  }
+  .heart-settle {
+    animation: heart-settle var(--motion-quick) var(--ease-settle) both;
+  }
+  .stamp-in {
+    animation: motion-fade var(--motion-quick) ease-out both;
+  }
+  .stamp-dim {
+    animation: ticket-dim var(--motion-quick) ease-out both;
+  }
+  .map-card-grow {
+    transform-origin: var(--grow-origin, 50% 100%);
+    animation: card-grow var(--motion-base) var(--ease-settle) both;
+  }
+  /* A lazy photo that arrives after the page is up fades in over the grey box (EventArt marks it; never a priority
+     photo). Hidden only while script says it's still on its way. */
+  [data-art-wait] {
+    opacity: 0;
+  }
+  [data-art-fade] {
+    animation: motion-fade var(--motion-quick) ease-out both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .heart-settle,
+  .stamp-in {
+    animation: motion-fade var(--motion-reduced) ease-out both;
+  }
+  .stamp-dim {
+    animation: ticket-dim var(--motion-reduced) ease-out both;
+  }
+}
+@utility going-you-in {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: going-you-in var(--motion-base) var(--ease-settle) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: motion-fade var(--motion-reduced) ease-out both;
+  }
+}
+@utility going-shift {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: going-shift var(--motion-base) var(--ease-settle) both;
+  }
+}
+
+/* Card to event page (the owner's pick: pushed in from the right; components/events/EventPageTransition.tsx). Only a
+   navigation from an event card (the `push` type) moves: the new page slides in over the old, which drifts a quarter
+   left, under the site header, which holds still. Every other view transition is a cut (React only starts one where
+   the event page's boundary comes or goes), and so is reduced motion, and any browser without transition types. */
+@keyframes page-push-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes page-push-out {
+  to {
+    transform: translateX(-25%);
+  }
+}
+[data-site-header] {
+  view-transition-name: site-header;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-group(site-header),
+::view-transition-new(site-header) {
+  animation: none;
+}
+::view-transition-old(site-header) {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:active-view-transition-type(push)::view-transition-old(root) {
+    animation: page-push-out 250ms var(--ease-move) both;
+  }
+  html:active-view-transition-type(push)::view-transition-new(root) {
+    animation: page-push-in 250ms var(--ease-move) both;
   }
 }
 

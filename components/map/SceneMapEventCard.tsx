@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Ref } from "react";
 import EventArt from "@/components/EventArt";
 import QuickBuyLink from "@/components/QuickBuyLink";
+import { assignRef } from "@/components/ui/assign-ref";
 import { buttonClass } from "@/components/ui/Button";
 import CardPrice from "@/components/ui/CardPrice";
 import PlaceLines from "@/components/ui/PlaceLines";
@@ -23,6 +24,31 @@ interface SceneMapEventCardProps {
   findSuburb?: SuburbLookup;
   /** The phone's sheet: a "List" button back to the list (the owner's 390 and 768 mocks). */
   onShowList?: () => void;
+  /**
+   * Where on the screen the event's pin is (or is about to be, once the map has moved to it), which the card grows
+   * out of as it opens (SceneMap's pinLanding). Nothing: it grows from its own bottom middle.
+   */
+  growFrom?: () => ScreenPoint | undefined;
+}
+
+/** A point on the screen, in CSS pixels from its top left (as getBoundingClientRect measures). */
+export interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Where the card grows from (docs/design/motion.md, "Map card": the chosen pin), as the card's own transform origin:
+ * the point measured from the card's corner, once, as the card first lays out (each pin chosen is a new card).
+ */
+function growFromPoint(card: HTMLElement, from: ScreenPoint | undefined) {
+  if (!from || card.style.getPropertyValue("--grow-origin")) return;
+  // The card's own box, not its first (shrunk) frame.
+  card.style.animation = "none";
+  const box = card.getBoundingClientRect();
+  card.style.removeProperty("animation");
+  if (box.width === 0) return;
+  card.style.setProperty("--grow-origin", `${Math.round(from.x - box.left)}px ${Math.round(from.y - box.top)}px`);
 }
 
 /**
@@ -43,6 +69,7 @@ export default function SceneMapEventCard({
   ref,
   findSuburb,
   onShowList,
+  growFrom,
 }: SceneMapEventCardProps) {
   const start = startLabel(event);
   const pinned = resolveEventCoordinates(event, findSuburb);
@@ -70,16 +97,21 @@ export default function SceneMapEventCard({
 
   return (
     <section
-      ref={ref}
+      ref={(node) => {
+        assignRef(ref, node);
+        if (node) growFromPoint(node, growFrom?.());
+      }}
       aria-label="Selected event"
       tabIndex={sheet ? -1 : undefined}
       data-map-sheet={sheet ? "" : undefined}
-      className={`overflow-hidden rounded-card border border-foreground bg-card ${className}`}
+      // Grows out of the chosen pin as it opens (map-card-grow, app/globals.css); with reduced motion it appears at once.
+      className={`map-card-grow overflow-hidden rounded-card border border-foreground bg-card ${className}`}
     >
       <div className={sheet ? "flex gap-3 p-3" : "flex flex-col"}>
         <EventArt
           poster={event.poster}
           title={event.title}
+          scene={categoryLabel(event)}
           imageUrl={event.imageUrl}
           imageFocus={event.imageFocus}
           sizes={sheet ? "80px" : "288px"}

@@ -50,6 +50,7 @@ export default function SceneEventRow({ event, selected, onLocate, hasLocation, 
       <EventArt
         poster={event.poster}
         title={event.title}
+        scene={categoryLabel(event)}
         imageUrl={event.imageUrl}
         imageFocus={event.imageFocus}
         sizes="(min-width: 1280px) 160px, (min-width: 640px) 96px, 80px"

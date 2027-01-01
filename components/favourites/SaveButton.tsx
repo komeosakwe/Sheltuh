@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { photoMarkClass, photoMarkLabelClass, photoMarkTargetClass } from "@/components/ui/Button";
 import { withNext } from "@/lib/safe-next-path";
 import type { SaveTarget } from "./favourites-store";
@@ -32,7 +32,8 @@ function classes(variant: SaveButtonVariant, saved: boolean, onPoster: boolean) 
       };
     // An event card's photo corner (the rules' card anatomy and icon button): a 32px white
     // rounded square with a black heart, in a 48px target, and a 40px one from 1024px with a fine
-    // pointer (brand-supplement.md §1.4).
+    // pointer (brand-supplement.md §1.4). A 1px ink edge keeps the square clear of cream poster letters
+    // (the scene word, docs/design/motion.md) and pale photos.
     // White and black in both themes (it sits on a photo, which can be dark or light): the mark pins
     // its tokens to Light (data-surface="paper", below), so its cream hover is cream in Dark too, not
     // Dark's near-black under the black heart; `!` because that unlayered rule paints the mark white.
@@ -41,7 +42,7 @@ function classes(variant: SaveButtonVariant, saved: boolean, onPoster: boolean) 
     case "overlay":
       return {
         target: "group/save flex size-12 items-center justify-center rounded-control focus-visible:outline-hidden! lg-fine:size-10",
-        mark: "flex size-8 items-center justify-center rounded-control bg-paper text-ink motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-active/save:scale-90 group-hover/save:bg-hover! group-focus-visible/save:ring-2 group-focus-visible/save:ring-ink group-focus-visible/save:ring-offset-2 group-focus-visible/save:ring-offset-paper",
+        mark: "flex size-8 items-center justify-center rounded-control bg-paper text-ink ring-1 ring-ink motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-active/save:scale-90 group-hover/save:bg-hover! group-focus-visible/save:ring-2 group-focus-visible/save:ring-ink group-focus-visible/save:ring-offset-2 group-focus-visible/save:ring-offset-paper",
         icon: `size-5 ${heart}`.trim(),
       };
     // The This weekend card's photo corner (owner's mockup, 8 Nov 2026): a 32px rounded square of
@@ -79,19 +80,24 @@ export default function SaveButton({
   onPoster?: boolean;
 }) {
   const favourites = useFavourites();
+  // A saving tap, not saved state loading: only then does the fill settle in (docs/design/motion.md, "Save"), so a
+  // page of saved cards never all move at once. Unsaving is instant, and clears it for the next tap.
+  const [justSaved, setJustSaved] = useState(false);
+  const saved = favourites?.status === "ready" && favourites.isSaved(event.id);
+  if (justSaved && !saved) setJustSaved(false);
   if (!favourites) return null;
 
-  const saved = favourites.status === "ready" && favourites.isSaved(event.id);
   const c = classes(variant, saved, onPoster);
+  const settle = justSaved && saved;
   // The photo's mark carries its word from 640px; "Save" whether or not it's saved (the fixed name, §5.2).
   const content = c.mark ? (
     // Paper and ink in both themes for the white marks (not the glass one, which paints its own dim fill).
     <span className={c.mark} data-surface={variant === "photo" || variant === "overlay" ? "paper" : undefined}>
-      <HeartIcon filled={saved} className={c.icon} />
+      <HeartIcon filled={saved} settle={settle} className={c.icon} />
       {variant === "photo" && <span className={photoMarkLabelClass}>Save</span>}
     </span>
   ) : (
-    <HeartIcon filled={saved} className={c.icon} />
+    <HeartIcon filled={saved} settle={settle} className={c.icon} />
   );
 
   if (favourites.signedOut) {
@@ -116,6 +122,7 @@ export default function SaveButton({
       e.preventDefault();
       return;
     }
+    if (!saved) setJustSaved(true);
     favourites?.toggle(event);
   }
 

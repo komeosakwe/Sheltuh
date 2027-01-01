@@ -62,6 +62,7 @@ export default function SwipeScreen({
           imageUrl={event.imageUrl}
           imageFocus={event.imageFocus}
           title={event.title}
+          scene={categoryLabel(event)}
           priority={first}
           sizes={SWIPE_PHOTO_SIZES}
           className="h-full w-full"

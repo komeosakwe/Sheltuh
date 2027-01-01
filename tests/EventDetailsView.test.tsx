@@ -539,7 +539,7 @@ describe("EventDetailsView brand layout (brand-direction-one.md §6.10)", () => 
       const marks = [...container.querySelectorAll<HTMLElement>("[data-event-actions] [data-surface='paper']")];
       expect(marks).toHaveLength(2);
       for (const mark of marks) {
-        if (edged) expect(mark).toHaveClass("ring-1", "ring-ink/10");
+        if (edged) expect(mark).toHaveClass("ring-1", "ring-ink");
         else expect(mark).not.toHaveClass("ring-1");
         // Focus still draws its own two-tone ring over it.
         expect(mark.className).toMatch(/group-focus-visible\/(save|share):ring-2/);

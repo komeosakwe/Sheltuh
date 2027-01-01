@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRightIcon } from "@/components/home/icons";
 import { buttonClass } from "@/components/ui/Button";
+import InkBand from "@/components/home/InkBand";
 import Strap from "@/components/ui/Strap";
 import { PRICING_HREF } from "@/lib/plans";
 import { OrganisersHeroPanel } from "../OrganisersHero";
@@ -42,7 +43,7 @@ export default function OrganisersLanding() {
           </OrganiserCtaLink>
         }
       />
-      <div className="page-container pb-16 md:pb-24">
+      <div className="page-container">
         <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:mt-4 lg:grid-cols-3">
           {features.map((feature) => (
             <li key={feature.title} className="flex flex-col rounded-card border border-surface-border p-6 md:p-8">
@@ -59,7 +60,12 @@ export default function OrganisersLanding() {
             </li>
           ))}
         </ul>
+      </div>
 
+      {/* An ink band, between what organisers get and the questions (docs/design/motion.md, "Bands"). */}
+      <InkBand className="mt-16 lg:mt-24" />
+
+      <div className="page-container pb-16 md:pb-24">
         <section aria-labelledby={FAQ_TITLE_ID} className="mt-16 lg:mt-24 lg:grid lg:grid-cols-12 lg:gap-8">
           <h2 id={FAQ_TITLE_ID} className="heading-xl lg:col-span-4">
             {FAQ_TITLE}

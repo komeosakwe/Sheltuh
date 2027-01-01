@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import DotsMark from "@/components/brand/DotsMark";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import EventCard, { EventCardPlaceholder } from "@/components/ui/EventCard";
 import { HOME_GRID } from "@/components/ui/grids";
@@ -258,8 +257,8 @@ function CardRowSection({
 function HomeEmpty() {
   return (
     <div data-home-empty="" tabIndex={-1} className="mt-8 rounded-card bg-surface p-4 sm:p-8">
-      <DotsMark size="lg" className="text-foreground" />
-      <p className="mt-6 body-m">No events yet.</p>
+      {/* A Bootzy statement, no mark (docs/design/motion.md, "Empty states"). */}
+      <p className="display-m text-balance">No events yet.</p>
       <ButtonLink href="/events" variant="outline" size="lg" className="mt-4">
         All events
       </ButtonLink>

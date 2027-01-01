@@ -237,8 +237,9 @@ mt-4 (16) wallet row: two equal halves, gap 8, each a centred official badge 40p
 - **The QR's quiet zone.** The tile gives 16px of white, which is 2 modules. The QR standard asks for 4. The
   ticket-page QR must pass the decode suite (`ticket-email.md` §6.6) **at this tile**, with the black stub around
   it. If it fails, the tile grows to p-8 (32): a measured deviation, to be recorded here.
-- **Checked in.** As built (Latte's full-screen Checked in frame): an orange stamp centred over the QR, "✓ Checked
-  in" with the door's time and "Enjoy the night" (black text on Signal Orange, for AA contrast), and the QR dimmed
+- **Checked in.** As built (Latte's full-screen Checked in frame): an orange stamp centred over the QR, the two dots
+  (joined) over "Checked in" (owner's pick, 31 Dec 2026: `motion.md`, "Check-in stamp"; it was a ✓) with the door's
+  time and "Enjoy the night" (black text on Signal Orange, for AA contrast), and the QR dimmed
   under it (15% opacity), so it isn't meant to scan. The backup code under the QR stays at full strength: if a
   check-in is undone the ticket is valid again, and the door can type the code (the frame's 30% code would be
   2.1:1). The door decides either way.
@@ -511,6 +512,8 @@ disabled: principle 4.
 - The full-screen pager uses native `scroll-snap`. With reduced motion, Previous and Next jump without smooth
   scrolling.
 - The toast slides down 8px and fades over 150ms. With reduced motion it only fades.
+- The check-in stamp fades in over 150ms as the QR dims, and its dots join once (400ms, from 100ms): `motion.md`,
+  "Check-in stamp". With reduced motion: a 100ms fade, the dots joined and still.
 
 ## 7. Ticket transfer ("Send ticket to a friend"): needs an architect plan and owner decisions
 

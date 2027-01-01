@@ -366,6 +366,7 @@ Settings as it looks now is in `account-dashboard.md`, which wins where the two 
 | What | Behaviour | Reduced motion |
 | --- | --- | --- |
 | Rows added by Show more, the "You" row on opt-in | `fade-in`: opacity 0→1, 150ms ease-out, no movement | None |
+| Your square in the faces, on opt-in (owner's pick C, 31 Dec 2026: `motion.md`, "I'm going") | `going-you-in`: from −8px and transparent, 200ms ease-settle; the other faces (and the count, where the row got wider) `going-shift` one place (28px) over the same 200ms | Your square fades in over 100ms; nothing slides |
 | Form open / confirm open / row removal | Instant | Instant |
 | Jump to `#whos-going` / `#tickets` | Existing smooth scroll | Instant (existing) |
 | Pills | Existing 150ms colour transition | Unchanged |
@@ -378,7 +379,8 @@ Add inside the existing `@media (prefers-reduced-motion: no-preference)` block i
 .fade-in { animation: fade-in 0.15s ease-out both; }
 ```
 
-No count-up animation on the numeral, no avatar stacking or sliding.
+No count-up animation on the numeral: it changes at once. The faces slide only on opt-in, as above (the owner chose
+the stack sliding, 31 Dec 2026, over this section's earlier "no avatar sliding"); never as the panel loads.
 
 ## 7. Accessibility
 

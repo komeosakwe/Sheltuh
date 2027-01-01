@@ -51,7 +51,7 @@ export function EventMarkerMark({
 }) {
   return (
     <span
-      className={`block h-full w-full rounded-dot p-1 motion-safe:transition-transform ${
+      className={`block h-full w-full rounded-dot p-1 motion-safe:transition-transform motion-safe:duration-(--motion-quick) motion-safe:ease-settle ${
         selected
           ? "scale-110 bg-signal ring-2 ring-foreground ring-offset-2 ring-offset-background"
           : "bg-foreground ring-2 ring-background group-hover:scale-105"

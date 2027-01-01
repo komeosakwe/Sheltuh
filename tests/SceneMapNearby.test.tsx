@@ -270,7 +270,7 @@ describe("Nearby within a radius of the saved suburb", () => {
       expect(count()).toHaveTextContent(/^0 upcoming events within 25 km of Caulfield East$/);
       expect(further()).toHaveTextContent("1 more event outside 25 km — Frankston.");
       // Not the "no events match your filters" state: the filters do match, just not near here.
-      expect(screen.queryByText("No events match your filters")).toBeNull();
+      expect(screen.queryByText("No events match your filters.")).toBeNull();
       expect(mapPanel()).toBeInTheDocument();
 
       fireEvent.click(within(empty).getByRole("button", { name: "50 km" }));

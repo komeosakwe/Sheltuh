@@ -142,10 +142,12 @@ describe("FullTicket (Latte's \"UI / Ticket · 1201\")", () => {
     render(<FullTicket {...base} checkedInAt="2027-03-06T09:42:00.000Z" />);
     const card = ticket();
     const stamp = card.querySelector("[data-ticket-stamp]") as HTMLElement;
-    expect(stamp).toHaveClass("bg-signal", "text-ink", "absolute");
+    expect(stamp).toHaveClass("bg-signal", "text-ink", "absolute", "stamp-in");
     expect(stamp).toHaveTextContent("Checked in");
     expect(stamp).toHaveTextContent("8:42 pm · Enjoy the night");
-    expect(within(card).getByRole("img").parentElement?.parentElement).toHaveClass("opacity-15");
+    // The stamp's two dots join (docs/design/motion.md, "Check-in stamp"), drawn joined for reduced motion.
+    expect(stamp.querySelector("[data-stamp-dots]")).toHaveClass("dots-join");
+    expect(within(card).getByRole("img").parentElement?.parentElement).toHaveClass("opacity-15", "stamp-dim");
     // The code keeps its contrast (dimmed, it would fail WCAG AA).
     expect(within(card).getByText("BPT7-7P6W").className).not.toMatch(/opacity/);
   });

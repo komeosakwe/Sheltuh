@@ -172,6 +172,34 @@ function renderPattern(poster: EventPoster) {
   }
 }
 
+/**
+ * The scene word poster (docs/design/motion.md, "Poster fallback"; the owner's pick, 31 Dec 2026): the event's category
+ * in Bootzy, repeated on three lines that are cropped by the frame, the brand's typographic repetition. In the poster's
+ * own colourway (assignPoster: the brand's colours only). Decorative, like every pattern; never a number.
+ */
+function renderSceneWord(poster: EventPoster, scene: string) {
+  const word = scene.toLocaleUpperCase("en-AU");
+  // A scene of two words ("POP UPS") is kept whole between its repeats: "POP UPS · POP UPS", not "POP UPS POP UPS".
+  const gap = word.includes(" ") ? " · " : " ";
+  const line = `${word}${gap}`.repeat(5);
+  return (
+    <svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" data-art-scene="" className="absolute inset-0 h-full w-full">
+      {[0, 1, 2].map((i) => (
+        <text
+          key={i}
+          x={-14 - i * 26}
+          y={30 + i * 34}
+          fontSize="38"
+          fill={poster.primary}
+          style={{ fontFamily: "var(--face-display)", letterSpacing: "var(--display-tracking)" }}
+        >
+          {line}
+        </text>
+      ))}
+    </svg>
+  );
+}
+
 /** `fit="auto"`: how many times wider than the image a box must be before the image is contained, not cropped. */
 const FAR_STRIP = 1.3;
 /** At least this many times as tall as it is wide, an image is a portrait poster (`auto` and `poster`). */
@@ -210,6 +238,7 @@ export default function EventArt({
   fit = "cover",
   sizes,
   alt = "",
+  scene,
 }: {
   poster: EventPoster;
   title: string;
@@ -269,6 +298,11 @@ export default function EventArt({
    * layout. Without it the photo is used as it is.
    */
   sizes?: string;
+  /**
+   * The event's scene (its category's label, "Music"): with no photo, the poster is that word repeated in Bootzy
+   * rather than a pattern. Left out (an organiser's cover, a host's own art), the pattern.
+   */
+  scene?: string;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [containedUrl, setContainedUrl] = useState<string | null>(null);
@@ -299,6 +333,8 @@ export default function EventArt({
   // The script itself is only in the server's HTML (and the render that takes it over): rendered in the browser it
   // would never run, and React says so.
   const fromServer = useSyncExternalStore(neverChanges, notFromServer, isFromServer);
+  /** A lazy photo may fade in as it lands; the page's main photo (and any `when-shown` one) and the push-in never do. */
+  const fades = !priority && !motion;
 
   // The decision is React's from here on: in the same commit that draws it, so nothing flickers.
   useLayoutEffect(() => {
@@ -396,6 +432,10 @@ export default function EventArt({
           // photo reads 0 while the page is about 1px wide (a full-page screenshot, a
           // view not yet sized). decode() rejects only for a photo that can't be shown.
           ref={(img) => {
+            // A photo still on its way once the page is up fades in over the grey box when it lands (docs/design/
+            // motion.md, "Late photo"; app/globals.css). Never the page's main photo (priority: the LCP, painted as
+            // soon as it arrives), nor one with the push-in. Marked by script only, so without it nothing is hidden.
+            if (img && fades && !img.complete && !img.hasAttribute("data-art-fade")) img.setAttribute("data-art-wait", "");
             if (!img || !img.complete || !img.currentSrc) return;
             if (img.naturalWidth > 0) {
               fitLoaded(img);
@@ -408,13 +448,22 @@ export default function EventArt({
             });
           }}
           onError={() => setFailedUrl(imageUrl ?? null)}
-          onLoad={(event) => fitLoaded(event.currentTarget)}
+          onLoad={(event) => {
+            const img = event.currentTarget;
+            if (img.hasAttribute("data-art-wait")) {
+              img.removeAttribute("data-art-wait");
+              img.setAttribute("data-art-fade", "");
+            }
+            fitLoaded(img);
+          }}
           style={contain ? undefined : { objectPosition: position }}
           className={`absolute inset-0 h-full w-full ${contain ? "object-contain" : "object-cover"} ${motion ? "ken-burns" : ""} ${imgClassName ?? ""}`.replace(/\s+/g, " ").trim()}
         />
       ) : null}
       {showImage && photo && early && fromServer && <script dangerouslySetInnerHTML={{ __html: EARLY_FIT_SCRIPT }} />}
-      {showImage && photo ? null : (
+      {showImage && photo ? null : scene ? (
+        renderSceneWord(poster, scene)
+      ) : (
       <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
         <text
           x="50"

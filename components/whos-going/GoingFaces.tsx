@@ -29,6 +29,7 @@ export default function GoingFaces({
   youName,
   getToken,
   max = FACES_MAX,
+  arriving = false,
 }: {
   attendees: GoingAttendee[];
   /** The viewer's display name when they're going. */
@@ -37,6 +38,12 @@ export default function GoingFaces({
   getToken?: GetToken;
   /** At most this many faces, the viewer's own included (facesShown). */
   max?: number;
+  /**
+   * The viewer has just said they're going (not: was already going when it loaded): their square slides in at the
+   * front and the others move along one place (docs/design/motion.md, "I'm going"; reduced motion: their square fades
+   * in, nothing moves).
+   */
+  arriving?: boolean;
 }) {
   const others = attendees.slice(0, Math.max(0, youName !== undefined ? max - 1 : max));
   if (others.length === 0 && youName === undefined) return null;
@@ -45,13 +52,14 @@ export default function GoingFaces({
   return (
     <span data-going-faces="" className="flex shrink-0">
       {youName !== undefined && (
-        <span aria-hidden="true" className={`flex ${ring}`}>
+        <span aria-hidden="true" data-going-you="" className={`flex ${ring} ${arriving ? "going-you-in" : ""}`.trim()}>
           <InitialsAvatar name={youName} you size="md" shape="square" />
         </span>
       )}
       {others.map((attendee, index) => {
         const overlap = index > 0 || youName !== undefined ? "-ml-1" : "";
-        const className = `relative flex ${ring} ${overlap}`.trim();
+        const shift = arriving && youName !== undefined ? "going-shift" : "";
+        const className = `relative flex ${ring} ${overlap} ${shift}`.replace(/\s+/g, " ").trim();
         const avatar = (
           <MemberAvatar
             name={attendee.displayName}
@@ -86,6 +94,16 @@ export default function GoingFaces({
 export function facesShown(attendees: GoingAttendee[], youName: string | undefined, max = FACES_MAX): number {
   const you = youName !== undefined ? 1 : 0;
   return Math.min(max, you + attendees.length);
+}
+
+/**
+ * Whether the row of squares got wider when the viewer joined (one more face, past `tiles` squares of filler), so
+ * what's beside it (the count) moves along with the faces. `tiles`: the row's filler (GOING_TILES), 0 for none.
+ */
+export function stackGrew(attendees: GoingAttendee[], tiles: number, max = FACES_MAX): boolean {
+  const before = Math.max(facesShown(attendees, undefined, max), tiles);
+  const after = Math.max(facesShown(attendees, "", max), tiles);
+  return after > before;
 }
 
 /**

@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import EventBrowser from "@/components/EventBrowser";
 import FeedLoading from "@/components/FeedLoading";
-import { useLoadingProgress } from "@/components/ui/ProgressLoader";
 import LiveEventFeed from "@/components/LiveEventFeed";
 import { isApiConfigured } from "@/lib/api/client";
 import { isEventInCity, type CitySlug } from "@/lib/cities";
@@ -60,7 +59,6 @@ function DemoEventFeed({
   // The server's copy is the whole sample feed already: nothing left to load.
   const [events, setEvents] = useState<SheltuhEvent[] | null>(initial?.events ?? null);
   const [summary, setSummary] = useState("");
-  const progress = useLoadingProgress(events === null);
 
   const nearMode = near !== undefined;
   const fromServer = initial !== undefined;
@@ -83,12 +81,12 @@ function DemoEventFeed({
     <div className="flex flex-col gap-4 sm:gap-6">
       {/* Always mounted: screen readers announce text that changes inside a live region,
           not one that appears already holding its text. It says the load's start, then its
-          result (the browser's summary, also on every filter change). The loader shows the progress. */}
+          result (the browser's summary, also on every filter change). The skeleton shows the wait. */}
       <p role="status" className="sr-only">
-        {events === null ? "Loading events…" : progress.visible ? "" : summary}
+        {events === null ? "Loading events…" : summary}
       </p>
-      {progress.visible && <FeedLoading percent={progress.percent} done={progress.done} />}
-      {events !== null && !progress.visible && (
+      {events === null && <FeedLoading />}
+      {events !== null && (
         <EventBrowser
           events={events}
           categories={categories}

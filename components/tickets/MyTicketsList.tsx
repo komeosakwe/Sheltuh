@@ -396,9 +396,10 @@ function TicketLists({
   const total = counts.upcoming + counts.past;
   if (total === 0 && items.length === 0 && !more?.section) {
     return (
-      <div className="flex flex-col items-start gap-4">
-        <div className="flex flex-col gap-1">
-          <p tabIndex={-1} data-my-tickets-focus="" className="body-m outline-offset-2">
+      // As EmptyState's voice: a rule, then a Bootzy statement with no mark (docs/design/motion.md, "Empty states").
+      <div data-empty-voice="" className="flex flex-col items-start gap-6 border-t border-foreground py-12">
+        <div className="flex flex-col gap-3">
+          <p tabIndex={-1} data-my-tickets-focus="" className="display-m text-balance outline-offset-2">
             No tickets yet.
           </p>
           {!demo && <p className="body-s text-muted">Tickets bought with another email address aren&rsquo;t listed here.</p>}

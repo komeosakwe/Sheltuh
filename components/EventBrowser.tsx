@@ -126,7 +126,8 @@ export default function EventBrowser({
 
       {filteredEvents.length === 0 ? (
         <EmptyState
-          title="No events match your filters"
+          voice
+          title="No events match your filters."
           action={<Button onClick={resetFilters}>Reset filters</Button>}
         />
       ) : near ? (

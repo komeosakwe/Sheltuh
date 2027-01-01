@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Suspense } from "react";
+import { Suspense, type CSSProperties } from "react";
 import AccountLoadFailed from "@/components/auth/AccountLoadFailed";
 import PointerFocus from "@/components/a11y/PointerFocus";
 import AnalyticsIdentity from "@/components/analytics/AnalyticsIdentity";
@@ -70,6 +70,9 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+/** See the <html> below. */
+const ROOT_TRANSITION: CSSProperties = { viewTransitionName: "root" };
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   const googleTagId = configuredGoogleTagId();
   return (
@@ -81,6 +84,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en-AU"
       data-scroll-behavior="smooth"
       className={`${bootzy.variable} ${instrument.variable} ${plexMono.variable} h-full`}
+      // The page itself takes part in a view transition (the browser's own default for the root, set here so React
+      // keeps it): "card to event page" slides it in (components/events/EventPageTransition.tsx; app/globals.css).
+      style={ROOT_TRANSITION}
       suppressHydrationWarning
     >
       <head>
