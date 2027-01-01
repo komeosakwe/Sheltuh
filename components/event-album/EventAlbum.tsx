@@ -1,19 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
 import InlineReauth from "@/components/auth/InlineReauth";
 import ChatMenu, { type ChatMenuItem } from "@/components/event-chat/ChatMenu";
 import { EyeIcon, FlagIcon, HideIcon, MoreIcon, PlusIcon, TrashIcon } from "@/components/event-chat/ChatIcons";
 import { SESSION_ENDED, type StepResult } from "@/components/event-chat/ChatSteps";
 import { goneFor, goneWords } from "@/components/event-chat/chat-outcomes";
 import { browserOffline } from "@/components/event-chat/feed-errors";
-import { CHAT_TEXT_BUTTON_CLASS, errorCode, eventChatHref } from "@/components/event-chat/shared";
-import { isSessionExpired, THREAD_ACTION_CLASS } from "@/components/messages/shared";
+import { CHAT_TEXT_BUTTON_CLASS, eventChatHref } from "@/components/event-chat/shared";
+import { THREAD_ACTION_CLASS } from "@/components/messages/shared";
 import BackLink from "@/components/ui/BackLink";
 import { Button, buttonClass, ButtonLink } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
-import { ApiError, type GetToken } from "@/lib/api/client";
+import type { GetToken } from "@/lib/api/client";
 import {
   addAlbumPhoto,
   createAlbumUpload,
@@ -27,42 +27,32 @@ import {
   unhideAlbumPhoto,
 } from "@/lib/api/event-album";
 import { getEventChat } from "@/lib/api/event-chat";
+import { blockMember } from "@/lib/api/messages";
 import { getPublicEventBySlug } from "@/lib/api/public-events";
-import type { EventAlbumPage, EventAlbumSummary, EventChatState, EventPhoto, PhotoReportReason } from "@/lib/api/types";
+import type { EventChatState, EventAlbumSummary, EventPhoto, PhotoReportReason } from "@/lib/api/types";
 import { useAccountOwner } from "@/lib/auth/useAccountOwner";
-import { EVENT_ALBUM_UPLOAD_TYPES } from "@/lib/event-album-rules";
+import { ALBUM_FEED_WORDS, ALBUM_POLL_MS, AlbumFeed, EMPTY_ALBUM_FEED_SNAPSHOT, type AlbumFeedSnapshot } from "@/lib/event-album-feed";
+import { albumFailureText, albumGoneWords, albumLoadOutcome } from "@/lib/event-album-failures";
+import { EVENT_ALBUM_UPLOAD_TYPES, eventAlbumReportHidesAtOnce } from "@/lib/event-album-rules";
+import { ALBUM_UPLOAD_WORDS, AlbumUploadQueue, EMPTY_ALBUM_UPLOADS, type AlbumUploadSnapshot } from "@/lib/event-album-upload-queue";
 import { formatEventDateShort } from "@/lib/format";
 import { PLATFORM_TIME_ZONE } from "@/lib/time-zones";
 import { useVisibleInterval } from "@/lib/use-visible-interval";
+import { albumErrorText, albumFailure } from "./album-errors";
 import AlbumGrid from "./AlbumGrid";
-import {
-  SESSION_ACTION,
-  actionText,
-  albumGoneWords,
-  albumLoadFailure,
-  albumNotice,
-  albumShown,
-  canAdd,
-  emptyLine,
-  noRoomText,
-  overLimitText,
-  photosText,
-  pickLimit,
-} from "./album-words";
+import { albumNotice, albumShown, canAdd, emptyLine, noRoomText, overLimitText, photosText, pickLimit } from "./album-words";
 import Lightbox from "./Lightbox";
-import PhotoSteps, { hidesAtOnce, type PhotoStep, type PhotoStepHandlers } from "./PhotoSteps";
+import PhotoSteps, { type PhotoStep, type PhotoStepHandlers } from "./PhotoSteps";
 import ReviewDialog, { type PickedPhoto } from "./ReviewDialog";
-import { shrinkPhoto } from "./shrink-photo";
-import { AlbumUploadQueue, EMPTY_UPLOADS } from "./upload-queue";
+import { photoPreview, preparePhoto } from "./shrink-photo";
 import Uploads from "./Uploads";
 
-/** New photos and removals are read this often while the album is on screen. */
-export const ALBUM_POLL_MS = 60_000;
+export { ALBUM_POLL_MS };
+
 /** "12 photos added" stays this long, then the tray folds away. */
 const DONE_SHOWN_MS = 4000;
 /** What the file picker offers: the album's types, plus HEIC (refused with its own reason where it can't be opened). */
 const PICKER_ACCEPT = [...EVENT_ALBUM_UPLOAD_TYPES, "image/heic", "image/heif"].join(",");
-const REPORT_FAILED = "Couldn’t send the report. Try again.";
 
 interface AlbumEvent {
   slug: string;
@@ -79,37 +69,34 @@ type View =
   | { status: "outside"; state: EventChatState; summary: EventAlbumSummary }
   | { status: "ready"; state: EventChatState };
 
-interface Album {
-  photos: EventPhoto[];
-  summary: EventAlbumSummary;
-  hasMore: boolean;
-  nextAfter?: number;
-  serverTime: string;
+/** Where focus goes once the next render has committed. */
+type Focus = "heading" | "tray" | "add" | "counter" | "photo-options" | { photoId: string } | { element: HTMLElement };
+
+/** What the feed tells the page, set afresh each render (so it sees the current state). */
+interface FeedEvents {
+  onGone: () => void;
 }
 
-type Focus = "heading" | "tray" | { photoId: string } | { element: HTMLElement } | "counter";
-
-const newestFirst = (a: EventPhoto, b: EventPhoto) => b.seq - a.seq;
-
-function merge(current: readonly EventPhoto[], added: readonly EventPhoto[]): EventPhoto[] {
-  const byId = new Map(current.map((p) => [p.photoId, p]));
-  for (const photo of added) byId.set(photo.photoId, photo);
-  return [...byId.values()].sort(newestFirst);
-}
+const noFeed = () => () => undefined;
+const noSnapshot = (): AlbumFeedSnapshot => EMPTY_ALBUM_FEED_SNAPSHOT;
+const noUploads = (): AlbumUploadSnapshot<File> => EMPTY_ALBUM_UPLOADS;
 
 /**
  * An event's photos (docs/design/event-chat.md §5.9 to §5.14; the API is lib/api/event-album.ts, "Event album" in
  * docs/architecture.md). Reads the chat's state (who they are in it, the album's summary) and the event (its title and
- * time zone), then the newest 60 photos, and every minute while the page is visible the ones added since and the ones
- * removed (a host keeps the ones they hid here, marked). Older pages load from a button (and by themselves as it
- * scrolls into view). Someone not in the chat is sent to join it; an album that's off, deleted or not there says so.
+ * time zone), then the album through the shared feed (lib/event-album-feed.ts: the newest 60, then every minute while
+ * the page is visible the ones added since and the ones removed, links kept fresh; a host keeps hidden photos,
+ * marked). Older pages load from a button (and by themselves as it scrolls into view); a failure says so with Try
+ * again. Someone not in the chat is sent to join it; an album that's off, deleted or not there says so.
  *
  * Adding photos: the picker (at most 10, and what's left of the member's 30 and the album's 1,000), a review with
- * optional captions, then the tray (AlbumUploadQueue: shrunk in the browser, two at a time, per-photo retry). The
- * viewer (Lightbox) pages through what's loaded (loading more at the end), with Download, and Photo options: Report,
+ * optional captions, then the tray (the shared AlbumUploadQueue: shrunk in the browser, two at a time, per-photo
+ * retry from where it got to; the page asks before it's closed while photos are going). The viewer (Lightbox) pages
+ * through what's loaded (loading more at the end), with Download, and Photo options: Report (then Block who added it),
  * the host's Hide and Unhide, Delete for your own. The host's "Photos on" is in Album options (and the chat's
- * settings). Announcements go to the page's one polite and one alert region, or the viewer's own while it's open (the
- * page is inert under it).
+ * settings). Failures are read by the shared classifier (album-errors.ts). Announcements go to the page's one polite
+ * and one alert region, or the viewer's own while it's open (the page is inert under it); the connection line is a
+ * polite status of its own.
  */
 export default function EventAlbum({
   eventId,
@@ -128,22 +115,16 @@ export default function EventAlbum({
   const view: View = result?.attempt === attempt ? result.view : { status: "loading" };
   const [event, setEvent] = useState<AlbumEvent | null>(null);
   const timeZone = event?.timeZone ?? PLATFORM_TIME_ZONE;
-  const [album, setAlbum] = useState<Album | null>(null);
   const { owner } = useAccountOwner();
 
-  const [moreBusy, setMoreBusy] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
-  const [pollProblem, setPollProblem] = useState<"unreachable" | "session" | null>(null);
-  const [offline, setOffline] = useState(browserOffline);
+  const [feed, setFeed] = useState<AlbumFeed | null>(null);
+  const snap = useSyncExternalStore(feed?.subscribe ?? noFeed, feed?.getSnapshot ?? noSnapshot, noSnapshot);
+
   const [viewer, setViewer] = useState<{ photoId: string; index: number } | null>(null);
   const [step, setStep] = useState<PhotoStep | null>(null);
   const [picked, setPicked] = useState<PickedPhoto[]>([]);
   const [pickNotice, setPickNotice] = useState<string | null>(null);
   const [noRoom, setNoRoom] = useState<string | null>(null);
-  /** Photos this host hid here: a poll's removals list them, but they stay on the host's screen, marked. */
-  const [hidHere, setHidHere] = useState<ReadonlySet<string>>(new Set());
-  /** Photos the host learned Sheltüh hid (Unhide said `hidden_by_sheltuh`). */
-  const [sheltuhHidden, setSheltuhHidden] = useState<ReadonlySet<string>>(new Set());
   const [announcement, setAnnouncement] = useState({ text: "", n: 0 });
   const [alert, setAlertState] = useState({ text: "", n: 0 });
   const announce = useCallback((text: string) => setAnnouncement((c) => ({ text, n: c.n + 1 })), []);
@@ -155,6 +136,7 @@ export default function EventAlbum({
   const gridRef = useRef<HTMLUListElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
+  const counterRef = useRef<HTMLParagraphElement>(null);
   const pendingFocus = useRef<Focus | null>(null);
   /** The tile the viewer was opened from, for focus to go back to. */
   const viewerOrigin = useRef<string | null>(null);
@@ -163,28 +145,46 @@ export default function EventAlbum({
   /** A photo reported in a way that hides it (for a member): it leaves once the done step closes. */
   const leavesOnClose = useRef<string | null>(null);
   const reviewAdded = useRef(false);
-  const albumRef = useRef<Album | null>(null);
-  const generation = useRef(0);
   const openedInitial = useRef(false);
+  const feedRef = useRef<AlbumFeed | null>(null);
+  const events = useRef<FeedEvents | null>(null);
+  /** The review's little pictures this page still owns (revoked when it goes; the tray's are the queue's). */
+  const previewUrls = useRef(new Set<string>());
+  const pickedRef = useRef<PickedPhoto[]>([]);
+
+  useLayoutEffect(() => {
+    feedRef.current = feed;
+    pickedRef.current = picked;
+  });
+
+  useEffect(() => () => feed?.dispose(), [feed]);
 
   useEffect(() => {
-    albumRef.current = album;
+    const urls = previewUrls.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    events.current = { onGone: () => setAttempt((n) => n + 1) };
   });
 
   // The uploads, kept across renders; stopped when the page goes.
   const [queue] = useState(
     () =>
-      new AlbumUploadQueue({
-        prepare: (file) => shrinkPhoto(file),
+      new AlbumUploadQueue<File, Blob>({
+        prepare: preparePhoto,
         createUpload: (input) => createAlbumUpload(eventId, input, getToken),
-        put: (upload, blob, options) => putAlbumUploadWithProgress(upload, blob, options),
-        add: (input) => addAlbumPhoto(eventId, input, getToken),
-        preview: (file) => (typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null),
+        put: (upload, photo, options) => putAlbumUploadWithProgress(upload, photo.body, options),
+        claim: (input) => addAlbumPhoto(eventId, input, getToken),
+        classify: (err) => albumFailure(err, "upload"),
         release: (url) => URL.revokeObjectURL(url),
         newId: () => crypto.randomUUID(),
       }),
   );
-  const uploads = useSyncExternalStore(queue.subscribe, queue.getSnapshot, () => EMPTY_UPLOADS);
+  const uploads = useSyncExternalStore(queue.subscribe, queue.getSnapshot, noUploads);
   useEffect(() => {
     queue.reopen();
     return () => queue.dispose();
@@ -193,26 +193,7 @@ export default function EventAlbum({
   // What the uploads tell the page, set afresh each render (so it sees the current state).
   useEffect(() => {
     queue.listen({
-      onAdded(photo) {
-        setAlbum((current) => {
-          if (!current) return current;
-          const isNew = !current.photos.some((p) => p.photoId === photo.photoId);
-          const s = current.summary;
-          return {
-            ...current,
-            photos: merge(current.photos, [photo]),
-            summary: isNew
-              ? {
-                  ...s,
-                  photoCount: (s.photoCount ?? 0) + 1,
-                  yourPhotoCount: s.yourPhotoCount + 1,
-                  uploadsLeft: Math.max(0, s.uploadsLeft - 1),
-                  canUpload: s.canUpload && s.uploadsLeft - 1 > 0,
-                }
-              : s,
-          };
-        });
-      },
+      onAdded: (photo) => feedRef.current?.added(photo),
       onFinished({ added, failed }) {
         if (failed > 0) sayAlert(`${failed} couldn’t be added.`);
         else if (added > 0) announce(`${photosText(added)} added.`);
@@ -220,21 +201,57 @@ export default function EventAlbum({
     });
   });
 
-  // "12 photos added" folds away after 4 s; failures stay until they're dealt with.
+  // "12 photos added" folds away after 4 s (focus in it goes to Add photos); failures stay until they're dealt with.
   useEffect(() => {
     if (uploads.running || uploads.items.length === 0 || uploads.failed > 0) return;
-    const timer = setTimeout(() => queue.clear(), DONE_SHOWN_MS);
+    const timer = setTimeout(() => {
+      if (trayRef.current?.contains(document.activeElement)) pendingFocus.current = "add";
+      queue.clear();
+    }, DONE_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [uploads, queue]);
+
+  // Closing the page while photos are going asks first (they'd stop).
+  useEffect(() => {
+    if (!uploads.running) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      // Older browsers need a value set to ask.
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [uploads.running]);
 
   useEffect(() => {
     if (event) document.title = `${event.title} photos — Messages — Sheltüh`;
   }, [event]);
 
+  /** A member's feed, its first page loaded. */
+  const openFeed = useCallback(
+    async (state: EventChatState, summary: EventAlbumSummary): Promise<AlbumFeed> => {
+      const next = new AlbumFeed({
+        api: { getPage: (page) => getEventAlbum(eventId, getToken, page) },
+        classify: (err) => albumFailure(err, "read"),
+        isOnline: () => !browserOffline(),
+        isHost: state.me.isHost,
+        summary,
+        onGone: () => events.current?.onGone(),
+      });
+      try {
+        await next.load();
+      } catch (err) {
+        next.dispose();
+        throw err;
+      }
+      return next;
+    },
+    [eventId, getToken],
+  );
+
   // First load (and Try again).
   useEffect(() => {
     let cancelled = false;
-    generation.current += 1;
     const eventRead = slug
       ? getPublicEventBySlug(slug).then(
           (e): AlbumEvent | null =>
@@ -244,7 +261,7 @@ export default function EventAlbum({
         )
       : Promise.resolve(null);
 
-    async function load(): Promise<{ view: View; album?: Album }> {
+    async function load(): Promise<{ view: View; feed?: AlbumFeed }> {
       const state = await getEventChat(eventId, getToken);
       const zone = (await eventRead)?.timeZone ?? PLATFORM_TIME_ZONE;
       if (!albumShown(state.album)) return { view: { status: "gone", ...albumGoneWords("paused"), state } };
@@ -255,19 +272,22 @@ export default function EventAlbum({
       }
       if (!state.me.member) return { view: { status: "outside", state, summary: state.album } };
       if (!state.album.enabled && !state.me.isHost) return { view: { status: "gone", ...albumGoneWords("off"), state } };
-      const page = await getEventAlbum(eventId, getToken);
-      return { view: { status: "ready", state }, album: albumFrom(page, page.album ?? state.album) };
+      return { view: { status: "ready", state }, feed: await openFeed(state, state.album) };
     }
 
     Promise.all([load(), eventRead]).then(
       ([next, info]) => {
-        if (cancelled) return;
+        if (cancelled) {
+          next.feed?.dispose();
+          return;
+        }
         setEvent(info);
-        setAlbum(next.album ?? null);
+        setFeed(next.feed ?? null);
         setResult({ attempt, view: next.view });
         pendingFocus.current ??= "heading";
         // `?photo=`: the viewer opens on it, once, if it's on the first page.
-        const index = next.album && initialPhotoId && !openedInitial.current ? next.album.photos.findIndex((p) => p.photoId === initialPhotoId) : -1;
+        const photos = next.feed?.getSnapshot().photos ?? [];
+        const index = initialPhotoId && !openedInitial.current ? photos.findIndex((p) => p.photoId === initialPhotoId) : -1;
         if (index >= 0 && initialPhotoId) {
           openedInitial.current = true;
           viewerOrigin.current = initialPhotoId;
@@ -276,18 +296,16 @@ export default function EventAlbum({
       },
       (err: unknown) => {
         if (cancelled) return;
-        const failure = albumLoadFailure(err);
-        setResult({
-          attempt,
-          view: failure.status === "gone" ? { status: "gone", ...albumGoneWords(failure.reason) } : failure,
-        });
+        setFeed(null);
+        const outcome = albumLoadOutcome(albumFailure(err, "read"));
+        setResult({ attempt, view: outcome.status === "gone" ? { status: "gone", ...albumGoneWords(outcome.reason) } : outcome });
         pendingFocus.current ??= "heading";
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [eventId, slug, getToken, attempt, initialPhotoId]);
+  }, [eventId, slug, getToken, attempt, initialPhotoId, openFeed]);
 
   // Focus once the render that needs it has committed.
   useEffect(() => {
@@ -296,8 +314,11 @@ export default function EventAlbum({
     let target: HTMLElement | null = null;
     if (focus === "heading") target = headingRef.current;
     else if (focus === "tray") target = trayRef.current ?? addButtonRef.current ?? headingRef.current;
-    else if (focus === "counter") target = null;
-    else if ("element" in focus) target = focus.element.isConnected ? focus.element : headingRef.current;
+    else if (focus === "add") target = addButtonRef.current ?? headingRef.current;
+    else if (focus === "counter") target = counterRef.current ?? headingRef.current;
+    else if (focus === "photo-options") {
+      target = counterRef.current?.closest("dialog")?.querySelector<HTMLElement>("[data-photo-options]") ?? counterRef.current ?? headingRef.current;
+    } else if ("element" in focus) target = focus.element.isConnected ? focus.element : headingRef.current;
     else target = gridRef.current?.querySelector<HTMLElement>(`[data-photo-id="${CSS.escape(focus.photoId)}"]`) ?? headingRef.current;
     if (target) {
       pendingFocus.current = null;
@@ -307,7 +328,11 @@ export default function EventAlbum({
 
   // Online and offline.
   useEffect(() => {
-    const sync = () => setOffline(browserOffline());
+    const sync = () => {
+      const online = !browserOffline();
+      feedRef.current?.setOnline(online);
+      if (online) void feedRef.current?.poll();
+    };
     window.addEventListener("online", sync);
     window.addEventListener("offline", sync);
     return () => {
@@ -316,93 +341,47 @@ export default function EventAlbum({
     };
   }, []);
 
-  const ready = view.status === "ready" && album !== null;
+  const summary = snap.summary;
+  const ready = view.status === "ready" && feed !== null && snap.loaded && summary !== null;
 
-  /** Reads the newest page again from scratch (a `reload`, or a `since` that's too old). */
-  const reloadNewest = useCallback(async () => {
-    const page = await getEventAlbum(eventId, getToken);
-    setAlbum((current) => (current ? albumFrom(page, page.album ?? current.summary) : current));
-  }, [eventId, getToken]);
+  // New photos, removals and fresh links, while the page is visible.
+  useVisibleInterval(() => feed?.poll(), ALBUM_POLL_MS, { enabled: ready && !snap.offline && !snap.sessionExpired });
 
-  // New photos and removals, while the page is visible.
-  const poll = useCallback(async () => {
-    const current = albumRef.current;
-    if (!current || pollProblem === "session") return;
-    const gen = generation.current;
-    try {
-      let page: EventAlbumPage = await getEventAlbum(eventId, getToken, { after: current.nextAfter ?? 0, since: current.serverTime });
-      if (page.reload) {
-        await reloadNewest();
-        setPollProblem(null);
-        return;
-      }
-      const added = [...page.items];
-      // More added than one page holds: read on now.
-      while (page.hasMore && page.nextAfter !== undefined) {
-        page = await getEventAlbum(eventId, getToken, { after: page.nextAfter });
-        added.push(...page.items);
-      }
-      if (gen !== generation.current) return;
-      const removed = new Set(page.removedSince.length > 0 ? page.removedSince : []);
-      setAlbum((a) => {
-        if (!a) return a;
-        const kept = merge(a.photos, added).filter((p) => !removed.has(p.photoId) || hidHere.has(p.photoId));
-        return { ...a, photos: kept, nextAfter: page.nextAfter ?? a.nextAfter, serverTime: page.serverTime };
-      });
-      setPollProblem(null);
-    } catch (err) {
-      if (gen !== generation.current) return;
-      if (isSessionExpired(err)) setPollProblem("session");
-      else if (err instanceof ApiError && err.status === 400 && errorCode(err) === "since_out_of_range") await reloadNewest().catch(() => undefined);
-      else if (err instanceof ApiError && (err.status === 404 || err.status === 409 || err.status === 403)) setAttempt((n) => n + 1);
-      else setPollProblem("unreachable");
-    }
-  }, [eventId, getToken, hidHere, pollProblem, reloadNewest]);
-  useVisibleInterval(poll, ALBUM_POLL_MS, { enabled: ready && !offline });
-
-  // Older photos.
+  // Older photos: `focusFirst` (the button) puts focus on the first new one and says how many.
   const loadMore = useCallback(
     async (focusFirst: boolean): Promise<EventPhoto[] | null> => {
-      const current = albumRef.current;
-      const last = current?.photos.at(-1);
-      if (!current || !current.hasMore || !last || moreBusy) return null;
-      setMoreBusy(true);
-      setMoreError(null);
-      try {
-        const page = await getEventAlbum(eventId, getToken, { before: last.seq });
-        setAlbum((a) => (a ? { ...a, photos: merge(a.photos, page.items), hasMore: page.hasMore } : a));
-        if (focusFirst && page.items[0]) pendingFocus.current = { photoId: page.items[0].photoId };
-        if (focusFirst) announce(page.items.length === 0 ? "No more photos." : `${photosText(page.items.length)} more loaded.`);
-        return page.items;
-      } catch (err) {
-        setMoreError(isSessionExpired(err) ? SESSION_ACTION : "Couldn’t load more photos.");
-        return null;
-      } finally {
-        setMoreBusy(false);
+      const current = feedRef.current;
+      if (!current) return null;
+      const added = await current.loadOlder();
+      if (added && focusFirst) {
+        if (added[0]) pendingFocus.current = { photoId: added[0].photoId };
+        announce(added.length === 0 ? "No more photos." : `${photosText(added.length)} more loaded.`);
       }
+      return added;
     },
-    [eventId, getToken, moreBusy, announce],
+    [announce],
   );
 
-  // More load by themselves as the end of the grid scrolls into view.
+  // More load by themselves as the end of the grid scrolls into view (not after a failure: that waits for Try again).
   useEffect(() => {
     const sentinel = moreRef.current;
-    if (!ready || !album?.hasMore || moreBusy || moreError || !sentinel || typeof IntersectionObserver === "undefined") return;
+    if (!ready || !snap.hasMore || snap.loadingOlder || snap.olderFailure || !sentinel || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) void loadMore(false);
     });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [ready, album?.hasMore, moreBusy, moreError, loadMore]);
+  }, [ready, snap.hasMore, snap.loadingOlder, snap.olderFailure, loadMore]);
 
   // ---------------------------------------------------------------------------------------------------------------
   // Adding photos
 
   function startPicking() {
-    if (!album) return;
-    const limit = pickLimit(album.summary);
+    if (!summary) return;
+    const limit = pickLimit(summary);
     if (limit === 0) {
-      const words = noRoomText(album.summary);
+      // Shown, and said once as an alert (the line itself isn't live, so it isn't said twice).
+      const words = noRoomText(summary);
       setNoRoom(words);
       sayAlert(words);
       return;
@@ -411,40 +390,49 @@ export default function EventAlbum({
     inputRef.current?.click();
   }
 
-  function onPicked(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.currentTarget.files ?? []);
-    event.currentTarget.value = "";
-    if (!album || files.length === 0) return;
-    const limit = pickLimit(album.summary);
+  function releasePreview(url: string | null) {
+    if (!url) return;
+    URL.revokeObjectURL(url);
+    previewUrls.current.delete(url);
+  }
+
+  function onPicked(e: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.currentTarget.files ?? []);
+    e.currentTarget.value = "";
+    if (!summary || files.length === 0) return;
+    const limit = pickLimit(summary);
     const kept = files.slice(0, limit);
     setPickNotice(files.length > limit ? overLimitText(limit) : null);
     reviewAdded.current = false;
-    setPicked(
-      kept.map((file) => ({
-        key: crypto.randomUUID(),
-        file,
-        preview: typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null,
-        caption: "",
-      })),
-    );
-  }
-
-  function releasePicked(photos: readonly PickedPhoto[]) {
-    for (const photo of photos) if (photo.preview) URL.revokeObjectURL(photo.preview);
+    const list = kept.map((file) => ({ key: crypto.randomUUID(), file, preview: null, caption: "" }));
+    setPicked(list);
+    // Small pictures for the rows, made one by one after the sheet opens (never the full originals).
+    for (const photo of list) {
+      void photoPreview(photo.file).then((url) => {
+        if (!url) return;
+        if (!pickedRef.current.some((p) => p.key === photo.key)) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        previewUrls.current.add(url);
+        setPicked((current) => current.map((p) => (p.key === photo.key ? { ...p, preview: url } : p)));
+      });
+    }
   }
 
   function closeReview() {
     if (picked.length === 0) return;
-    releasePicked(picked);
+    for (const photo of picked) releasePreview(photo.preview);
     setPicked([]);
     setPickNotice(null);
-    if (!reviewAdded.current) pendingFocus.current = { element: addButtonRef.current ?? document.body };
+    if (!reviewAdded.current) pendingFocus.current = "add";
   }
 
   function addPicked() {
-    const batch = picked.map((p) => ({ file: p.file, caption: p.caption }));
+    const batch = picked.map((p) => ({ file: p.file, name: p.file.name, caption: p.caption, preview: p.preview }));
+    // The tray owns their pictures now (the queue releases them).
+    for (const photo of picked) if (photo.preview) previewUrls.current.delete(photo.preview);
     reviewAdded.current = true;
-    releasePicked(picked);
     setPicked([]);
     setPickNotice(null);
     queue.start(batch);
@@ -452,14 +440,22 @@ export default function EventAlbum({
     pendingFocus.current = "tray";
   }
 
+  function cancelUploads() {
+    const { finishing } = queue.cancel();
+    announce(finishing > 0 ? ALBUM_UPLOAD_WORDS.finishing(finishing) : ALBUM_UPLOAD_WORDS.cancelled);
+    // Cancel goes with the photos it stopped: focus moves to what's left of the tray, else Add photos.
+    pendingFocus.current = queue.getSnapshot().items.length > 0 ? "tray" : "add";
+  }
+
   // ---------------------------------------------------------------------------------------------------------------
   // The viewer
 
-  const photos = album?.photos ?? [];
-  const total = Math.max(album?.summary.photoCount ?? 0, photos.length);
+  const photos = snap.photos;
+  const total = Math.max(summary?.photoCount ?? 0, photos.length);
   const viewerIndex = viewer ? photos.findIndex((p) => p.photoId === viewer.photoId) : -1;
   const viewerPhoto = viewerIndex >= 0 ? photos[viewerIndex] : null;
   const position = viewer ? (viewerIndex >= 0 ? viewerIndex : Math.min(viewer.index, Math.max(0, photos.length - 1))) : 0;
+  const isHost = view.status === "ready" ? view.state.me.isHost : false;
 
   function openViewer(photo: EventPhoto) {
     viewerOrigin.current = photo.photoId;
@@ -493,53 +489,25 @@ export default function EventAlbum({
     }
   }
 
-  /** After the open photo left (deleted, or hidden by a report): the next one, else the one before, else close. */
-  function afterRemoval(photoId: string) {
-    if (viewer?.photoId !== photoId) return;
-    const rest = photos.filter((p) => p.photoId !== photoId);
-    const at = Math.min(position, rest.length - 1);
-    if (at < 0) {
+  /**
+   * Before photos leave (deleted, blocked, hidden by a report): the viewer on one of them moves to the next photo
+   * still here, else the one before, with focus on the counter; with none left it closes (focus to the heading).
+   */
+  function beforeRemoval(gone: (photo: EventPhoto) => boolean) {
+    if (!viewer || !viewerPhoto || !gone(viewerPhoto)) return;
+    const rest = photos.filter((p) => !gone(p));
+    const after = photos.slice(position + 1).find((p) => !gone(p));
+    const before = photos.slice(0, position).reverse().find((p) => !gone(p));
+    const target = after ?? before;
+    if (!target) {
       setViewer(null);
       viewerOrigin.current = null;
       pendingFocus.current = "heading";
       return;
     }
-    viewerOrigin.current = rest[at].photoId;
-    setViewer({ photoId: rest[at].photoId, index: at });
-  }
-
-  function dropPhoto(photoId: string, yours: boolean) {
-    afterRemoval(photoId);
-    setAlbum((a) => {
-      if (!a) return a;
-      const s = a.summary;
-      return {
-        ...a,
-        photos: a.photos.filter((p) => p.photoId !== photoId),
-        summary: {
-          ...s,
-          photoCount: s.photoCount === null ? null : Math.max(0, s.photoCount - 1),
-          ...(yours ? { yourPhotoCount: Math.max(0, s.yourPhotoCount - 1), uploadsLeft: s.uploadsLeft + 1 } : {}),
-        },
-      };
-    });
-  }
-
-  function markHidden(photoId: string, hidden: boolean) {
-    setAlbum((a) =>
-      a
-        ? {
-            ...a,
-            photos: a.photos.map((p) => {
-              if (p.photoId !== photoId) return p;
-              if (hidden) return { ...p, hidden: true as const };
-              const shown = { ...p };
-              delete shown.hidden;
-              return shown;
-            }),
-          }
-        : a,
-    );
+    viewerOrigin.current = target.photoId;
+    setViewer({ photoId: target.photoId, index: rest.indexOf(target) });
+    pendingFocus.current = "counter";
   }
 
   async function download(photo: EventPhoto): Promise<string | null> {
@@ -555,12 +523,7 @@ export default function EventAlbum({
       announce("Download started.");
       return null;
     } catch (err) {
-      const text =
-        err instanceof ApiError && err.status === 429
-          ? "You’re looking at photos very often. Try again in a few minutes."
-          : err instanceof ApiError && err.status === 404
-            ? "This photo isn’t available any more."
-            : actionText(err, "Couldn’t download it. Try again.");
+      const text = albumErrorText(err, "download");
       sayAlert(text);
       return text;
     }
@@ -569,37 +532,30 @@ export default function EventAlbum({
   async function hide(photo: EventPhoto) {
     try {
       await hideAlbumPhoto(eventId, photo.photoId, {}, getToken);
-      setHidHere((ids) => new Set(ids).add(photo.photoId));
-      markHidden(photo.photoId, true);
+      feedRef.current?.hidHere(photo.photoId);
       announce("Photo hidden.");
     } catch (err) {
-      sayAlert(actionText(err, "Couldn’t change that. Try again."));
+      sayAlert(albumErrorText(err, "moderate"));
     }
   }
 
   async function unhide(photo: EventPhoto) {
     try {
       await unhideAlbumPhoto(eventId, photo.photoId, {}, getToken);
-      setHidHere((ids) => {
-        const next = new Set(ids);
-        next.delete(photo.photoId);
-        return next;
-      });
-      markHidden(photo.photoId, false);
+      feedRef.current?.unhidHere(photo.photoId);
+      // The Unhide button goes with the mark: focus to Photo options.
+      if (viewer) pendingFocus.current = "photo-options";
       announce("Photo unhidden.");
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        if (errorCode(err) === "hidden_by_sheltuh") setSheltuhHidden((ids) => new Set(ids).add(photo.photoId));
-        sayAlert(err.message);
-      } else sayAlert(actionText(err, "Couldn’t change that. Try again."));
+      const failure = albumFailure(err, "moderate");
+      if (failure.kind === "hidden_by_sheltuh") feedRef.current?.markHiddenBySheltuh(photo.photoId);
+      sayAlert(albumFailureText(failure));
     }
   }
 
-  const isHost = view.status === "ready" ? view.state.me.isHost : false;
-
-  function openStep(next: PhotoStep, opener: HTMLElement | null) {
+  function openStep(nextStep: PhotoStep, opener: HTMLElement | null) {
     stepOpener.current = opener;
-    setStep(next);
+    setStep(nextStep);
   }
 
   function closeStep() {
@@ -607,7 +563,11 @@ export default function EventAlbum({
     setStep(null);
     const leaving = leavesOnClose.current;
     leavesOnClose.current = null;
-    if (leaving) dropPhoto(leaving, false);
+    if (leaving) {
+      beforeRemoval((p) => p.photoId === leaving);
+      feedRef.current?.removeWhere((p) => p.photoId === leaving);
+      if (viewer) return;
+    }
     const opener = stepOpener.current;
     stepOpener.current = null;
     if (opener?.isConnected) pendingFocus.current = { element: opener };
@@ -633,16 +593,13 @@ export default function EventAlbum({
       try {
         await reportAlbumPhoto({ albumPhotoId: photo.photoId, reason, ...(details ? { details } : {}) }, getToken);
       } catch (err) {
-        if (isSessionExpired(err)) return SESSION_ENDED;
-        if (err instanceof ApiError && err.status === 429) return "You’ve sent a lot of reports today. Try again tomorrow.";
-        if (err instanceof ApiError && err.status === 400 && err.fieldErrors?.reason) return "Choose a reason.";
-        if (err instanceof ApiError && err.status === 400 && err.fieldErrors?.details) return err.fieldErrors.details;
-        if (err instanceof ApiError && err.status === 404) return "This photo isn’t available any more.";
-        return REPORT_FAILED;
+        const failure = albumFailure(err, "report");
+        if (failure.kind === "session") return SESSION_ENDED;
+        return albumFailureText(failure);
       }
-      const hidden = hidesAtOnce(reason);
+      const hidden = eventAlbumReportHidesAtOnce(reason);
       if (hidden) {
-        if (isHost) markHidden(photo.photoId, true);
+        if (isHost) feedRef.current?.markHidden(photo.photoId, true);
         else leavesOnClose.current = photo.photoId;
       }
       setStep({ kind: "reported", photo, hidden });
@@ -652,24 +609,51 @@ export default function EventAlbum({
       try {
         await deleteAlbumPhoto(eventId, photo.photoId, getToken);
       } catch (err) {
-        if (!(err instanceof ApiError && err.status === 404)) return actionText(err, "Couldn’t delete it. Try again.");
+        const failure = albumFailure(err, "delete");
+        // Already gone is what they wanted; anything else (under review, offline) stays in the sheet.
+        if (failure.kind !== "gone") return albumFailureText(failure);
       }
       stepOpener.current = null;
       setStep(null);
-      dropPhoto(photo.photoId, true);
+      beforeRemoval((p) => p.photoId === photo.photoId);
+      feedRef.current?.deleted(photo.photoId);
       if (!viewer) pendingFocus.current = "heading";
       announce("Photo deleted.");
       return null;
     },
+    async onBlock(photo): Promise<StepResult> {
+      const who = photo.uploader;
+      try {
+        await blockMember({ chatMemberId: who.chatMemberId }, getToken);
+      } catch (err) {
+        const failure = albumFailure(err, "block");
+        if (failure.kind !== "gone") return albumFailureText(failure);
+        // Not in the chat any more: nothing to block.
+        closeStep();
+        return null;
+      }
+      const theirs = (p: EventPhoto) => !p.fromYou && p.uploader.chatMemberId === who.chatMemberId;
+      leavesOnClose.current = null;
+      stepOpener.current = null;
+      setStep(null);
+      beforeRemoval(theirs);
+      feedRef.current?.removeWhere(theirs);
+      if (!viewer) pendingFocus.current = "heading";
+      announce(`${who.displayName} blocked.`);
+      return null;
+    },
+    go(nextStep) {
+      setStep(nextStep);
+    },
+    canBlockAfterReport: (photo) => !isHost && !photo.uploader.isHost && !photo.fromYou,
     async onSetAlbumEnabled(enabled): Promise<StepResult> {
       try {
         const settings = await setEventAlbumSettings(eventId, enabled, getToken);
-        setAlbum((a) => (a ? { ...a, summary: { ...a.summary, enabled: settings.enabled, locked: settings.locked } } : a));
+        feedRef.current?.setSummary({ enabled: settings.enabled, locked: settings.locked });
         announce(settings.enabled ? "Photos are on." : "Photos are off.");
         return null;
       } catch (err) {
-        if (err instanceof ApiError && err.status === 409 && errorCode(err) === "chat_locked") return "This chat is paused by Sheltüh.";
-        return actionText(err, "Couldn’t change that. Try again.");
+        return albumErrorText(err, "settings");
       }
     },
   };
@@ -690,7 +674,7 @@ export default function EventAlbum({
       .join(" · ");
 
   let body: ReactNode;
-  if (view.status === "loading") {
+  if (view.status === "loading" || (view.status === "ready" && !ready)) {
     body = (
       <div aria-busy="true" className="flex flex-col gap-6">
         {back}
@@ -765,18 +749,20 @@ export default function EventAlbum({
         </ButtonLink>
       </div>
     );
-  } else if (album) {
-    const { summary } = album;
+  } else if (summary) {
     const adding = canAdd(summary);
     const options: ChatMenuItem[] = [
       ...(isHost ? [{ key: "settings", label: "Album settings", onSelect: (opener: HTMLButtonElement | null) => openStep({ kind: "settings" }, opener) }] : []),
       { key: "rules", label: "Community rules", onSelect: (opener: HTMLButtonElement | null) => openStep({ kind: "rules" }, opener) },
     ];
-    const statusLine = offline
-      ? "You’re offline. New photos show when you’re back."
-      : pollProblem === "unreachable"
-        ? "Can’t reach Sheltüh. Trying again."
-        : null;
+    const statusLine = snap.offline
+      ? ALBUM_FEED_WORDS.offline
+      : snap.pollProblem === "unreachable"
+        ? ALBUM_FEED_WORDS.unreachable
+        : snap.pollProblem === "rate_limited"
+          ? ALBUM_FEED_WORDS.rateLimited
+          : "";
+    const more = snap.olderFailure;
     body = (
       <div className="flex flex-col">
         <div className="flex items-center justify-between gap-4">
@@ -785,7 +771,7 @@ export default function EventAlbum({
             label="Album options"
             items={options}
             buttonClassName={buttonClass("outline", "sm", `${THREAD_ACTION_CLASS} shrink-0 gap-2`)}
-            buttonLabel="Album options"
+            buttonLabel="More album options"
             buttonContent={
               <>
                 <MoreIcon className="size-4" />
@@ -816,23 +802,20 @@ export default function EventAlbum({
           aria-hidden="true"
           className="sr-only"
         />
-        {noRoom && (
-          <p role="status" className="body-s mt-3">
-            {noRoom}
-          </p>
-        )}
+        {noRoom && <p className="body-s mt-3">{noRoom}</p>}
         <p className="body-s mt-4 text-muted">{albumNotice(summary, new Date(), timeZone)}</p>
-        {isHost && !summary.enabled && (
-          <p className="body-s mt-2">Photos are off. People in the chat can&rsquo;t see or add them.</p>
-        )}
-        {statusLine && <p className="mt-2 text-xs text-muted">{statusLine}</p>}
-        {pollProblem === "session" && (
+        {isHost && !summary.enabled && <p className="body-s mt-2">Photos are off. People in the chat can&rsquo;t see or add them.</p>}
+        {/* The connection, said politely as it changes (always here, so the change is heard). */}
+        <p role="status" className="mt-2 text-xs text-muted empty:hidden">
+          {statusLine}
+        </p>
+        {snap.sessionExpired && (
           <div className="mt-4 border-l-2 border-danger py-1 pl-4 text-sm">
             <p>Your session has expired. Sign in again to see new photos.</p>
             <InlineReauth
               expectedAccount={owner}
               onSignedIn={() => {
-                setPollProblem(null);
+                feedRef.current?.signedIn();
                 announce("Signed in again.");
               }}
             />
@@ -844,10 +827,7 @@ export default function EventAlbum({
               snapshot={uploads}
               regionRef={trayRef}
               owner={owner}
-              onCancel={() => {
-                queue.cancel();
-                announce("Stopped adding photos.");
-              }}
+              onCancel={cancelUploads}
               onRetry={(id) => queue.retry(id)}
               onRetryAll={() => queue.retryFailed()}
               onSignedIn={() => queue.retryFailed()}
@@ -864,18 +844,32 @@ export default function EventAlbum({
               <p className="body-s text-muted">{emptyLine(summary, new Date())}</p>
             </div>
           ) : (
-            <AlbumGrid photos={photos} total={total} onOpen={openViewer} listRef={gridRef} label={`Photos from ${event?.title ?? "this event"}`} />
+            <AlbumGrid
+              photos={photos}
+              total={total}
+              onOpen={openViewer}
+              onLinkFailed={(photo, fromUser) => feedRef.current?.linkFailed(photo.photoId, { fromUser })}
+              listRef={gridRef}
+              label={`Photos from ${event?.title ?? "this event"}`}
+            />
           )}
           <div ref={moreRef} className="mt-4 flex min-h-12 flex-col items-center justify-center gap-3">
-            {moreError && <Notice tone="danger">{moreError}</Notice>}
-            {album.hasMore ? (
-              moreBusy ? (
-                <p className="font-mono text-xs leading-4 text-muted">Loading more photos</p>
-              ) : (
-                <Button variant="outline" size="sm" className={THREAD_ACTION_CLASS} onClick={() => void loadMore(true)}>
-                  Load more photos
-                </Button>
-              )
+            {/* Always here, so a failure (from the button or from scrolling) is said as it appears. */}
+            <div role="alert" className="empty:hidden">
+              {more && <Notice tone="danger">{`Couldn’t load more photos. ${albumFailureText(more)}`}</Notice>}
+            </div>
+            {snap.hasMore ? (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-busy={snap.loadingOlder || undefined}
+                className={THREAD_ACTION_CLASS}
+                onClick={() => {
+                  if (!snap.loadingOlder) void loadMore(true);
+                }}
+              >
+                {snap.loadingOlder ? "Loading more photos…" : more ? "Try again" : "Load more photos"}
+              </Button>
             ) : (
               photos.length > 0 && <p className="font-mono text-xs leading-4 text-muted">That&rsquo;s every photo.</p>
             )}
@@ -887,9 +881,9 @@ export default function EventAlbum({
           onCaption={(key, caption) => setPicked((list) => list.map((p) => (p.key === key ? { ...p, caption } : p)))}
           onRemove={(key) => {
             const gone = picked.find((p) => p.key === key);
-            if (gone?.preview) URL.revokeObjectURL(gone.preview);
+            releasePreview(gone?.preview ?? null);
             const rest = picked.filter((p) => p.key !== key);
-            if (rest.length === 0) pendingFocus.current = { element: addButtonRef.current ?? document.body };
+            if (rest.length === 0) pendingFocus.current = "add";
             setPicked(rest);
           }}
           onAdd={addPicked}
@@ -901,16 +895,26 @@ export default function EventAlbum({
           position={position}
           total={total}
           hasPrevious={position > 0}
-          hasNext={position + 1 < photos.length || album.hasMore}
+          hasNext={position + 1 < photos.length || snap.hasMore}
           onPrevious={() => showAt(position - 1)}
           onNext={() => void next()}
           onClose={closeViewer}
           menuFor={photoMenu}
           onDownload={download}
           onUnhide={isHost ? (photo) => void unhide(photo) : undefined}
-          hiddenNote={viewerPhoto ? (sheltuhHidden.has(viewerPhoto.photoId) ? "Sheltüh hid it." : hidHere.has(viewerPhoto.photoId) ? "You hid it." : undefined) : undefined}
+          hiddenNote={
+            viewerPhoto
+              ? snap.hiddenBySheltuh.has(viewerPhoto.photoId)
+                ? "Sheltüh hid it."
+                : snap.hiddenHere.has(viewerPhoto.photoId)
+                  ? "You hid it."
+                  : undefined
+              : undefined
+          }
           timeZone={timeZone}
           announcements={{ status: announcement, alert }}
+          counterRef={counterRef}
+          onLinkFailed={(photo) => feedRef.current?.linkFailed(photo.photoId)}
         />
         <PhotoSteps step={step} onClose={closeStep} handlers={stepHandlers} album={{ enabled: summary.enabled, locked: summary.locked }} owner={owner} />
       </div>
@@ -929,14 +933,4 @@ export default function EventAlbum({
       </p>
     </>
   );
-}
-
-function albumFrom(page: EventAlbumPage, summary: EventAlbumSummary): Album {
-  return {
-    photos: [...page.items].sort(newestFirst),
-    summary,
-    hasMore: page.hasMore,
-    nextAfter: page.nextAfter ?? page.items[0]?.seq,
-    serverTime: page.serverTime,
-  };
 }

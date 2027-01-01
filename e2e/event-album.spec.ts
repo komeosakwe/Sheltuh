@@ -258,6 +258,8 @@ test.describe("event album at 390×844", () => {
     const grid = page.getByRole("list", { name: "Photos from Neon Static" });
     await expect(grid.getByRole("button")).toHaveCount(4, { timeout: 30_000 });
     await expect(page.getByRole("heading", { level: 1, name: "Photos" })).toBeVisible();
+    // Its name contains the word it shows (WCAG 2.5.3).
+    await expect(page.getByRole("button", { name: "More album options" })).toContainText("More");
     await expect(page.getByText("Neon Static · ")).toContainText("4 photos");
     await expect(grid.getByRole("button", { name: "Doors at 8, added by Jo" }).getByRole("img")).toHaveAttribute("alt", "Doors at 8");
     await noSidewaysScroll(page);
@@ -291,9 +293,9 @@ test.describe("event album at 390×844", () => {
     await expect(page.getByText("Thanks. The photo is hidden while we review it.")).toBeVisible();
     expect(mock.reports).toEqual([{ albumPhotoId: "p4", reason: "includes_me" }]);
     await page.getByRole("button", { name: "Done" }).click();
-    // It's gone from their album; the viewer shows the next one.
+    // It's gone from their album; the viewer shows the next one, focus on its counter (as after a delete).
     await expect(counter(page)).toHaveText("1 of 3");
-    await expect(viewer.getByRole("button", { name: "Photo options" })).toBeFocused();
+    await expect(counter(page)).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(grid.getByRole("button")).toHaveCount(3);
   });
@@ -389,6 +391,8 @@ test.describe("event album at 1440×1000", () => {
     await viewer.getByRole("button", { name: "Unhide" }).click();
     await expect(viewer.getByText("Hidden from members.")).toBeHidden();
     expect(mock.unhides).toEqual(["p3"]);
+    // The Unhide button goes with the mark: focus moves to Photo options, not the page.
+    await expect(viewer.getByRole("button", { name: "Photo options" })).toBeFocused();
     // Photo options from 640 is a menu: the host hides and reports others' photos.
     await viewer.getByRole("button", { name: "Photo options" }).click();
     await expect(page.getByRole("menu", { name: "Photo options" }).getByRole("menuitem")).toHaveText(["Hide photo", "Report photo"]);
@@ -396,5 +400,143 @@ test.describe("event album at 1440×1000", () => {
     await expect(viewer.getByRole("button", { name: "Photo options" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(grid.getByRole("button", { name: "Photo 2 of 4, added by Mia T." })).toBeFocused();
+  });
+});
+
+/** DELETE …/album/{id}: gone from the mock, 204; or the server's 409 while a report on it is open. */
+async function withDelete(page: Page, mock: AlbumMock, underReview: string[] = []) {
+  await page.route(`**/api/events/${EVENT_ID}/album/*`, (route) => {
+    const request = route.request();
+    if (request.method() !== "DELETE") return route.fallback();
+    const id = new URL(request.url()).pathname.split("/").pop();
+    if (id && underReview.includes(id)) {
+      return route.fulfill({ status: 409, json: { error: "It's under review, so it can't be deleted yet.", code: "under_review" } });
+    }
+    mock.photos = mock.photos.filter((x) => x.photoId !== id);
+    return route.fulfill({ status: 204 });
+  });
+}
+
+test.describe("event album focus and failures at 390×844", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("deleting your photo in the viewer: focus on the counter; one under review says why and stays", async ({ page }) => {
+    const mock = newMock({ photos: [photo(4, JO, { caption: "Doors at 8" }), photo(3, ME), photo(2, ME), photo(1)] });
+    await signedIn(page);
+    await mockApi(page, mock);
+    await withDelete(page, mock, ["p2"]);
+    await page.goto(albumUrl);
+    const grid = page.getByRole("list", { name: "Photos from Neon Static" });
+    await expect(grid.getByRole("button")).toHaveCount(4, { timeout: 30_000 });
+
+    await grid.getByRole("button", { name: "Photo 2 of 4, added by you" }).click();
+    const viewer = page.getByRole("dialog", { name: "Photo viewer" });
+    await viewer.getByRole("button", { name: "Photo options" }).click();
+    await page.getByRole("menuitem", { name: "Delete photo" }).click();
+    await page.getByRole("dialog", { name: "Delete this photo?" }).getByRole("button", { name: "Delete" }).click();
+    await expect(counter(page)).toHaveText("2 of 3");
+    await expect(counter(page)).toBeFocused();
+
+    // Now on p2, which is under review.
+    await viewer.getByRole("button", { name: "Photo options" }).click();
+    await page.getByRole("menuitem", { name: "Delete photo" }).click();
+    const confirm = page.getByRole("dialog", { name: "Delete this photo?" });
+    await confirm.getByRole("button", { name: "Delete" }).click();
+    await expect(confirm.getByText("It’s under review, so it can’t be deleted yet.")).toBeVisible();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(counter(page)).toHaveText("2 of 3");
+    await page.keyboard.press("Escape");
+    await expect(grid.getByRole("button")).toHaveCount(3);
+  });
+
+  test("the review's Remove moves focus to the next caption; the tray's focus goes to Add photos when it folds and on Cancel", async ({ page }) => {
+    const mock = newMock();
+    await signedIn(page);
+    await mockApi(page, mock);
+    await page.goto(albumUrl);
+    const grid = page.getByRole("list", { name: "Photos from Neon Static" });
+    await expect(grid.getByRole("button")).toHaveCount(4, { timeout: 30_000 });
+    const jpeg = readFileSync(SAMPLE_JPEG);
+    const add = page.getByRole("button", { name: "Add photos" });
+
+    let chooser = page.waitForEvent("filechooser");
+    await add.click();
+    await (
+      await chooser
+    ).setFiles([
+      { name: "a.jpg", mimeType: "image/jpeg", buffer: jpeg },
+      { name: "b.jpg", mimeType: "image/jpeg", buffer: jpeg },
+      { name: "c.jpg", mimeType: "image/jpeg", buffer: jpeg },
+    ]);
+    const review = page.getByRole("dialog", { name: "Add 3 photos" });
+    await expect(review).toBeVisible();
+    await review.getByRole("button", { name: "Remove photo 1, a.jpg" }).focus();
+    await page.keyboard.press("Enter");
+    const two = page.getByRole("dialog", { name: "Add 2 photos" });
+    await expect(two.getByRole("textbox", { name: /for photo 1, b\.jpg/ })).toBeFocused();
+    await two.getByRole("button", { name: "Add 2 photos" }).click();
+    const tray = page.getByRole("region", { name: /added|Adding/ });
+    await expect(tray.getByText("2 photos added")).toBeVisible({ timeout: 30_000 });
+    await expect(tray).toBeFocused();
+    await expect(tray).toBeHidden({ timeout: 10_000 });
+    await expect(add).toBeFocused();
+
+    // Cancel while the storage takes its time: said, the tray goes, focus on Add photos; nothing left to warn about.
+    await page.route("**/r2-mock/**", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 8_000));
+      return route.fulfill({ status: 200, body: "" }).catch(() => undefined);
+    });
+    chooser = page.waitForEvent("filechooser");
+    await add.click();
+    await (await chooser).setFiles([{ name: "d.jpg", mimeType: "image/jpeg", buffer: jpeg }]);
+    await page.getByRole("dialog", { name: "Add 1 photo" }).getByRole("button", { name: "Add 1 photo" }).click();
+    const going = page.getByRole("region", { name: /Adding/ });
+    await expect(going.getByText("Keep this page open until they’re added.")).toBeVisible();
+    await going.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("region", { name: /added|Adding/ })).toHaveCount(0);
+    await expect(add).toBeFocused();
+    expect(mock.adds).toHaveLength(2);
+  });
+
+  test("the next page failing (read on scroll) keeps its button as Try again, says so as an alert, and reads it; nothing scrolls sideways at 320", async ({ page }) => {
+    const mock = newMock({ photos: [photo(5, JO, { caption: "Doors at 8" }), photo(4), photo(3, JO), photo(2)] });
+    let older = 0;
+    await signedIn(page);
+    await mockApi(page, mock);
+    await page.route(`**/api/events/${EVENT_ID}/album?*`, (route) => {
+      const url = new URL(route.request().url());
+      if (!url.searchParams.get("before")) return route.fallback();
+      older += 1;
+      if (older === 1) return route.fulfill({ status: 500, json: { error: "boom" } });
+      const before: EventAlbumPage = { items: [photo(1, JO)], hasMore: false, removedSince: [], serverTime: new Date().toISOString() };
+      return route.fulfill({ json: before });
+    });
+    await page.route(`**/api/events/${EVENT_ID}/album`, (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const body: EventAlbumPage = {
+        items: mock.photos,
+        nextAfter: 5,
+        hasMore: true,
+        removedSince: [],
+        serverTime: new Date().toISOString(),
+        album: { ...mock.summary, photoCount: 5 },
+      };
+      return route.fulfill({ json: body });
+    });
+    await page.goto(albumUrl);
+    const grid = page.getByRole("list", { name: "Photos from Neon Static" });
+    await expect(grid.getByRole("button")).toHaveCount(4, { timeout: 30_000 });
+    // Four photos leave the end of the grid on screen, so the next page is read on its own: its failure is shown too.
+    await expect(page.getByRole("alert").filter({ hasText: "Couldn’t load more photos." })).toBeVisible();
+    expect(older).toBe(1);
+    const again = page.getByRole("button", { name: "Try again" });
+    await again.focus();
+    await page.keyboard.press("Enter");
+    await expect(grid.getByRole("button")).toHaveCount(5);
+    await expect(page.getByRole("alert").filter({ hasText: "Couldn’t load more photos." })).toHaveCount(0);
+
+    await page.setViewportSize({ width: 320, height: 700 });
+    await noSidewaysScroll(page);
+    await axe(page, "main");
   });
 });

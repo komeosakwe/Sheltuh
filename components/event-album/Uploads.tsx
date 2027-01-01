@@ -5,8 +5,16 @@ import InlineReauth from "@/components/auth/InlineReauth";
 import { AlertIcon, CheckIcon } from "@/components/event-chat/ChatIcons";
 import { CHAT_TEXT_BUTTON_CLASS } from "@/components/event-chat/shared";
 import type { AccountRef } from "@/lib/auth/account";
+import { albumFailureText } from "@/lib/event-album-failures";
+import { ALBUM_UPLOAD_WORDS, type AlbumUploadItem, type AlbumUploadSnapshot } from "@/lib/event-album-upload-queue";
 import { photosText } from "./album-words";
-import type { UploadItem, UploadSnapshot } from "./upload-queue";
+
+type UploadItem = AlbumUploadItem<File>;
+
+/** "Photo 3" and, where known, its file name ("Photo 3, IMG_2041.jpg"). */
+export function uploadName(item: Pick<UploadItem, "n" | "name">): string {
+  return item.name ? `Photo ${item.n}, ${item.name}` : `Photo ${item.n}`;
+}
 
 function statusWords(item: UploadItem): string {
   switch (item.status) {
@@ -19,7 +27,7 @@ function statusWords(item: UploadItem): string {
     case "done":
       return "added";
     case "failed":
-      return `not added. ${item.failure?.message ?? ""}`.trim();
+      return `not added. ${item.failure ? albumFailureText(item.failure) : ""}`.trim();
   }
 }
 
@@ -38,8 +46,10 @@ function Thumb({ item, size }: { item: UploadItem; size: "56" | "40" }) {
  * The upload tray above the grid (docs/design/event-chat.md §5.10): "Adding 7 photos" and "3 done", a 4px bar of
  * what's been sent across the batch (a progressbar read as "3 of 7"; its fill is a transform, so reduced motion only
  * loses the 150 ms ease), the picked photos' thumbs with a status glyph under each (nothing drawn on them), then
- * Cancel, Details (each failed photo's reason and its own Try again) and Try again. Progress is never announced step
- * by step: the page says when it starts and ends. A session that ran out is signed back in right here.
+ * Cancel, Details (each failed photo's reason and its own Try again) and Try again. While photos are going it says to
+ * keep the page open (the page also asks before it's closed). Progress is never announced step by step: the page says
+ * when it starts and ends. A session that ran out is signed back in right here. Try again is only offered for failures
+ * it can help (not `final`).
  */
 export default function Uploads({
   snapshot,
@@ -50,7 +60,7 @@ export default function Uploads({
   owner,
   regionRef,
 }: {
-  snapshot: UploadSnapshot;
+  snapshot: AlbumUploadSnapshot<File>;
   onCancel: () => void;
   onRetry: (id: string) => void;
   onRetryAll: () => void;
@@ -61,7 +71,7 @@ export default function Uploads({
   const [details, setDetails] = useState(false);
   const { items, running, done, failed, fraction } = snapshot;
   const total = items.length;
-  const retryable = items.some((i) => i.status === "failed" && i.failure?.retry !== false);
+  const retryable = items.some((i) => i.status === "failed" && !i.failure?.final);
   const title = running ? `Adding ${photosText(total)}` : failed === 0 ? `${photosText(done)} added` : `${done} of ${total} added`;
 
   return (
@@ -99,11 +109,13 @@ export default function Uploads({
               {item.status === "failed" && <AlertIcon className="size-4 text-danger" />}
             </span>
             <span className="sr-only">
-              Photo {item.n}: {statusWords(item)}
+              {uploadName(item)}: {statusWords(item)}
             </span>
           </li>
         ))}
       </ul>
+
+      {running && <p className="body-s text-muted">{ALBUM_UPLOAD_WORDS.keepOpen}</p>}
 
       {failed > 0 && !running && (
         <p className="body-s text-danger">
@@ -144,12 +156,13 @@ export default function Uploads({
               <li key={item.id} className="flex items-center gap-3 border-b border-surface-border py-2 last:border-b-0">
                 <Thumb item={item} size="40" />
                 <p className="body-s min-w-0 flex-1 break-words">
-                  <span className="font-semibold">Photo {item.n}:</span> <span className="text-danger">{item.failure?.message}</span>
+                  <span className="font-semibold">{uploadName(item)}:</span>{" "}
+                  <span className="text-danger">{item.failure ? albumFailureText(item.failure) : null}</span>
                 </p>
-                {item.failure?.retry !== false && !snapshot.sessionExpired && (
+                {!item.failure?.final && !snapshot.sessionExpired && (
                   <button
                     type="button"
-                    aria-label={`Try again, photo ${item.n}`}
+                    aria-label={`Try again, ${uploadName(item)}`}
                     onClick={() => onRetry(item.id)}
                     className={`${CHAT_TEXT_BUTTON_CLASS} body-s shrink-0`}
                   >

@@ -9,9 +9,25 @@ import { ALBUM_GRID, TILE_CLASS } from "./options";
 /** The grid's columns and gaps (docs/design/event-chat.md §3.2): 3 / 4 / 5 / 6, gap 4 then 8. */
 const GRID_CLASS = "grid grid-cols-3 gap-1 md:grid-cols-4 md:gap-2 lg:grid-cols-5 xl:grid-cols-6";
 
-function Tile({ photo, index, total, onOpen }: { photo: EventPhoto; index: number; total: number; onOpen: (photo: EventPhoto, tile: HTMLButtonElement) => void }) {
-  const [state, setState] = useState<"loading" | "shown" | "failed">("loading");
+function Tile({
+  photo,
+  index,
+  total,
+  onOpen,
+  onLinkFailed,
+}: {
+  photo: EventPhoto;
+  index: number;
+  total: number;
+  onOpen: (photo: EventPhoto, tile: HTMLButtonElement) => void;
+  onLinkFailed?: (photo: EventPhoto, fromUser: boolean) => void;
+}) {
+  // By link: a fresh link (read again after a failure) starts loading afresh.
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const url = photo.thumbUrl;
+  const state = failed === url ? "failed" : loaded === url ? "shown" : "loading";
   const radius = ALBUM_GRID === "inset" ? "rounded-control" : "";
   return (
     <button
@@ -20,9 +36,10 @@ function Tile({ photo, index, total, onOpen }: { photo: EventPhoto; index: numbe
       aria-label={tileLabel(photo, index, total)}
       onClick={(event) => {
         if (state === "failed") {
-          // A tap on a tile that didn't load tries it again.
-          setState("loading");
+          // A tap on a tile that didn't load tries it again, with its link read again.
+          setFailed(null);
           setAttempt((n) => n + 1);
+          onLinkFailed?.(photo, true);
           return;
         }
         onOpen(photo, event.currentTarget);
@@ -38,15 +55,18 @@ function Tile({ photo, index, total, onOpen }: { photo: EventPhoto; index: numbe
         <>
           {/* eslint-disable-next-line @next/next/no-img-element -- signed R2 links, sized by the server (480 px WebP); next/image would proxy them */}
           <img
-            key={attempt}
-            src={photo.thumbUrl}
+            key={`${url}#${attempt}`}
+            src={url}
             alt={photoAlt(photo)}
             width={photo.width}
             height={photo.height}
             loading={index < 18 ? "eager" : "lazy"}
             decoding="async"
-            onLoad={() => setState("shown")}
-            onError={() => setState("failed")}
+            onLoad={() => setLoaded(url)}
+            onError={() => {
+              setFailed(url);
+              onLinkFailed?.(photo, false);
+            }}
             className={`size-full object-cover motion-safe:transition-opacity motion-safe:duration-150 ${state === "shown" ? "opacity-100" : "opacity-0"} motion-safe:group-active/tile:opacity-85`}
           />
           {state === "failed" && (
@@ -65,12 +85,14 @@ function Tile({ photo, index, total, onOpen }: { photo: EventPhoto; index: numbe
  * The contact sheet (docs/design/event-chat.md §4.2, §5.9): a `ul` of square tiles, each a button holding its `img`
  * (alt: the caption, else who took it), `cover`, on `surface` while it loads, fading in over 150 ms (instant with
  * reduced motion). Tiles touch (radius 0) and bleed to the screen's edges below 768. A hidden photo (the host's view)
- * shows no picture: the hide glyph and "Hidden". A tile that didn't load shows the alert glyph; selecting it retries.
+ * shows no picture: the hide glyph and "Hidden". A tile that didn't load shows the alert glyph and asks for its link
+ * to be read again (`onLinkFailed`: links expire); selecting it retries, reading the link again too.
  */
 export default function AlbumGrid({
   photos,
   total,
   onOpen,
+  onLinkFailed,
   listRef,
   label,
 }: {
@@ -78,6 +100,8 @@ export default function AlbumGrid({
   /** The album's count, for "Photo 3 of 48". */
   total: number;
   onOpen: (photo: EventPhoto, tile: HTMLButtonElement) => void;
+  /** A tile's image didn't load (`fromUser`: they selected it to try again). */
+  onLinkFailed?: (photo: EventPhoto, fromUser: boolean) => void;
   listRef?: Ref<HTMLUListElement>;
   label: string;
 }) {
@@ -86,7 +110,7 @@ export default function AlbumGrid({
     <ul ref={listRef} aria-label={label} className={`${GRID_CLASS} ${bleed}`.trim()}>
       {photos.map((photo, index) => (
         <li key={photo.photoId}>
-          <Tile photo={photo} index={index} total={total} onOpen={onOpen} />
+          <Tile photo={photo} index={index} total={total} onOpen={onOpen} onLinkFailed={onLinkFailed} />
         </li>
       ))}
     </ul>

@@ -58,7 +58,7 @@ import ChatMessageList, { type ChatListHandlers } from "./ChatMessageList";
 import ChatSkeleton from "./ChatSkeleton";
 import ChatSteps, { SESSION_ENDED, type ChatStep, type ChatStepHandlers, type StepResult, type TimeoutChoice } from "./ChatSteps";
 import ConfirmEmailAction from "./ConfirmEmailAction";
-import EventRail from "./EventRail";
+import EventRail, { RAIL_PHOTOS } from "./EventRail";
 import JoinDialog, { type JoinIdentity } from "./JoinDialog";
 import { SESSION_ACTION, goneFor, goneWords, joinFailure, loadFailure, refusedReason, type Gone } from "./chat-outcomes";
 import { browserOffline, classifyChatError } from "./feed-errors";
@@ -431,15 +431,18 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
   useVisibleInterval(() => feed?.poll(), snap.pollDelay, { enabled: ready && feed !== null && !snap.sessionExpired });
   useVisibleInterval(refreshState, STATE_REFRESH_MS, { enabled: ready });
 
-  // The rail's photo strip: the newest six, read once while the album is open to them (and has photos).
+  // The rail's photo strip: the newest six, read once while the rail is on screen and the album is open to them (and
+  // has photos). The album API has no page size, so this is its newest page (60), cut to six.
   const [strip, setStrip] = useState<EventPhoto[] | null>(null);
-  const stripWanted = view.status === "ready" && albumShown(view.state.album) && (view.state.album.enabled || view.state.me.isHost) && (view.state.album.photoCount ?? 0) > 0;
+  const [railShown, setRailShown] = useState(false);
+  const stripWanted =
+    railShown && view.status === "ready" && albumShown(view.state.album) && (view.state.album.enabled || view.state.me.isHost) && (view.state.album.photoCount ?? 0) > 0;
   useEffect(() => {
-    if (!stripWanted) return;
+    if (!stripWanted || strip !== null) return;
     let cancelled = false;
     getEventAlbum(eventId, getToken).then(
       (page) => {
-        if (!cancelled) setStrip(page.items.slice(0, 6));
+        if (!cancelled) setStrip(page.items.slice(0, RAIL_PHOTOS));
       },
       // Not shown when it fails: "See all photos" still leads to the album, which says what's wrong.
       () => undefined,
@@ -447,7 +450,7 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     return () => {
       cancelled = true;
     };
-  }, [stripWanted, eventId, getToken]);
+  }, [stripWanted, strip, eventId, getToken]);
 
   // Online and offline.
   useEffect(() => {
@@ -1240,6 +1243,7 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
           event={event}
           onRules={(opener) => openStep({ kind: "rules" }, { opener })}
           onLeave={(opener) => openStep({ kind: "leave" }, { opener })}
+          onShown={setRailShown}
           photos={
             albumOpen && albumSummary
               ? { href: albumHref, count: albumSummary.photoCount, items: strip, tileHref: (photoId) => eventAlbumHref(eventId, slug, photoId) }

@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/Button";
 import { EVENT_PHOTO_REPORT_REASONS, type EventPhoto, type PhotoReportReason } from "@/lib/api/types";
 import type { AccountRef } from "@/lib/auth/account";
 import { endSentence } from "@/lib/display-name";
-import { EVENT_ALBUM_INSTANT_HIDE_REASONS } from "@/lib/event-album-rules";
 import { EVENT_CHAT_RULES } from "@/lib/event-chat-rules";
 
 export { SESSION_ENDED };
@@ -18,6 +17,7 @@ export { SESSION_ENDED };
 export type PhotoStep =
   | { kind: "report"; photo: EventPhoto }
   | { kind: "reported"; photo: EventPhoto; hidden: boolean }
+  | { kind: "block"; photo: EventPhoto }
   | { kind: "delete"; photo: EventPhoto }
   | { kind: "settings" }
   | { kind: "rules" };
@@ -25,15 +25,16 @@ export type PhotoStep =
 export interface PhotoStepHandlers {
   onReport: (photo: EventPhoto, reason: PhotoReportReason, details: string | undefined) => Promise<StepResult>;
   onDelete: (photo: EventPhoto) => Promise<StepResult>;
+  /** Blocks who added it (after reporting it). */
+  onBlock: (photo: EventPhoto) => Promise<StepResult>;
+  /** Moves to another step (Block after a report). */
+  go: (step: PhotoStep) => void;
+  /** Offer "Block {name}" after reporting: never the host (in their own event), nor yourself. */
+  canBlockAfterReport: (photo: EventPhoto) => boolean;
   onSetAlbumEnabled: (enabled: boolean) => Promise<StepResult>;
 }
 
 const titleId = "photo-step-title";
-
-/** Whether a reason hides the photo at once (includes_me, child). */
-export function hidesAtOnce(reason: PhotoReportReason): boolean {
-  return (EVENT_ALBUM_INSTANT_HIDE_REASONS as readonly string[]).includes(reason);
-}
 
 function titleFor(step: PhotoStep): string {
   switch (step.kind) {
@@ -41,6 +42,8 @@ function titleFor(step: PhotoStep): string {
       return "Report photo";
     case "reported":
       return "Thanks for reporting it";
+    case "block":
+      return `Block ${step.photo.uploader.displayName}?`;
     case "delete":
       return "Delete this photo?";
     case "settings":
@@ -51,8 +54,8 @@ function titleFor(step: PhotoStep): string {
 }
 
 /**
- * The album's one sheet (ChatSheet, as the chat's steps): Report photo and its done step, Delete this photo?, the
- * host's Album settings ("Photos on") and the rules. Each step is mounted fresh and its title takes focus; an action's
+ * The album's one sheet (ChatSheet, as the chat's steps): Report photo and its done step (which offers to block who
+ * added it, never the host), Block, Delete this photo?, the host's Album settings ("Photos on") and the rules. Each step is mounted fresh and its title takes focus; an action's
  * error stays in the sheet as an alert.
  */
 export default function PhotoSteps({
@@ -105,14 +108,39 @@ function StepBody({
       );
     case "report":
       return <ReportStep photo={step.photo} handlers={handlers} owner={owner} />;
-    case "reported":
+    case "reported": {
+      const canBlock = handlers.canBlockAfterReport(step.photo);
+      const name = step.photo.uploader.displayName;
       return (
         <div className="flex flex-col gap-4">
-          <p className="body-s">{step.hidden ? "Thanks. The photo is hidden while we review it." : "We’ll review it."}</p>
-          <Button variant="solid" size="lg" className="w-full sm:w-auto" onClick={onClose}>
-            Done
-          </Button>
+          <p className="body-s">
+            {step.hidden ? "Thanks. The photo is hidden while we review it." : "We’ll review it."}
+            {canBlock ? ` You can also block ${endSentence(name)}` : ""}
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            {canBlock && (
+              <Button variant="outline" size="lg" className="w-full sm:w-auto" onClick={() => handlers.go({ kind: "block", photo: step.photo })}>
+                Block {name}
+              </Button>
+            )}
+            <Button variant="solid" size="lg" className="w-full sm:w-auto" onClick={onClose}>
+              Done
+            </Button>
+          </div>
         </div>
+      );
+    }
+    case "block":
+      return (
+        <Confirm
+          text="You won’t see each other’s messages or photos in any event chat. We won’t tell them."
+          confirm="Block"
+          busyLabel="Blocking…"
+          busy={busy}
+          error={error}
+          onConfirm={() => run(() => handlers.onBlock(step.photo))}
+          onCancel={onClose}
+        />
       );
     case "settings":
       return (
@@ -125,7 +153,7 @@ function StepBody({
             note={album.locked ? "This chat is paused by Sheltüh, so photos can’t be switched on." : undefined}
             onChange={handlers.onSetAlbumEnabled}
           />
-          <p className="body-s text-muted">Off, people in the chat can’t see or add photos. You still can.</p>
+          <p className="body-s text-muted">When it’s off, people in the chat can’t see or add photos. You still can.</p>
         </div>
       );
     case "rules":

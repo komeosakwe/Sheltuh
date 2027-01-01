@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import ChatMenu, { type ChatMenuItem } from "@/components/event-chat/ChatMenu";
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, DownloadIcon, HideIcon, MoreIcon } from "@/components/event-chat/ChatIcons";
+import { HostMark } from "@/components/event-chat/ChatMessageList";
 import { CHAT_TEXT_BUTTON_CLASS } from "@/components/event-chat/shared";
 import type { EventPhoto } from "@/lib/api/types";
 import { addedByLine, photoAlt } from "./album-words";
@@ -26,7 +27,9 @@ export interface Announcements {
  * added it and when, and Previous, Download, Next. ← and → page, Escape closes (the caller puts focus back on the
  * tile). The counter takes focus on open; paging leaves focus on the button and the new position is said in the
  * viewer's own live region (the page's are inert under the modal). At the ends Previous and Next stay focusable,
- * marked disabled, and say "First photo" / "Last photo". A photo removed while open says so in its place.
+ * marked disabled, and say "First photo" / "Last photo". A photo removed while open says so in its place. A photo
+ * whose image doesn't load asks for its links to be read again (`onLinkFailed`); the host's photos carry the host mark
+ * (the two dots and "Host", as in the chat).
  */
 export default function Lightbox({
   open,
@@ -44,6 +47,8 @@ export default function Lightbox({
   hiddenNote,
   timeZone,
   announcements,
+  counterRef: givenCounterRef,
+  onLinkFailed,
 }: {
   open: boolean;
   /** Null: the photo at this place was removed while it was open. */
@@ -66,9 +71,14 @@ export default function Lightbox({
   hiddenNote?: string;
   timeZone: string;
   announcements: Announcements;
+  /** The "12 of 48" counter, so the caller can put focus on it (after a delete). */
+  counterRef?: RefObject<HTMLParagraphElement | null>;
+  /** The open photo's image didn't load. */
+  onLinkFailed?: (photo: EventPhoto) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const counterRef = useRef<HTMLParagraphElement>(null);
+  const ownCounterRef = useRef<HTMLParagraphElement>(null);
+  const counterRef = givenCounterRef ?? ownCounterRef;
   const [fullLoaded, setFullLoaded] = useState<string | null>(null);
   const [download, setDownload] = useState<{ photoId: string; state: "busy" | "done" } | null>(null);
   const [captionOpen, setCaptionOpen] = useState<string | null>(null);
@@ -83,7 +93,7 @@ export default function Lightbox({
       counterRef.current?.focus();
     }
     if (!open && dialog.open) dialog.close();
-  }, [open]);
+  }, [open, counterRef]);
 
   // Whether the caption is cut at 3 lines (a "More" then opens it in full).
   const photoId = photo?.photoId ?? null;
@@ -139,6 +149,7 @@ export default function Lightbox({
               items={menuItems}
               buttonClassName={BAR_BUTTON_CLASS}
               buttonLabel="Photo options"
+              buttonData="photo-options"
               buttonContent={<MoreIcon className="size-6" />}
               title={{ heading: "Photo options" }}
             />
@@ -154,12 +165,13 @@ export default function Lightbox({
               <img src={photo.thumbUrl} alt="" aria-hidden="true" className="absolute inset-0 size-full object-contain" />
               {/* eslint-disable-next-line @next/next/no-img-element -- signed R2 links (2048 px JPEG) */}
               <img
-                key={photo.photoId}
+                key={`${photo.photoId}#${photo.fullUrl}`}
                 src={photo.fullUrl}
                 alt={photoAlt(photo)}
                 width={photo.width}
                 height={photo.height}
                 onLoad={() => setFullLoaded(photo.photoId)}
+                onError={() => onLinkFailed?.(photo)}
                 className={`absolute inset-0 size-full object-contain motion-safe:transition-opacity motion-safe:duration-150 ${
                   fullLoaded === photo.photoId ? "opacity-100" : "opacity-0"
                 }`}
@@ -203,7 +215,15 @@ export default function Lightbox({
                 )}
               </div>
             )}
-            {photo && <p className="mt-1 font-mono text-xs leading-4 text-muted">{addedByLine(photo, new Date(), timeZone)}</p>}
+            {photo && (
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-xs leading-4 text-muted">
+                {photo.uploader.isHost && <HostMark />}
+                <span>
+                  {photo.uploader.isHost && <span className="sr-only">From the host. </span>}
+                  {addedByLine(photo, new Date(), timeZone)}
+                </span>
+              </p>
+            )}
             <div className="mt-3 flex gap-1">
               <button
                 type="button"
@@ -258,3 +278,4 @@ export default function Lightbox({
     </dialog>
   );
 }
+

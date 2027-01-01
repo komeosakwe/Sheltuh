@@ -163,7 +163,8 @@ function Avatar({ message, hostLogoUrl }: { message: EventChatMessage; hostLogoU
   );
 }
 
-function HostMark() {
+/** The host's mark: the two signal dots and "Host" (hidden from screen readers: the name says ", host"). */
+export function HostMark() {
   return (
     <span className="inline-flex items-center gap-1 text-foreground">
       <span aria-hidden="true" className="flex gap-0.5">

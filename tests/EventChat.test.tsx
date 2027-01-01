@@ -984,6 +984,40 @@ describe("EventChat — the album's ways in", () => {
     expect(albumApi.getEventAlbum).toHaveBeenCalledTimes(1);
   });
 
+  it("the strip is read only once the rail is on screen, and a photo hidden from members is marked in it", async () => {
+    // A narrow chat: the rail is laid out at width 0 (a container query) until it's wide enough.
+    let report: (width: number) => void = () => undefined;
+    class FakeResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {
+        report = (width) => this.callback([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    albumApi.getEventAlbum.mockResolvedValue({
+      items: [{ ...photo(2, "Doors at 8"), hidden: true }, photo(1)],
+      hasMore: false,
+      removedSince: [],
+      serverTime: "",
+    });
+    api.getEventChat.mockResolvedValue(state({ isHost: true }, { album: album() }));
+    renderChat();
+    await advance(0);
+    await act(async () => report(0));
+    await advance(0);
+    expect(albumApi.getEventAlbum).not.toHaveBeenCalled();
+    await act(async () => report(280));
+    await advance(0);
+    expect(albumApi.getEventAlbum).toHaveBeenCalledTimes(1);
+    const rail = screen.getByRole("complementary", { name: "About this event" });
+    const hidden = within(rail).getByRole("link", { name: "Doors at 8, hidden from members" });
+    expect(within(hidden).queryByRole("img")).toBeNull();
+    expect(within(hidden).getByText("Hidden")).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
   it("no way in without an album, with photos off for members, or with viewing switched off on the web", async () => {
     api.getEventChat.mockResolvedValue(state());
     const view = renderChat();

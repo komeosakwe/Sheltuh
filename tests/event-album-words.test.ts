@@ -1,19 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  addedByLine,
-  albumLoadFailure,
-  albumNotice,
-  canAdd,
-  noRoomText,
-  photoAlt,
-  pickLimit,
-  tileLabel,
-  uploadFailure,
-} from "@/components/event-album/album-words";
+import { albumFailure } from "@/components/event-album/album-errors";
+import { addedByLine, albumNotice, canAdd, noRoomText, photoAlt, pickLimit, tileLabel } from "@/components/event-album/album-words";
 import { fitWithin, looksHeic } from "@/components/event-album/shrink-photo";
 import { photosLine } from "@/components/event-chat/EventChatLinks";
 import { ApiError } from "@/lib/api/client";
+import { AlbumPutError } from "@/lib/api/event-album";
 import type { EventAlbumSummary, EventChatState, EventPhoto } from "@/lib/api/types";
+import { albumFailureText, albumLoadOutcome } from "@/lib/event-album-failures";
 
 const MIA = { chatMemberId: "mia", displayName: "Mia T.", isHost: false };
 
@@ -72,10 +65,10 @@ describe("album words", () => {
 
   it("the notice says when photos are deleted, and when adding closed", () => {
     expect(albumNotice(summary(), new Date("2026-11-14T13:00:00.000Z"), "Australia/Melbourne")).toBe(
-      "For people at this event. Ask before you post someone. Deleted on Sat 13 Feb 2027.",
+      "For people at this event. Ask before you post someone. Photos are deleted on Sat 13 Feb 2027.",
     );
     expect(albumNotice(summary(), new Date("2026-11-20T13:00:00.000Z"), "Australia/Melbourne")).toBe(
-      "Adding photos closed on Wed 18 Nov. Deleted on Sat 13 Feb 2027.",
+      "Adding photos closed on Wed 18 Nov. Photos are deleted on Sat 13 Feb 2027.",
     );
   });
 
@@ -94,23 +87,31 @@ describe("album words", () => {
     expect(canAdd(summary({ canUpload: false }))).toBe(false);
   });
 
-  it("maps upload failures to the spec's words", () => {
+  it("reads the web's errors through the shared classifier, with the spec's words for adding", () => {
     const code = (status: number, c: string) => new ApiError(status, "x", undefined, { code: c });
-    expect(uploadFailure(code(400, "unsupported_photo")).message).toBe("This file isn’t a photo we can use.");
-    expect(uploadFailure(code(409, "uploads_closed"))).toMatchObject({ message: "Adding photos has closed.", stopAll: true });
-    expect(uploadFailure(new ApiError(413, "x")).message).toBe("Too large to add.");
-    expect(uploadFailure(code(503, "album_busy"))).toMatchObject({ message: "Lots of photos are being added right now. Try again later.", retry: true });
-    expect(uploadFailure(code(503, "album_uploads_off"))).toMatchObject({ retry: false, stopAll: true });
-    expect(uploadFailure(new ApiError(0, "offline")).message).toBe("Couldn’t upload. Check your connection.");
-    expect(uploadFailure(new ApiError(400, "x", { caption: "Captions can't have links." })).message).toBe("Captions can't have links.");
+    const upload = (err: unknown) => albumFailure(err, "upload");
+    const text = (err: unknown) => albumFailureText(upload(err));
+    expect(text(code(400, "unsupported_photo"))).toBe("This file isn’t a photo we can use.");
+    expect(upload(code(409, "uploads_closed"))).toMatchObject({ words: "closed", final: true, stopBatch: true });
+    expect(text(new ApiError(413, "x"))).toBe("Too large to add.");
+    expect(upload(code(503, "album_busy"))).toMatchObject({ kind: "busy", final: false, stopBatch: true });
+    expect(upload(code(503, "album_uploads_off"))).toMatchObject({ final: true, stopBatch: true });
+    expect(text(new ApiError(0, "offline"))).toBe("Couldn’t upload. Check your connection.");
+    expect(text(new ApiError(400, "x", { caption: "Captions can't have links." }))).toBe("Captions can't have links.");
+    expect(upload(new AlbumPutError(403))).toMatchObject({ kind: "put_refused" });
+    expect(upload(new AlbumPutError(0))).toMatchObject({ kind: "unreachable" });
+    expect(albumFailure(new ApiError(401, "x"), "read")).toMatchObject({ kind: "session" });
+    expect(albumFailureText(albumFailure(code(409, "under_review"), "delete"))).toBe("It’s under review, so it can’t be deleted yet.");
   });
 
   it("maps load failures to the album's states", () => {
-    expect(albumLoadFailure(new ApiError(401, "x"))).toEqual({ status: "session" });
-    expect(albumLoadFailure(new ApiError(404, "x"))).toEqual({ status: "gone", reason: "unavailable" });
-    expect(albumLoadFailure(new ApiError(409, "x", undefined, { code: "album_off" }))).toEqual({ status: "gone", reason: "off" });
-    expect(albumLoadFailure(new ApiError(503, "x", undefined, { code: "event_album_off" }))).toEqual({ status: "gone", reason: "paused" });
-    expect(albumLoadFailure(new ApiError(429, "x"))).toMatchObject({ status: "error" });
+    const load = (err: unknown) => albumLoadOutcome(albumFailure(err, "read"));
+    expect(load(new ApiError(401, "x"))).toEqual({ status: "session" });
+    expect(load(new ApiError(404, "x"))).toEqual({ status: "gone", reason: "unavailable" });
+    expect(load(new ApiError(409, "x", undefined, { code: "album_off" }))).toEqual({ status: "gone", reason: "off" });
+    expect(load(new ApiError(503, "x", undefined, { code: "event_album_off" }))).toEqual({ status: "gone", reason: "paused" });
+    expect(load(new ApiError(503, "x", undefined, { code: "event_chat_off" }))).toEqual({ status: "gone", reason: "paused" });
+    expect(load(new ApiError(429, "x"))).toMatchObject({ status: "error" });
   });
 
   it("shrinking fits the longest side inside 2048, never enlarging; HEIC is told apart by type or name", () => {

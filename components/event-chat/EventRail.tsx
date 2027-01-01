@@ -1,13 +1,18 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import EventArt from "@/components/EventArt";
 import { TILE_CLASS } from "@/components/event-album/options";
 import { assignPoster } from "@/lib/live/assign-poster";
 import { photoAlt, photosText } from "@/components/event-album/album-words";
 import type { EventPhoto } from "@/lib/api/types";
 import { eventWhen, type ChatEventInfo } from "@/lib/event-chat-view";
-import { ChevronRightIcon } from "./ChatIcons";
+import { ChevronRightIcon, HideIcon } from "./ChatIcons";
 
 /** The rail's photos (§5.3 items 3 to 5): the album's page, its count, the newest six (null until read). */
+export const RAIL_PHOTOS = 6;
+
 export interface RailPhotos {
   href: string;
   count: number | null;
@@ -25,13 +30,16 @@ const rowClass =
  * album's viewer on it, then link rows: "See all photos", the rules, Leave. Shown where
  * the chat's panel is at least 672 wide (a container query on the panel): the spec's frame is from 1280 without the
  * account sidebar, which takes 290 of the page here, so at 1440 it shows with the sidebar folded away. Absent
- * otherwise.
+ * otherwise. `onShown` hears whether it's on screen (a container query, so a media query can't tell: a ResizeObserver
+ * on the rail itself; without one, it counts as shown), so the strip is read only when it can be seen. A photo hidden
+ * from members (the host's view) shows the hide glyph, as in the album.
  */
 export default function EventRail({
   event,
   onRules,
   onLeave,
   photos,
+  onShown,
 }: {
   event: ChatEventInfo | null;
   /** `opener`: the row, for focus to come back to when the sheet closes. */
@@ -40,9 +48,31 @@ export default function EventRail({
   onLeave?: (opener: HTMLElement) => void;
   /** Absent without an album they can see. */
   photos?: RailPhotos;
+  /** Whether the rail is on screen (it changes with the panel's width). */
+  onShown?: (shown: boolean) => void;
 }) {
+  const ref = useRef<HTMLElement>(null);
+  const onShownRef = useRef(onShown);
+  useEffect(() => {
+    onShownRef.current = onShown;
+  });
+  useEffect(() => {
+    const rail = ref.current;
+    if (!rail) return;
+    if (typeof ResizeObserver === "undefined") {
+      onShownRef.current?.(true);
+      return;
+    }
+    const observer = new ResizeObserver((entries) => {
+      const box = entries.at(-1)?.contentRect;
+      onShownRef.current?.(Boolean(box && box.width > 0));
+    });
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, []);
   return (
     <aside
+      ref={ref}
       aria-label="About this event"
       className="hidden w-80 shrink-0 flex-col overflow-y-auto border-l border-surface-border p-6 @2xl:flex"
     >
@@ -84,12 +114,25 @@ export default function EventRail({
             photos.items &&
             photos.items.length > 0 && (
               <ul className="grid grid-cols-3 gap-1">
-                {photos.items.slice(0, 6).map((photo) => (
+                {photos.items.slice(0, RAIL_PHOTOS).map((photo) => (
                   <li key={photo.photoId}>
-                    <Link href={photos.tileHref(photo.photoId)} className={`${TILE_CLASS} block`}>
-                      {/* eslint-disable-next-line @next/next/no-img-element -- signed R2 links (480 px WebP) */}
-                      <img src={photo.thumbUrl} alt={photoAlt(photo)} width={photo.width} height={photo.height} className="size-full object-cover" />
-                    </Link>
+                    {photo.hidden ? (
+                      <Link
+                        href={photos.tileHref(photo.photoId)}
+                        aria-label={`${photoAlt(photo)}, hidden from members`}
+                        className={`${TILE_CLASS} flex flex-col items-center justify-center gap-1 text-muted`}
+                      >
+                        <HideIcon className="size-5" />
+                        <span aria-hidden="true" className="font-mono text-xs leading-4">
+                          Hidden
+                        </span>
+                      </Link>
+                    ) : (
+                      <Link href={photos.tileHref(photo.photoId)} className={`${TILE_CLASS} block`}>
+                        {/* eslint-disable-next-line @next/next/no-img-element -- signed R2 links (480 px WebP) */}
+                        <img src={photo.thumbUrl} alt={photoAlt(photo)} width={photo.width} height={photo.height} className="size-full object-cover" />
+                      </Link>
+                    )}
                   </li>
                 ))}
               </ul>
