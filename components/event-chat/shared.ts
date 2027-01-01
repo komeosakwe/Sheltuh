@@ -46,3 +46,16 @@ export const CHAT_SHEET_CLASS =
 /** The event-chat panel's own target sizes: 44 below 1024 or on a coarse pointer, 40 from 1024 with a fine pointer. */
 export const CHAT_ICON_BUTTON_CLASS =
   "inline-flex size-11 shrink-0 items-center justify-center rounded-control text-muted hover:bg-hover hover:text-foreground lg-fine:size-10";
+
+/**
+ * An event's photos (…/photos, beside the chat's page). `photo`: opens the viewer on it (docs/design/event-chat.md §9
+ * proposal 6; members only, like the album).
+ */
+export function eventAlbumHref(eventId: string, slug?: string, photoId?: string): string {
+  const base = `/messages/events/${encodeURIComponent(eventId)}/photos`;
+  const qs = new URLSearchParams();
+  if (slug) qs.set("event", slug);
+  if (photoId) qs.set("photo", photoId);
+  const query = qs.toString();
+  return query ? `${base}?${query}` : base;
+}

@@ -69,6 +69,60 @@ export async function putAlbumUpload(upload: EventAlbumUpload, file: Blob, signa
   if (!res.ok) throw new Error(`Photo upload failed (HTTP ${res.status}).`);
 }
 
+/** Step 2's failure: `status` 0 when the request never got an answer (offline, refused, cancelled by the network). */
+export class AlbumPutError extends Error {
+  constructor(public readonly status: number) {
+    super(status === 0 ? "Photo upload failed (no connection)." : `Photo upload failed (HTTP ${status}).`);
+    this.name = "AlbumPutError";
+  }
+}
+
+/**
+ * Step 2 with progress (the website's upload tray): an XMLHttpRequest, since fetch can't report how much of a body
+ * has gone. `onProgress` gets the fraction sent, 0 to 1. Rejects with AlbumPutError, or an AbortError once `signal`
+ * aborts. The signed `content-length` is the browser's to send (it can't be set by script; the body is that size).
+ */
+export function putAlbumUploadWithProgress(
+  upload: EventAlbumUpload,
+  file: Blob,
+  { signal, onProgress }: { signal?: AbortSignal; onProgress?: (fraction: number) => void } = {},
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", upload.url);
+    for (const [name, value] of Object.entries(upload.headers)) {
+      if (!/^(content-length|host)$/i.test(name)) xhr.setRequestHeader(name, value);
+    }
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const done = () => signal?.removeEventListener("abort", onAbort);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress?.(Math.min(1, event.loaded / event.total));
+    };
+    xhr.onload = () => {
+      done();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(1);
+        resolve();
+      } else reject(new AlbumPutError(xhr.status));
+    };
+    xhr.onerror = () => {
+      done();
+      reject(new AlbumPutError(0));
+    };
+    xhr.ontimeout = xhr.onerror;
+    xhr.onabort = () => {
+      done();
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    xhr.send(file);
+  });
+}
+
 /** Step 3: adds the uploaded photo. The photo (201, or 200 for one already added). ApiError 400 `unsupported_photo`, 409, 410. */
 export async function addAlbumPhoto(eventId: string, input: EventAlbumAddInput, getToken: GetToken) {
   const token = await getToken();

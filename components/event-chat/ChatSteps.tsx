@@ -42,6 +42,8 @@ export interface ChatStepHandlers {
   onTimeout: (message: EventChatMessage, choice: TimeoutChoice) => Promise<StepResult>;
   onLeave: () => Promise<StepResult>;
   onSetEnabled: (enabled: boolean) => Promise<StepResult>;
+  /** The host's "Photos on" (absent without an album). */
+  onSetAlbumEnabled?: (enabled: boolean) => Promise<StepResult>;
   /** The step to go to next (Block after a report), or null to close. */
   go: (step: ChatStep | null) => void;
 }
@@ -61,6 +63,7 @@ export default function ChatSteps({
   canBlockAfterReport,
   chatEnabled,
   chatLocked,
+  album,
   endsLabel,
   owner,
 }: {
@@ -71,6 +74,8 @@ export default function ChatSteps({
   canBlockAfterReport: (message: EventChatMessage) => boolean;
   chatEnabled: boolean;
   chatLocked: boolean;
+  /** The album's switch for the host's settings; absent without an album. */
+  album?: { enabled: boolean; locked: boolean };
   /** "Until the event ends" is offered only while the event hasn't ended. */
   endsLabel: boolean;
   /** Whose report it is, for signing in again when the session has gone (lib/auth/useAccountOwner.ts). */
@@ -88,6 +93,7 @@ export default function ChatSteps({
           canBlockAfterReport={canBlockAfterReport}
           chatEnabled={chatEnabled}
           chatLocked={chatLocked}
+          album={album}
           endsLabel={endsLabel}
           owner={owner}
         />
@@ -121,7 +127,7 @@ function titleFor(step: ChatStep): string {
   }
 }
 
-function useAction() {
+export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState(false);
@@ -138,7 +144,7 @@ function useAction() {
   return { busy, error, session, clearSession: () => setSession(false), run };
 }
 
-function ErrorLine({ error }: { error: string | null }) {
+export function ErrorLine({ error }: { error: string | null }) {
   return error ? (
     <p role="alert" className="body-s text-danger">
       {error}
@@ -153,6 +159,7 @@ function StepBody({
   canBlockAfterReport,
   chatEnabled,
   chatLocked,
+  album,
   endsLabel,
   owner,
 }: {
@@ -162,6 +169,7 @@ function StepBody({
   canBlockAfterReport: (message: EventChatMessage) => boolean;
   chatEnabled: boolean;
   chatLocked: boolean;
+  album?: { enabled: boolean; locked: boolean };
   endsLabel: boolean;
   owner?: AccountRef;
 }) {
@@ -240,34 +248,79 @@ function StepBody({
       );
     case "settings":
       return (
-        <div className="flex flex-col gap-2">
-          <div className="flex min-h-14 items-center justify-between gap-4">
-            <span id="chat-settings-on" className="body-m font-semibold">
-              Chat on
-            </span>
-            <Toggle
-              checked={chatEnabled}
-              disabled={chatLocked}
-              aria-labelledby="chat-settings-on"
-              aria-busy={busy || undefined}
-              aria-describedby={chatLocked ? "chat-settings-locked" : undefined}
-              onCheckedChange={(next) => {
-                if (!busy) void run(() => handlers.onSetEnabled(next));
-              }}
+        <div className="flex flex-col">
+          <SwitchRow
+            id="chat-settings-on"
+            label="Chat on"
+            checked={chatEnabled}
+            disabled={chatLocked}
+            note={chatLocked ? "This chat is paused by Sheltüh." : undefined}
+            onChange={handlers.onSetEnabled}
+          />
+          {album && handlers.onSetAlbumEnabled && (
+            <SwitchRow
+              id="chat-settings-photos"
+              label="Photos on"
+              checked={album.enabled}
+              // Sheltüh's lock stops photos being switched on; they can still be switched off.
+              disabled={album.locked && !album.enabled}
+              onChange={handlers.onSetAlbumEnabled}
             />
-          </div>
-          {chatLocked && (
-            <p id="chat-settings-locked" className="body-s text-muted">
-              This chat is paused by Sheltüh.
-            </p>
           )}
-          <ErrorLine error={error} />
         </div>
       );
   }
 }
 
-function Confirm({
+/**
+ * A host's switch in a settings step ("Chat on", "Photos on"): a 56 row, applied at once with its own busy state and
+ * a role-alert error on failure (docs/design/event-chat.md §5.3).
+ */
+export function SwitchRow({
+  id,
+  label,
+  checked,
+  disabled,
+  note,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  /** Why it can't be changed, under it. */
+  note?: string;
+  onChange: (next: boolean) => Promise<StepResult>;
+}) {
+  const { busy, error, run } = useAction();
+  return (
+    <div className="flex flex-col gap-2 border-surface-border not-first:border-t">
+      <div className="flex min-h-14 items-center justify-between gap-4">
+        <span id={id} className="body-m font-semibold">
+          {label}
+        </span>
+        <Toggle
+          checked={checked}
+          disabled={disabled}
+          aria-labelledby={id}
+          aria-busy={busy || undefined}
+          aria-describedby={note ? `${id}-note` : undefined}
+          onCheckedChange={(next) => {
+            if (!busy) void run(() => onChange(next));
+          }}
+        />
+      </div>
+      {note && (
+        <p id={`${id}-note`} className="body-s text-muted">
+          {note}
+        </p>
+      )}
+      <ErrorLine error={error} />
+    </div>
+  );
+}
+
+export function Confirm({
   text,
   confirm,
   busyLabel,
