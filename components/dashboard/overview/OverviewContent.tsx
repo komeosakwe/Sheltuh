@@ -19,10 +19,12 @@ import { useOrganiser } from "@/lib/auth/useOrganiser";
 import { useFramedHint } from "@/lib/organiser-frame-hint";
 import { EVENTS_HREF, isKnownOrganiser, NEW_EVENT_HREF } from "@/lib/organiser-nav";
 import { formatEventDateShort, formatLongWeekdayDate } from "@/lib/format";
+import { marketingPageEnabled } from "@/lib/marketing-flag";
 import { overviewShowsEvents } from "@/lib/organiser-dashboard";
 import DraftsBar from "./DraftsBar";
 import GetStarted from "./GetStarted";
 import HighlightBanner from "./HighlightBanner";
+import MarketingPromo from "./MarketingPromo";
 import OverviewStats, { STAT_GRID } from "./OverviewStats";
 
 /** The Events tab, showing the drafts. */
@@ -100,6 +102,8 @@ function useOverview(enabled: boolean) {
  *   from what's on record only. The frame with events (807:11407) has no steps card, so it's for new organisers only.
  * - Loading: grey skeleton blocks where the page will be (no spinner) and "Loading your dashboard…".
  * - Error: the heading stays, a card saying it couldn't load with Try again, and grey blocks under it.
+ * - With the marketing page on (NEXT_PUBLIC_MARKETING_PAGE), the loaded page ends with "Want a bigger crowd?", a
+ *   card to /marketing that can be hidden (MarketingPromo).
  *
  * Everything is the organiser's own, from the API (no buyer data; followers a count only).
  */
@@ -184,6 +188,7 @@ function Overview({ organiser, overview }: { organiser: OrganiserRecord; overvie
           <OverviewStats week={data.overview.thisWeek} />
           <UpcomingEvents events={data.overview.upcoming} now={now} hasEvents={data.hasEvents} />
           <DraftsBar count={data.overview.draftsCount} href={DRAFTS_HREF} />
+          {marketingPageEnabled() && <MarketingPromo onHidden={() => headingRef.current?.focus()} />}
         </>
       )}
     </div>

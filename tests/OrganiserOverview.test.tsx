@@ -307,6 +307,29 @@ describe("Overview — the drawn page, from the API's numbers", () => {
     expect(page?.lastElementChild).toHaveAttribute("data-drafts-bar");
   });
 
+  it("the marketing card (NEXT_PUBLIC_MARKETING_PAGE): none with the flag off; with it on, last, and closing it returns focus to the heading", async () => {
+    getOrganiserOverview.mockResolvedValue(overview());
+    renderOverview();
+    await loaded();
+    expect(document.querySelector("[data-marketing-promo]")).toBeNull();
+    cleanup();
+
+    vi.stubEnv("NEXT_PUBLIC_MARKETING_PAGE", "1");
+    try {
+      renderOverview();
+      await loaded();
+      const card = screen.getByRole("region", { name: "Want a bigger crowd?" });
+      expect(document.querySelector("[data-overview]")?.lastElementChild).toBe(card);
+      expect(within(card).getByRole("link", { name: "Enquire now" })).toHaveAttribute("href", "/marketing");
+      fireEvent.click(within(card).getByRole("button", { name: "Hide this suggestion" }));
+      expect(screen.queryByRole("region", { name: "Want a bigger crowd?" })).toBeNull();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+      expect(document.querySelector("[data-overview]")?.lastElementChild).toHaveAttribute("data-drafts-bar");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("a card's \"—\" (nothing taken yet) is read as words", async () => {
     getOrganiserOverview.mockResolvedValue(overview({ upcoming: [summary({ ticketsSold: 0, grossCents: 0 })] }));
     renderOverview();

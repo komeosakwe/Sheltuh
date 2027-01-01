@@ -14,7 +14,14 @@ export const PLAN_TURN_MS = 4000;
  * and never for a visitor who has asked for less motion: they get Pro, and the switch. The panels come from the
  * server (PlanPanel); the one not showing is inert, so it is out of the tab order and unread.
  */
-export default function PlanCard({ panels }: { panels: Record<PlanKey, ReactNode> }) {
+export default function PlanCard({
+  panels,
+  names = PLAN_NAMES,
+}: {
+  panels: Record<PlanKey, ReactNode>;
+  /** The switch's words for each side: PLAN_NAMES, or the second side's stand-in (PricingPage's managed marketing). */
+  names?: Record<PlanKey, string>;
+}) {
   const [plan, setPlan] = useState<PlanKey>("pro");
   const [picked, setPicked] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -65,7 +72,7 @@ export default function PlanCard({ panels }: { panels: Record<PlanKey, ReactNode
               plan === key ? "text-background" : "text-foreground"
             }`}
           >
-            {PLAN_NAMES[key]}
+            {names[key]}
           </button>
         ))}
       </div>

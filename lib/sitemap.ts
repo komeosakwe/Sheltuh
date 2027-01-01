@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { CITY_PAGE_PATHS } from "./city-paths";
 import { LISTING_PAGE_PATHS } from "./listing-pages";
+import { MARKETING_HREF, marketingPageEnabled } from "./marketing-flag";
 import { absoluteUrl } from "./share-metadata";
 
 /**
@@ -40,6 +41,16 @@ export const SITEMAP_STATIC_PATHS = [
   "/privacy",
 ] as const;
 
+/**
+ * The static pages the sitemap lists: SITEMAP_STATIC_PATHS, with /marketing after /organisers/apply while the
+ * marketing page is on (NEXT_PUBLIC_MARKETING_PAGE; off, it's a 404 and never listed).
+ */
+export function sitemapStaticPaths(): readonly string[] {
+  if (!marketingPageEnabled()) return SITEMAP_STATIC_PATHS;
+  const at = SITEMAP_STATIC_PATHS.indexOf("/organisers/apply") + 1;
+  return [...SITEMAP_STATIC_PATHS.slice(0, at), MARKETING_HREF, ...SITEMAP_STATIC_PATHS.slice(at)];
+}
+
 /** An event or organiser page to list: its key in the URL and, when known, when it last changed (ISO 8601). */
 export interface SitemapPage {
   key: string;
@@ -75,7 +86,7 @@ export function buildSitemap(
     ...(lastModified ? { lastModified } : {}),
   });
   return [
-    ...SITEMAP_STATIC_PATHS.map((path) => page(path)),
+    ...sitemapStaticPaths().map((path) => page(path)),
     ...LISTING_PAGE_PATHS.filter((path) => listingPaths.includes(path)).map((path) => page(path)),
     ...CITY_PAGE_PATHS.filter((path) => cityPaths.includes(path)).map((path) => page(path)),
     ...entries.events.map(({ key, lastModified }) => page(`/events/${encodeURIComponent(key)}`, lastModified)),

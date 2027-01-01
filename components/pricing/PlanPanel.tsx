@@ -1,11 +1,14 @@
+import Link from "next/link";
 import { buttonClass } from "@/components/ui/Button";
 import PlanTick from "./PlanTick";
 
 /**
  * One side of the plan card (PlanCard): the plan's name for assistive tech (the switch shows it), its price or the
- * words that stand in for one, the line under it, what's planned, and its one action, an email to support, at the
- * card's foot.
+ * words that stand in for one, the line under it, what's planned, and its one action at the card's foot: an email to
+ * support, or a page of the site (a path, as managed marketing's /marketing).
  */
+const actionClass = buttonClass("solid", "md", "mt-auto min-h-13 w-full pricing-action squircle");
+
 export default function PlanPanel({
   id,
   name,
@@ -38,9 +41,15 @@ export default function PlanPanel({
           </li>
         ))}
       </ul>
-      <a href={href} className={buttonClass("solid", "md", "mt-auto min-h-13 w-full pricing-action squircle")}>
-        {action}
-      </a>
+      {href.startsWith("/") ? (
+        <Link href={href} className={actionClass}>
+          {action}
+        </Link>
+      ) : (
+        <a href={href} className={actionClass}>
+          {action}
+        </a>
+      )}
     </section>
   );
 }

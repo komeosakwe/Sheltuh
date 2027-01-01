@@ -1,6 +1,12 @@
 import Link from "next/link";
 import { ArrowRightIcon } from "@/components/home/icons";
+import {
+  ORGANISERS_PROMO_BODY,
+  ORGANISERS_PROMO_BUTTON,
+  ORGANISERS_PROMO_TITLE,
+} from "@/components/marketing/marketing-content";
 import { buttonClass } from "@/components/ui/Button";
+import { MARKETING_HREF, marketingPageEnabled } from "@/lib/marketing-flag";
 import Strap from "@/components/ui/Strap";
 import { PRICING_HREF } from "@/lib/plans";
 import { OrganisersHeroPanel } from "../OrganisersHero";
@@ -18,12 +24,18 @@ import {
 
 const FAQ_TITLE_ID = "organisers-faq-title";
 const END_TITLE_ID = "organisers-end-title";
+const MARKETING_TITLE_ID = "organisers-marketing-title";
 
 /**
  * /organisers, the For organisers page: the hero (the same panel as /organisers/apply's) with "Create your event",
  * the six things organisers get as cards (one column on phones, two from 640px, three from 1024px), the questions
  * (always open, so they're read without a click and are in the page's HTML), and a last "Create your event". Static,
  * the same for everyone: signed out, signed in, and approved organisers too (nothing here sends anyone on).
+ *
+ * With the marketing page on (NEXT_PUBLIC_MARKETING_PAGE, lib/marketing-flag.ts), "Want us to do the marketing?" sits
+ * right after the cards (so right after Simple pricing, the last one) and before the questions: a bordered band with
+ * one line and a black button to /marketing (the page's one orange button stays "Create your event"). Inside the
+ * card grid it would leave a hole in the rows at some width, so it's a band of its own.
  */
 export default function OrganisersLanding() {
   const features = landingFeatures(PRICING_HREF);
@@ -59,6 +71,25 @@ export default function OrganisersLanding() {
             </li>
           ))}
         </ul>
+
+        {marketingPageEnabled() && (
+          <section
+            aria-labelledby={MARKETING_TITLE_ID}
+            data-organisers-marketing=""
+            className="mt-4 flex flex-col gap-6 rounded-card border border-surface-border p-6 md:p-8 lg:flex-row lg:items-center lg:justify-between lg:gap-12"
+          >
+            <div className="flex min-w-0 flex-col gap-3">
+              <h2 id={MARKETING_TITLE_ID} className="heading-h2 text-balance">
+                {ORGANISERS_PROMO_TITLE}
+              </h2>
+              <p className="body-m text-muted">{ORGANISERS_PROMO_BODY}</p>
+            </div>
+            <Link href={MARKETING_HREF} className={buttonClass("solid", "md", "w-full shrink-0 sm:w-auto")}>
+              {ORGANISERS_PROMO_BUTTON}
+              <ArrowRightIcon className="size-4 shrink-0" />
+            </Link>
+          </section>
+        )}
 
         <section aria-labelledby={FAQ_TITLE_ID} className="mt-16 lg:mt-24 lg:grid lg:grid-cols-12 lg:gap-8">
           <h2 id={FAQ_TITLE_ID} className="heading-xl lg:col-span-4">

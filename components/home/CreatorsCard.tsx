@@ -1,6 +1,10 @@
+import Link from "next/link";
 import EventArt from "@/components/EventArt";
+import { HOME_MARKETING_BUTTON, HOME_PRICING_LINK } from "@/components/marketing/marketing-content";
 import { ButtonLink } from "@/components/ui/Button";
+import { MARKETING_HREF, marketingPageEnabled } from "@/lib/marketing-flag";
 import { ORGANISERS_HREF } from "@/lib/organiser-nav";
+import { PRICING_HREF } from "@/lib/plans";
 import { CREATORS_PHOTO } from "./home-content";
 import { ArrowRightIcon } from "./icons";
 
@@ -14,6 +18,10 @@ export const CREATORS_LINE = "Every organiser checked by a person · Only the go
  * For organisers page. Stacked on phones (the words, the photo at 2:1, then the button: DOM order is
  * visual order, Round 2 §0); from 1024px one row, the photo (400px, 3:1) between the words and the button. In Dark a 1px inset white edge keeps the black banner
  * off the black page.
+ *
+ * With the marketing page on (NEXT_PUBLIC_MARKETING_PAGE, lib/marketing-flag.ts) the button's place holds two, "List
+ * your event" and "Enquire now" (to /marketing), side by side where they fit and wrapping where they don't,
+ * stacked at the same width from 1024px, with a small "See pricing" link under them. The order and rows are unchanged.
  */
 export default function CreatorsCard({ className = "" }: { className?: string }) {
   return (
@@ -39,10 +47,30 @@ export default function CreatorsCard({ className = "" }: { className?: string })
             className="aspect-[2/1] w-full lg:aspect-[3/1]"
           />
         </div>
-        <ButtonLink href={ORGANISERS_HREF} variant="outline" className="self-start lg:self-auto">
-          List your event
-          <ArrowRightIcon className="size-4 shrink-0" />
-        </ButtonLink>
+        {marketingPageEnabled() ? (
+          <div data-creators-actions="" className="flex flex-col items-start gap-3 lg:shrink-0 lg:items-stretch">
+            <div className="flex flex-wrap gap-3 lg:flex-col">
+              <ButtonLink href={ORGANISERS_HREF} variant="outline">
+                List your event
+                <ArrowRightIcon className="size-4 shrink-0" />
+              </ButtonLink>
+              <ButtonLink href={MARKETING_HREF} variant="outline">
+                {HOME_MARKETING_BUTTON}
+              </ButtonLink>
+            </div>
+            <Link
+              href={PRICING_HREF}
+              className="flex min-h-6 w-fit items-center body-s font-medium text-muted underline underline-offset-4 hover:text-foreground pointer-coarse:min-h-11"
+            >
+              {HOME_PRICING_LINK}
+            </Link>
+          </div>
+        ) : (
+          <ButtonLink href={ORGANISERS_HREF} variant="outline" className="self-start lg:self-auto">
+            List your event
+            <ArrowRightIcon className="size-4 shrink-0" />
+          </ButtonLink>
+        )}
       </div>
     </section>
   );

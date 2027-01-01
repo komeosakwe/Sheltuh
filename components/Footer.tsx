@@ -5,9 +5,11 @@ import InstallPrompt from "@/components/pwa/InstallPrompt";
 import ThemeSwitch from "@/components/theme/ThemeSwitch";
 import FooterContactIcon from "@/components/footer/FooterContactIcon";
 import { FOOTER_LABEL_CLASS } from "@/components/footer/footer-styles";
+import { FOOTER_MARKETING_LABEL } from "@/components/marketing/marketing-content";
 import OrganisersLink from "@/components/nav/OrganisersLink";
 import { ORGANISERS_HREF } from "@/lib/organiser-nav";
 import { SHELTUH_SOCIALS, SUPPORT_EMAIL } from "@/lib/contact";
+import { MARKETING_HREF, marketingPageEnabled } from "@/lib/marketing-flag";
 import { PRICING_HREF } from "@/lib/plans";
 
 interface FooterLink {
@@ -15,38 +17,44 @@ interface FooterLink {
   label: string;
 }
 
-/** The proposal's link columns, in its order and words. Fan support first: help, refunds and a person. */
-const GROUPS: { heading: string; links: FooterLink[] }[] = [
-  {
-    heading: "Fan support",
-    links: [
-      { href: "/help", label: "Help & FAQs" },
-      { href: "/refunds", label: "Request a refund" },
-      { href: `mailto:${SUPPORT_EMAIL}`, label: "Contact support" },
-    ],
-  },
-  {
-    heading: "Explore",
-    links: [
-      { href: "/events", label: "All events" },
-      { href: "/map", label: "Nearby" },
-      // An approved organiser's goes to their dashboard, as the header's (OrganisersLink).
-      { href: ORGANISERS_HREF, label: "For organisers" },
-      { href: PRICING_HREF, label: "Pricing" },
-    ],
-  },
-  {
-    heading: "Our company",
-    links: [
-      { href: "/about", label: "About Sheltüh" },
-      // Not in Latte's frames, which have no legal row, but always reachable from every page (Privacy Act, ACL):
-      // under Our company, as its links.
-      { href: "/privacy", label: "Privacy Policy" },
-      { href: "/terms", label: "Terms of Use" },
-      { href: "/purchase-terms", label: "Purchase Terms" },
-    ],
-  },
-];
+/**
+ * The proposal's link columns, in its order and words. Fan support first: help, refunds and a person. Explore gains
+ * Marketing after Pricing while the marketing page is on (NEXT_PUBLIC_MARKETING_PAGE, lib/marketing-flag.ts).
+ */
+function footerGroups(): { heading: string; links: FooterLink[] }[] {
+  return [
+    {
+      heading: "Fan support",
+      links: [
+        { href: "/help", label: "Help & FAQs" },
+        { href: "/refunds", label: "Request a refund" },
+        { href: `mailto:${SUPPORT_EMAIL}`, label: "Contact support" },
+      ],
+    },
+    {
+      heading: "Explore",
+      links: [
+        { href: "/events", label: "All events" },
+        { href: "/map", label: "Nearby" },
+        // An approved organiser's goes to their dashboard, as the header's (OrganisersLink).
+        { href: ORGANISERS_HREF, label: "For organisers" },
+        { href: PRICING_HREF, label: "Pricing" },
+        ...(marketingPageEnabled() ? [{ href: MARKETING_HREF, label: FOOTER_MARKETING_LABEL }] : []),
+      ],
+    },
+    {
+      heading: "Our company",
+      links: [
+        { href: "/about", label: "About Sheltüh" },
+        // Not in Latte's frames, which have no legal row, but always reachable from every page (Privacy Act, ACL):
+        // under Our company, as its links.
+        { href: "/privacy", label: "Privacy Policy" },
+        { href: "/terms", label: "Terms of Use" },
+        { href: "/purchase-terms", label: "Purchase Terms" },
+      ],
+    },
+  ];
+}
 
 /** Body/S as the 1201 frames set it (Instrument Sans Regular 14/1.3, -0.75%), rows 8 apart; 3px of padding each
  * way, cancelled by the margin, makes each link a 24px-tall target (WCAG 2.5.8) without moving the rows. */
@@ -119,7 +127,7 @@ export default function Footer() {
           {/* Below lg: one row, the three groups spread across it (each shrinks and wraps its labels rather
               than overflow). From lg the row dissolves into the footer's row, each group as wide as its words. */}
           <div className="flex justify-between gap-x-3 lg:contents">
-            {GROUPS.map((group) => (
+            {footerGroups().map((group) => (
               <nav key={group.heading} aria-label={group.heading} className="flex min-w-0 flex-col gap-2 lg:shrink-0 lg:whitespace-nowrap">
                 <p className={FOOTER_LABEL_CLASS}>{group.heading}</p>
                 <ul className="flex flex-col gap-2">
