@@ -32,8 +32,9 @@
 --     emptied by the 5-minute cron (lib/server/event-media-deletions.ts),
 --     which retries what fails. No foreign keys: it outlives everything.
 --   * private.album_report_copies: a photo report's copy of the photo (a WebP
---     of at most 512 KB, as report_photos'), goes with the report. Never for
---     a photo reported as involving a child (the API doesn't make one).
+--     of at most 512 KB, as report_photos'), goes with the report. Never made
+--     for a photo reported as involving a child; deleted when a reporter who
+--     counts reports it so (file_event_photo_report).
 --   * private.event_chat_moderation_log: photo_id, and the actions 'remove',
 --     'album_on', 'album_off' and 'album_admin_read' (hide, unhide and
 --     auto_hide are shared with messages: one of message_id and photo_id).
@@ -399,10 +400,14 @@ $$;
 -- add_event_photo. The same gates as create_event_photo_upload, except time:
 -- an upload asked for while uploads were open can still be added (within
 -- p_claim_within of asking). p_limit per p_window per member
--- ('event_album_claims'), only for a claim that's made.
+-- ('event_album_claims'), only for a claim that's made. A retry of an upload
+-- already added passes the same gates (account, suspension, membership,
+-- ticket, the switch and the lock) before it's 'added', so a retry never
+-- hands links to someone who can no longer take part.
 -- Returns (result, size_bytes):
 --   'claimed'         size_bytes is what the upload address was signed for
---   'added'           already added (a retry): the photo is p_upload_id
+--   'added'           already added (a retry): the photo is p_upload_id (the
+--                     API shows it only if its uploader can still see it)
 --   'gone'            no such upload of theirs here, too old, or claimed already
 --   and 'not_found', 'suspended', 'no_ticket', 'album_off', 'uploads_closed',
 --   'album_full', 'member_full', 'rate_limited' as create_event_photo_upload
@@ -420,11 +425,6 @@ declare
   v_album record;
   v_upload record;
 begin
-  if exists (select 1 from private.event_photos p
-              where p.id = p_upload_id and p.event_id = p_event_id and p.uploader_id = p_user_id) then
-    result := 'added';
-    return;
-  end if;
   perform 1 from auth.users u where u.id = p_user_id for key share;
   if not found then
     result := 'not_found';
@@ -451,14 +451,6 @@ begin
     result := 'not_found';
     return;
   end if;
-  select u.size_bytes, u.created_at, u.claimed_at into v_upload
-    from private.event_photo_uploads u
-   where u.id = p_upload_id and u.event_id = p_event_id and u.user_id = p_user_id
-     for no key update;
-  if not found or v_upload.claimed_at is not null or v_upload.created_at <= now() - p_claim_within then
-    result := 'gone';
-    return;
-  end if;
   if not v_host and p_needs_ticket
      and not exists (select 1 from private.member_held_tickets(p_user_id, p_email) h where h.event_id = p_event_id) then
     result := 'no_ticket';
@@ -471,6 +463,20 @@ begin
     from private.event_chats c where c.event_id = p_event_id;
   if not coalesce(v_album.enabled, false) then
     result := 'album_off';
+    return;
+  end if;
+  -- A retry of an upload already added: only now, past every gate above.
+  if exists (select 1 from private.event_photos p
+              where p.id = p_upload_id and p.event_id = p_event_id and p.uploader_id = p_user_id) then
+    result := 'added';
+    return;
+  end if;
+  select u.size_bytes, u.created_at, u.claimed_at into v_upload
+    from private.event_photo_uploads u
+   where u.id = p_upload_id and u.event_id = p_event_id and u.user_id = p_user_id
+     for no key update;
+  if not found or v_upload.claimed_at is not null or v_upload.created_at <= now() - p_claim_within then
+    result := 'gone';
     return;
   end if;
   if v_upload.created_at < v_event.starts_at - p_opens_before or v_upload.created_at >= v_event.ends_at + p_closes_after then
@@ -503,7 +509,8 @@ $$;
 -- Returns (result, photo_id):
 --   'added'       photo_id is the new photo (p_upload_id)
 --   'duplicate'   already added, or the same image of theirs is in the album:
---                 photo_id is that one (nothing was added)
+--                 photo_id is that one (nothing was added). Only past every
+--                 other gate, as claim_event_photo_upload's 'added'.
 --   'gone'        the upload isn't theirs, or wasn't claimed
 --   and 'not_found', 'suspended', 'no_ticket', 'album_off', 'album_full',
 --   'member_full' as create_event_photo_upload
@@ -524,12 +531,6 @@ begin
   perform 1 from auth.users u where u.id = p_user_id for key share;
   if not found then
     result := 'not_found';
-    return;
-  end if;
-  select p.id into photo_id from private.event_photos p
-   where p.id = p_upload_id and p.event_id = p_event_id and p.uploader_id = p_user_id;
-  if found then
-    result := 'duplicate';
     return;
   end if;
   if exists (select 1 from private.social_suspensions s where s.user_id = p_user_id) then
@@ -573,8 +574,11 @@ begin
     result := 'album_off';
     return;
   end if;
+  -- Already added (this upload), or the same image of theirs: only now, past every gate above.
   select p.id into photo_id from private.event_photos p
-   where p.event_id = p_event_id and p.uploader_id = p_user_id and p.sha256 = p_sha256;
+   where p.event_id = p_event_id and p.uploader_id = p_user_id and (p.id = p_upload_id or p.sha256 = p_sha256)
+   order by p.id = p_upload_id desc
+   limit 1;
   if found then
     result := 'duplicate';
     return;
@@ -781,9 +785,15 @@ $$;
 --   * once p_auto_hide different members who count, and were in the chat
 --     before the photo was added, have reported it (not dismissed). Never
 --     the host's own photos this way.
--- A 'child' report (or addition) locks the photo's row for update and
--- deletes every report's copy of it, so no copy of a photo anyone reported as
--- involving a child is kept, even one being saved at that moment.
+-- A 'child' report (or addition) locks the photo's row for update. Copies:
+--   * none is made of a photo anyone has reported as involving a child (any
+--     reporter: refusing to make one is always safe), and save_album_report_copy
+--     refuses one being saved at that moment;
+--   * copies other reports already kept are deleted only by a 'child' report
+--     from a reporter who counts (the one that also hides the photo at once).
+--     From anyone else (a former member, a suspended one, one without a
+--     ticket) it is filed for admins and blocks new copies, but the copies
+--     already kept stay as evidence: it can't be used to wipe them.
 -- copy_wanted: a new report, whose reason isn't 'child', about a photo no
 -- one has reported as involving a child.
 -- Returns (result, new_report_id, filed_at, copy_wanted): 'filed',
@@ -914,7 +924,7 @@ begin
     end if;
   end if;
 
-  if p_reason = 'child' then
+  if p_reason = 'child' and v_counts then
     delete from private.album_report_copies c
      using private.user_reports r
      where r.id = c.report_id and r.album_photo_id = p_photo_id;

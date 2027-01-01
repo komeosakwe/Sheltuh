@@ -264,6 +264,7 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   getEventAlbum: "event-album.test.ts (needs the album's flags, storage and a member of the chat)",
   downloadAlbumPhoto: "event-album.test.ts (a signed download link; private, no-store)",
   adminGetEventAlbum: "event-album.test.ts (an event's album)",
+  adminDownloadAlbumPhoto: "event-album.test.ts (an admin's signed download link, logged; private, no-store)",
   adminGetReportPhoto: "event-album.test.ts (a photo report's copy)",
 };
 

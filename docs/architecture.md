@@ -4557,12 +4557,23 @@ the way in:
    survives: no EXIF, GPS, camera, ICC or XMP. Both are written to
    `p/{eventId}/{photoId}/` (the photo's id is the upload's), then
    `private.add_event_photo` checks everything again under the chat row's
-   lock and numbers it (`seq`). The staged file is deleted after the
-   response, and R2's lifecycle rule deletes any left after a day. No
-   original is ever kept. A retry of the same upload, or the same image
-   again from the same member (by `full.jpg`'s SHA-256), is the photo
-   already there (200). Storage failing mid-way gives the claim back (503),
-   so the same upload can be added again; a refused file keeps it used.
+   lock and numbers it (`seq`). The uploaded original, with whatever EXIF
+   and GPS it carried, sits in `staged/` until then: it's deleted after the
+   response once the photo is added (or refused), and otherwise within a
+   day by the bucket's `staged/` lifecycle rule, which is a required deploy
+   step (`docs/supabase-setup.md`, "Event album"). Nothing reads `staged/`
+   but this step. A retry of the same upload, or the same image again from
+   the same member (by `full.jpg`'s SHA-256), is the photo already there
+   (200), but only past the same gates as a new one (account, suspension,
+   membership, ticket, "Photos on", the chat lock), and only while the photo
+   is visible to them: one the host, an admin or reports hid is 404, with no
+   links (the host still gets their own, marked). Storage failing before
+   anything is written gives the claim back (503), so the same upload can be
+   added again. Once `full.jpg` is written, a failure (the thumbnail's write,
+   or the database step failing unexpectedly) queues both files for deletion
+   (unless the photo was recorded after all) and keeps the upload used (410
+   on a retry: add it again from the start), so the queue can never delete a
+   live photo's file; a refused file keeps it used too.
 
 **Viewing.** `GET …/album?after|before&since`, newest first, 60 a page, in
 one statement (allowance, membership, page, removals), with the album's
@@ -4582,10 +4593,14 @@ days, as the chat's. The chat's state carries `album` (times, counts,
 **Moderation.** The host hides and shows photos (`…/hide`, `…/unhide`,
 sharing the chat's 120 moderation changes an hour); a host can't show one
 Sheltüh hid (409 `hidden_by_sheltuh`). Members delete their own (`DELETE`,
-204, not while an admin or reports hid it). Admins read any album
-(`GET /admin/events/{id}/album`, logged as `album_admin_read`) and remove a
-photo for good (`…/remove`). Logged in `event_chat_moderation_log`
-(`photo_id`).
+204, not while an admin or reports hid it, nor while any report of it is
+open, so what Sheltüh is reviewing isn't destroyed under it). Admins read any
+album (`GET /admin/events/{id}/album`, logged as `album_admin_read`),
+download any photo, hidden ones too
+(`GET /admin/events/{id}/album/{photoId}/download`, the admin page's
+`downloadUrl`; each logged as `album_admin_read` with the photo's id, in the
+same statement that finds it) and remove a photo for good (`…/remove`).
+Logged in `event_chat_moderation_log` (`photo_id`).
 
 **Reports.** `POST /reports {albumPhotoId, reason, details?}` with
 `EVENT_PHOTO_REPORT_REASONS` (`includes_me`, `child`, `nudity`,
@@ -4598,10 +4613,31 @@ members (`EVENT_ALBUM_AUTO_HIDE_REPORTERS`) hide it as they hide a message
 the response a 1280 px WebP copy (≤ 512 KB) is saved in
 `private.album_report_copies` (`GET /admin/reports/{id}/photo`) by
 `private.save_album_report_copy`, which checks again under the photo's row
-lock. No copy is ever kept of a photo anyone reported as involving a child:
-none is made, and a `child` report deletes any other report's copy (it takes
-the same lock first, so a copy being saved at that moment waits and is then
-refused). The admin queue labels them "Event photo".
+lock. No copy is made of a photo anyone has reported as involving a child
+(any reporter: refusing a copy is always safe). A `child` report from a
+reporter who counts (in the chat now, with a ticket, not suspended: the same
+test as for hiding at once) also deletes every copy other reports kept (it
+takes the same lock first, so a copy being saved at that moment waits and is
+then refused). From anyone else (someone who left, or lost their ticket) it
+is filed for admins but neither hides the photo nor deletes copies, so it
+can't be used to wipe the evidence other reports kept; the photo can't be
+deleted by its uploader while that report is open. The admin queue labels
+them "Event photo".
+
+Report copies, for the privacy policy: a copy is kept with its report while
+the report is open and for 2 years after it's resolved (the reports purge),
+whoever's account is deleted meanwhile (reports, and their copies, outlive
+the photo, its uploader's profile and account, and the album's 90 days).
+`includes_me` reports keep one too, so a copy of someone's own image is held
+for that time as evidence. Copies are only ever shown to admins
+(`GET /admin/reports/{id}/photo`).
+
+Owner decision (open): `includes_me` and `child` hide a photo at once from
+any reporter who counts, the host's too, with no second opinion until an
+admin looks. Any ticket holder in the chat can use that to hide others'
+photos, up to their report allowance (20 a day). That is the price of
+taking a person's own image and a child's safety down first; the
+alternatives (a second reporter, or host review first) slow a real removal.
 
 **Deleting files.** Whatever deletes a photo row (its author, an admin, the
 profile, the account, the daily purge) queues its two files in
@@ -4631,6 +4667,16 @@ host, not on a custom domain, so there's no public host.
   R2 itself rejects a mismatched PUT hasn't been checked against R2.
 - **No album without a chat.** Joining is the chat's; an album can't be used
   while its event's chat is off for new joiners.
+- **Photo numbers show what a member can't see.** `seq` and `nextAfter` number
+  every photo in the album, so gaps between the photos a member sees show
+  that photos they can't (a blocked member's, a suspended member's, hidden
+  ones) were added, and roughly when, as the chat's `seq` does for messages.
+  Not who or what. Accepted: a per-viewer numbering would cost a count per
+  read.
+- **A file can outlive a lost write.** If writing `full.jpg` times out after
+  R2 actually stored it, the claim is given back for a retry, which writes
+  the same key again; with no retry the file stays until the `p/` lifecycle
+  backstop (400 days). Nobody has a link to it.
 
 ## Member photos
 

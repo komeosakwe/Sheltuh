@@ -116,8 +116,12 @@ export function photoLinks(storage: ObjectStorage, eventId: string, photoId: str
 // Input
 // ---------------------------------------------------------------------------
 
-/** An id in the path: malformed can't exist, so it's the same 404 as an unknown one. */
-export function photoPathId(value: string, notFound: string): string {
+/**
+ * An id in the path (the event's or the photo's), in lower case: object keys
+ * and the key checks are lower case, so an upper-case UUID must not reach
+ * them. Malformed can't exist, so it's the same 404 as an unknown one.
+ */
+export function albumPathId(value: string, notFound: string): string {
   if (!isUuid(value)) throw new HttpError(404, notFound);
   return value.toLowerCase();
 }
@@ -228,9 +232,14 @@ export interface PhotoRow {
 
 const iso = (value: string | Date) => new Date(value).toISOString();
 
-/** Where a member downloads a photo with its file name (GET, then a redirect). */
+/** Where a member gets a link that downloads a photo with its file name (GET with the token: EventPhotoDownload). */
 export function photoDownloadPath(eventId: string, photoId: string): string {
   return `/api/events/${eventId}/album/${photoId}/download`;
+}
+
+/** The admin's equivalent: any photo, hidden ones too, and each read is logged. */
+export function adminPhotoDownloadPath(eventId: string, photoId: string): string {
+  return `/api/admin/events/${eventId}/album/${photoId}/download`;
 }
 
 export function toEventPhoto(row: PhotoRow, eventId: string, storage: ObjectStorage, now: number): EventPhoto {
@@ -259,7 +268,7 @@ export function toAdminEventPhoto(row: PhotoRow, eventId: string, storage: Objec
     addedAt: iso(row.addedAt),
     uploader: { chatMemberId: row.chatMemberId, displayName: row.displayName, isHost: row.isHost },
     ...photoLinks(storage, eventId, row.photoId, now),
-    downloadUrl: photoDownloadPath(eventId, row.photoId),
+    downloadUrl: adminPhotoDownloadPath(eventId, row.photoId),
     ...(row.hiddenBy ? { hiddenBy: row.hiddenBy } : {}),
   };
 }

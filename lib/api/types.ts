@@ -3355,7 +3355,10 @@ export interface EventPhotoModerationInput {
   reason?: string;
 }
 
-/** An admin's view of a photo: hidden ones too, with who hid them. */
+/**
+ * An admin's view of a photo: hidden ones too, with who hid them. Its `downloadUrl` is the admin's own
+ * (GET /api/admin/events/{eventId}/album/{photoId}/download, each read logged): adminGetAlbumPhotoDownload.
+ */
 export interface AdminEventPhoto extends Omit<EventPhoto, "hidden" | "fromYou"> {
   hiddenBy?: "host" | "admin" | "reports";
 }
