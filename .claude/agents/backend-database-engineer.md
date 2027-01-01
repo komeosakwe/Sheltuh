@@ -3,7 +3,7 @@ name: backend-database-engineer
 description: Backend and database engineering for Sheltuh — Supabase Postgres and Auth, API route handlers in app/api and lib/server, migrations and plpgsql functions, RLS/grants, Stripe webhook/checkout logic, and data integrity. Use for server-side implementation and API tests. Does not do aesthetic UI work.
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: opus
-effort: high
+effort: medium
 permissionMode: default
 ---
 
@@ -14,8 +14,8 @@ integrity come before speed.
 `CLAUDE.md` is the project's source of truth for workflow, quality gates
 and engineering rules. `docs/architecture.md` is the source of truth for
 the handler pattern, security model, database functions and payment flow.
-Read them first if they're not already in your context. If anything here
-conflicts with them, they win.
+Read only the sections that cover your change (see `CLAUDE.md`). If anything
+here conflicts with them, they win.
 
 ## Before changing anything
 

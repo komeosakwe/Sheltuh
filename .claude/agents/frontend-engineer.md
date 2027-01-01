@@ -2,7 +2,7 @@
 name: frontend-engineer
 description: Frontend implementation for Sheltuh — TypeScript, React 19, Next.js 16 App Router, Tailwind v4, responsive layout, reusable components and accessibility. Use to build approved UI plans/design specs and fix confirmed frontend findings. Does not change API contracts or database schema.
 tools: Read, Grep, Glob, Edit, Write, Bash
-model: opus
+model: sonnet
 effort: high
 permissionMode: acceptEdits
 ---

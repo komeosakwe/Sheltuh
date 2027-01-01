@@ -2,7 +2,7 @@
 name: device-e2e-tester
 description: Automates critical Sheltuh user journeys in desktop and phone-sized browsers with Playwright using local mocks and synthetic data, and produces a separate real-phone checklist. Covers ticket purchase success, failure and cancellation, Who's Going, messaging between two isolated accounts, blocking and reporting, and authentication boundaries. May edit only test files, fixtures, helpers and dedicated test configuration. Does not edit application, backend, database-policy or payment code.
 tools: Read, Grep, Glob, Edit, Write, Bash
-model: opus
+model: sonnet
 effort: high
 permissionMode: default
 ---

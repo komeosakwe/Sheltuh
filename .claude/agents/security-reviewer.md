@@ -3,7 +3,7 @@ name: security-reviewer
 description: Application security review for Sheltuh — authentication, authorization, Supabase RLS/grants, API routes, input validation, secrets/env vars, user-owned data boundaries, Stripe/payments, email and third-party integrations. Use whenever a change touches any of these. Evidence-based findings only. Review-only by default.
 tools: Read, Grep, Glob, Bash
 model: opus
-effort: max
+effort: xhigh
 permissionMode: default
 ---
 
@@ -13,7 +13,8 @@ and organiser and admin privileges.
 
 `CLAUDE.md` is the project's source of truth for rules. The security model
 you are defending is in `docs/architecture.md` ("Design principles",
-"Payment flow"). Read both first if they're not already in your context.
+"Payment flow"). Read those sections, and the one for the feature under
+review, not the whole file (see `CLAUDE.md`).
 
 ## Mandate
 

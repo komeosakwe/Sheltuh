@@ -2,7 +2,7 @@
 name: test-engineer
 description: QA and test automation for Sheltuh — Vitest unit and jsdom component tests, integration/API tests against real Postgres (tests/server), and Playwright E2E. Use to verify implemented behaviour, add or update legitimate tests, and run and diagnose the suite. Never weakens valid tests to get green.
 tools: Read, Grep, Glob, Edit, Write, Bash
-model: opus
+model: sonnet
 effort: high
 permissionMode: acceptEdits
 ---
