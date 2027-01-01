@@ -1,8 +1,8 @@
 import type { Metadata, ResolvingMetadata } from "next";
 import EventFeed from "@/components/EventFeed";
-import CityLinks from "@/components/events/CityLinks";
+import ListingHeader from "@/components/events/ListingHeader";
 import GuideCard from "@/components/home/GuideCard";
-import { Page, PageHeader } from "@/components/ui/Section";
+import { Page } from "@/components/ui/Section";
 import { isApiConfigured } from "@/lib/api/client";
 import { getFeedEvents } from "@/lib/data";
 import type { EventFeedInitial } from "@/lib/event-feed";
@@ -39,10 +39,8 @@ export default async function EventsPage({ searchParams }: PageProps<"/events">)
 
   return (
     <Page>
-      {/* The spec's heading and intro, the heading in the brand's display face. */}
-      <PageHeader brand eyebrow="Events · Australia" title={EVENTS_PAGE_COPY.heading} intro={<p>{EVENTS_PAGE_COPY.intro}</p>} flush />
-      {/* Each city's own page (/melbourne: lib/city-pages.ts), as plain links a search engine follows. */}
-      <CityLinks listing={null} current={null} className="mt-4 mb-10 sm:mb-14" />
+      {/* The spec's heading and intro, then each city's own page (/melbourne: lib/city-pages.ts), as plain links a search engine follows. */}
+      <ListingHeader eyebrow="Events · Australia" heading={EVENTS_PAGE_COPY.heading} intro={EVENTS_PAGE_COPY.intro} cities={{ listing: null, current: null }} />
       {/* key: a new ?category=/?pricing= starts a fresh feed with those filters. */}
       <EventFeed key={`${category}|${pricing}`} initialCategory={category} initialPricing={pricing} initial={initial} />
       {/* "After dark", the editorial card, after the listings (moved off the home,

@@ -22,14 +22,19 @@ interface Props {
   onOnOrAfterChange: (value: string) => void;
   hasActiveFilters: boolean;
   onReset: () => void;
+  /**
+   * The results sentence ("Showing 10 events"), when there are results to count. On phones it sits on the
+   * Filters button's line; from `sm` up, under the fields. Not a live region: the feed's status announces it.
+   */
+  summary?: string;
 }
 
 const PANEL_ID = "event-filters";
 
 /**
  * Controlled filter form shared by the demo (client-filtered) and live (server-filtered) feeds.
- * On phones the controls sit behind a "Filters" disclosure (closed by default); from `sm` up
- * they are always shown and the toggle is hidden.
+ * On phones the controls sit behind a "Filters" disclosure (closed by default), the results sentence beside it
+ * and the open panel below them both; from `sm` up they are always shown and the toggle is hidden.
  */
 export default function EventFilterBar({
   categories,
@@ -43,6 +48,7 @@ export default function EventFilterBar({
   onOnOrAfterChange,
   hasActiveFilters,
   onReset,
+  summary,
 }: Props) {
   const [open, setOpen] = useState(false);
   const activeCount = [showCategory && category !== "all", showPricing && pricing !== "all", onOrAfter !== ""].filter(Boolean).length;
@@ -52,7 +58,7 @@ export default function EventFilterBar({
   return (
     <form
       aria-label="Filter events"
-      className="flex flex-col gap-4 border-t border-foreground pt-5 sm:block"
+      className="flex flex-wrap items-center gap-x-4 gap-y-4 border-t border-foreground pt-3 sm:block sm:pt-5"
       onSubmit={(event) => event.preventDefault()}
     >
       <Button
@@ -87,7 +93,7 @@ export default function EventFilterBar({
 
       <div
         id={PANEL_ID}
-        className={`${open ? "grid" : "hidden"} grid-cols-1 gap-4 sm:grid ${threeFields ? "sm:grid-cols-3" : "sm:grid-cols-2"} sm:items-start sm:gap-5`}
+        className={`${open ? "grid" : "hidden"} order-last w-full grid-cols-1 gap-4 sm:order-none sm:grid ${threeFields ? "sm:grid-cols-3" : "sm:grid-cols-2"} sm:items-start sm:gap-5`}
       >
         {showCategory && (
         <div className="flex flex-col gap-2">
@@ -151,6 +157,8 @@ export default function EventFilterBar({
           </Button>
         )}
       </div>
+
+      {summary && <p className="meta min-w-0 text-muted sm:mt-6">{summary}</p>}
     </form>
   );
 }

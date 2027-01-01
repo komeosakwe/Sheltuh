@@ -314,6 +314,7 @@ export default function LiveEventFeed({
         onOnOrAfterChange={setOnOrAfter}
         hasActiveFilters={hasActiveFilters}
         onReset={resetFilters}
+        summary={status === "loaded" && !progress.visible ? summary : undefined}
       />
 
       {/* Always mounted, so the load's start ("Loading events…") and its result ("Showing 26
@@ -337,9 +338,6 @@ export default function LiveEventFeed({
 
       {status === "loaded" && !progress.visible && (
         <>
-          {/* Not a live region: the status above announces it. */}
-          <p className="meta text-muted">{summary}</p>
-
           {cards.length === 0 ? (
             <EmptyState
               title={hasActiveFilters || query ? "No events match your filters" : "No events yet"}

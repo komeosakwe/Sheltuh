@@ -120,9 +120,8 @@ export default function EventBrowser({
         onOnOrAfterChange={setOnOrAfter}
         hasActiveFilters={hasActiveFilters}
         onReset={resetFilters}
+        summary={summary}
       />
-
-      <p className="meta text-muted">{summary}</p>
 
       {filteredEvents.length === 0 ? (
         <EmptyState

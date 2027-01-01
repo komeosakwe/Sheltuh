@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRightIcon } from "@/components/home/icons";
 
 /** Within this many pixels of an end counts as at it (sub-pixel layout). */
@@ -64,21 +64,38 @@ export function ScrollEdges({
  * Wraps one sideways scroller (its only child) with `ScrollEdges`, measuring it as it scrolls and
  * resizes. `className` goes on the frame (for a row that bleeds to the screen edges: `-mx-5
  * sm:mx-0`); `fadeClassName` on the fades. `arrow={false}`: the fades alone, for a row of small black and white chips
- * the arrow would look like one of.
+ * the arrow would look like one of. `reveal`: a selector for the row's current item (`[aria-current]`), brought to
+ * the middle of the row on mount when it's out of view or under a fade, sideways only (scrollIntoView could move the
+ * page too).
  */
 export default function ScrollHint({
   children,
   className = "",
   fadeClassName = "",
   arrow = true,
+  reveal,
 }: {
   children: ReactNode;
   className?: string;
   fadeClassName?: string;
   arrow?: boolean;
+  reveal?: string;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ canPrev: false, canNext: false });
+
+  // Before paint on a client navigation, so the row doesn't visibly jump; the edges effect below measures after it.
+  useLayoutEffect(() => {
+    const scroller = frameRef.current?.firstElementChild;
+    const current = reveal ? scroller?.querySelector(reveal) : null;
+    if (!(scroller instanceof HTMLElement) || !current) return;
+    const box = current.getBoundingClientRect();
+    const frame = scroller.getBoundingClientRect();
+    // Clear of the end fade too (ScrollEdges: w-12).
+    if (box.left < frame.left || box.right > frame.right - 48) {
+      scroller.scrollLeft += box.left + box.width / 2 - (frame.left + frame.width / 2);
+    }
+  }, [reveal]);
 
   useEffect(() => {
     const scroller = frameRef.current?.firstElementChild;

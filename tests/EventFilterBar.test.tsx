@@ -59,6 +59,28 @@ describe("EventFilterBar — phone disclosure", () => {
   });
 });
 
+describe("EventFilterBar — the results sentence", () => {
+  it("sits on the Filters button's line on phones, the open panel below them both, and under the fields from sm", () => {
+    renderBar({ summary: "Showing 10 events" });
+    const form = screen.getByRole("form", { name: "Filter events" });
+    const summary = screen.getByText("Showing 10 events");
+    expect(summary.tagName).toBe("P");
+    expect(summary).not.toHaveAttribute("role");
+    expect(summary).toHaveClass("sm:mt-6");
+    expect(form).toContainElement(summary);
+    expect(form).toHaveClass("flex", "flex-wrap", "items-center", "sm:block");
+    // In the DOM after the panel (the toggle's controls come next in the tab order), drawn after it on phones only.
+    const panel = document.getElementById("event-filters");
+    expect(panel?.nextElementSibling).toBe(summary);
+    expect(panel).toHaveClass("order-last", "w-full", "sm:order-none");
+  });
+
+  it("is left out until there's a count (a live feed still loading)", () => {
+    renderBar();
+    expect(screen.queryByText(/^Showing/)).toBeNull();
+  });
+});
+
 describe("EventFilterBar inside the demo feed", () => {
   it("updates the count as filters change and resets them all", () => {
     render(<EventBrowser events={sampleEvents} categories={EVENT_CATEGORIES} />);

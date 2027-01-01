@@ -1,7 +1,6 @@
 import EventFeed from "@/components/EventFeed";
-import CategoryLinks from "@/components/events/CategoryLinks";
-import CityLinks from "@/components/events/CityLinks";
-import { Page, PageHeader } from "@/components/ui/Section";
+import ListingHeader from "@/components/events/ListingHeader";
+import { Page } from "@/components/ui/Section";
 import type { City } from "@/lib/cities";
 import { cityPage, type CityPage } from "@/lib/city-pages";
 import type { EventFeedInitial } from "@/lib/event-feed";
@@ -41,11 +40,14 @@ export default async function ListingPage(props: Props) {
   const { shown, initial } = await resolve(props);
   return (
     <Page>
-      {/* The spec's heading in the brand's display face, as /events has it. */}
-      <PageHeader brand eyebrow={`Events · ${city?.label ?? "Australia"}`} title={shown.heading} intro={<p>{shown.intro}</p>} flush />
-      <CategoryLinks current={page?.slug ?? "all"} city={city} className="mt-6" />
-      {/* The same page for Australia and each city (the SEO spec: every city page linked, and back). */}
-      <CityLinks listing={page ?? null} current={city?.slug ?? null} className="mt-2 mb-10 sm:mb-14" />
+      {/* The spec's heading and intro, then the other pages, for Australia and each city (the SEO spec: every city page linked, and back). */}
+      <ListingHeader
+        eyebrow={`Events · ${city?.label ?? "Australia"}`}
+        heading={shown.heading}
+        intro={shown.intro}
+        categories={{ current: page?.slug ?? "all", city }}
+        cities={{ listing: page ?? null, current: city?.slug ?? null }}
+      />
       <EventFeed
         initialCategory={shown.category}
         initialPricing={shown.pricing}

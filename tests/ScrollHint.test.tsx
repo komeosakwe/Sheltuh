@@ -122,4 +122,32 @@ describe("ScrollHint", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("with `reveal`, brings the current item to the row's middle when it's out of view or under the end fade", () => {
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.testid === "row") return DOMRect.fromRect({ x: 0, y: 0, width: 300, height: 48 });
+      // The current item: 60px wide, its right edge at 280, under the end fade (48px).
+      return DOMRect.fromRect({ x: 220, y: 0, width: 60, height: 48 });
+    });
+    try {
+      const { getByTestId } = render(
+        <ScrollHint reveal="[aria-current]">
+          <div data-testid="row">
+            <a href="#a">A</a>
+            <a href="#b" aria-current="page">
+              B
+            </a>
+          </div>
+        </ScrollHint>,
+      );
+      expect(getByTestId("row").scrollLeft).toBe(100);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("without `reveal`, leaves the row where it starts", () => {
+    const { row } = renderRow();
+    expect(row.scrollLeft).toBe(0);
+  });
 });

@@ -58,6 +58,8 @@ export function Page({
  * never animates in (it's the LCP element); the strap, intro and action rise
  * in on load.
  * `flush` drops the bottom margin, for a parent that spaces its own children.
+ * `compact` sets the strap and intro closer to the h1 (12px, not 16), for a
+ * listing whose events should start on the first screen (ListingHeader).
  */
 export function PageHeader({
   eyebrow,
@@ -67,6 +69,7 @@ export function PageHeader({
   size = "lg",
   brand = false,
   flush = false,
+  compact = false,
   titleId,
   titleRef,
   titleDescribedBy,
@@ -78,6 +81,7 @@ export function PageHeader({
   size?: "lg" | "md";
   brand?: boolean;
   flush?: boolean;
+  compact?: boolean;
   titleId?: string;
   /**
    * Makes the h1 focusable (tabIndex -1) so script can move focus to it. It's
@@ -94,7 +98,7 @@ export function PageHeader({
       className={`flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between ${flush ? "" : "mb-10 sm:mb-14"}`.trim()}
     >
       <div className="flex min-w-0 max-w-3xl flex-col">
-        {eyebrow && <Strap label={eyebrow} rule={false} className="rise mb-4" />}
+        {eyebrow && <Strap label={eyebrow} rule={false} className={`rise ${compact ? "mb-3" : "mb-4"}`} />}
         <h1
           id={titleId}
           ref={titleRef}
@@ -105,7 +109,7 @@ export function PageHeader({
           {title}
         </h1>
         {intro && (
-          <div className="rise mt-4 max-w-xl text-base leading-6 text-pretty text-muted [--d:80ms] sm:text-lg sm:leading-7">
+          <div className={`rise ${compact ? "mt-3" : "mt-4"} max-w-xl text-base leading-6 text-pretty text-muted [--d:80ms] sm:text-lg sm:leading-7`}>
             {intro}
           </div>
         )}
