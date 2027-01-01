@@ -4506,8 +4506,9 @@ Slice 2 of event chat: photos in an event's chat, for its members and host
 `lib/server/album-image.ts`, `lib/server/object-storage.ts` over
 `lib/server/sigv4.ts`, `lib/server/event-media-deletions.ts`,
 `lib/event-album-rules.ts`, `lib/event-album-flag.ts`,
-`supabase/migrations/20270108000000_event_album.sql`). No UI yet; clients
-are `lib/api/event-album.ts` and `mobile/src/api/event-album.ts`.
+`supabase/migrations/20270108000000_event_album.sql`). The website's album
+is `components/event-album/` over `lib/api/event-album.ts`; the app's client
+is `mobile/src/api/event-album.ts` (see Clients below).
 
 **Switches.** `NEXT_PUBLIC_EVENT_ALBUM_VIEWING=1` serves photos (off: every
 member route answers 503 `event_album_off`, and the chat's state carries no
@@ -4593,8 +4594,11 @@ days, as the chat's. The chat's state carries `album` (times, counts,
 **Moderation.** The host hides and shows photos (`…/hide`, `…/unhide`,
 sharing the chat's 120 moderation changes an hour); a host can't show one
 Sheltüh hid (409 `hidden_by_sheltuh`). Members delete their own (`DELETE`,
-204, not while an admin or reports hid it, nor while any report of it is
-open, so what Sheltüh is reviewing isn't destroyed under it). Admins read any
+204), but not while an admin or reports hid it, nor while any report of it is
+open, so what Sheltüh is reviewing isn't destroyed under it: that's 409
+`under_review` (one statement checks and deletes). Someone else's photo, or an
+unknown id, is a silent 204, so nothing leaks about other people's photos.
+Admins read any
 album (`GET /admin/events/{id}/album`, logged as `album_admin_read`),
 download any photo, hidden ones too
 (`GET /admin/events/{id}/album/{photoId}/download`, the admin page's
@@ -4654,6 +4658,33 @@ redirects refused, nothing logged but the operation and status. The CSP
 (`lib/csp.ts`) allows that bucket path in `img-src` and `connect-src` when
 `R2_ACCOUNT_ID` and `R2_BUCKET` are set. Presigned URLs only work on R2's S3
 host, not on a custom domain, so there's no public host.
+
+**Clients.** As with the chat, the website and the app share the album's
+logic (no React; `mobile/shared-modules.json`), each passing in its own
+errors, timers and image code:
+
+- `lib/event-album-failures.ts` turns any failure into one kind, whether
+  Try again can help, whether the rest of a batch stops, and its words.
+- `lib/event-album-feed.ts` loads the newest page and older ones, and polls
+  with `after` and `since` on every page. It drops the removals listed on
+  every page, stops after 5 pages a poll, and reloads on `reload` or
+  `since_out_of_range`. A host keeps photos they or reports hid, marked.
+  Links expire, so it reads a page again when an image fails (throttled) or
+  links are 50 minutes old, and merges the fresh links by photo id. It
+  recomputes the counts and whether more can be added after an add or
+  delete.
+- `lib/event-album-upload-queue.ts` runs adding: prepare (the platform
+  shrinks), ask for a link, PUT, claim. Each photo keeps its upload id, link
+  and whether the PUT finished, so Try again reuses a link that's still good
+  or goes straight to the claim. A claim already sent can't be called back,
+  so Cancel only cancels photos before their claim and lets the rest finish.
+
+The website's parts are `components/event-album/album-errors.ts` (its
+errors) and `shrink-photo.ts` (decoding with the photo's orientation, with
+fallbacks, at most 2048 px, and small previews). Tests:
+`tests/event-album-{failures,feed,upload-queue}.test.ts`,
+`tests/shrink-photo.test.ts`, `tests/EventAlbum.test.tsx` and
+`e2e/event-album.spec.ts`.
 
 ### Accepted risks (event album)
 

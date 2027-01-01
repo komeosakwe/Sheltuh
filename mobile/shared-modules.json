@@ -75,7 +75,10 @@
     "lib/text-links.ts",
     "lib/event-chat-view.ts",
     "lib/event-chat-feed.ts",
-    "lib/event-album-rules.ts"
+    "lib/event-album-rules.ts",
+    "lib/event-album-failures.ts",
+    "lib/event-album-feed.ts",
+    "lib/event-album-upload-queue.ts"
   ],
   "typeOnly": ["lib/api/public-events.ts"]
 }

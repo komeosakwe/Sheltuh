@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import EventChat from "@/components/event-chat/EventChat";
 import { ApiError } from "@/lib/api/client";
-import type { EventChatMe, EventChatMessage, EventChatMessagePage, EventChatState } from "@/lib/api/types";
+import type { EventAlbumSummary, EventChatMe, EventChatMessage, EventChatMessagePage, EventChatState, EventPhoto } from "@/lib/api/types";
 
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/client")>()),
@@ -41,6 +41,12 @@ vi.mock("@/lib/api/event-chat", () => ({
   unhideEventChatMessage: (...args: unknown[]) => api.unhideEventChatMessage(...args),
   muteEventChatMember: (...args: unknown[]) => api.muteEventChatMember(...args),
   setEventChatSettings: (...args: unknown[]) => api.setEventChatSettings(...args),
+}));
+const albumApi = { getEventAlbum: vi.fn(), setEventAlbumSettings: vi.fn() };
+vi.mock("@/lib/api/event-album", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/event-album")>()),
+  getEventAlbum: (...args: unknown[]) => albumApi.getEventAlbum(...args),
+  setEventAlbumSettings: (...args: unknown[]) => albumApi.setEventAlbumSettings(...args),
 }));
 vi.mock("@/lib/api/public-events", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/public-events")>()),
@@ -86,6 +92,7 @@ const getToken = async () => "token";
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
+  for (const fn of Object.values(albumApi)) fn.mockReset();
   authStub.value = undefined;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   vi.setSystemTime(NOW);
@@ -925,5 +932,135 @@ describe("EventChat — an unconfirmed email", () => {
     await advance(0);
     expect(document.activeElement).toHaveTextContent("Confirm your email to post.");
     expect(screen.getByRole("button", { name: "Send code" })).toBeInTheDocument();
+  });
+});
+
+describe("EventChat — the album's ways in", () => {
+  const album = (over: Partial<EventAlbumSummary> = {}): EventAlbumSummary => ({
+    enabled: true,
+    locked: false,
+    uploadsOpenAt: "2026-11-14T08:00:00.000Z",
+    uploadsCloseAt: "2026-11-17T13:00:00.000Z",
+    deletesAt: "2027-02-12T13:00:00.000Z",
+    photoCount: 2,
+    yourPhotoCount: 0,
+    uploadsLeft: 30,
+    canUpload: true,
+    ...over,
+  });
+  const photo = (seq: number, caption?: string): EventPhoto => ({
+    photoId: `p${seq}`,
+    seq,
+    width: 100,
+    height: 100,
+    ...(caption ? { caption } : {}),
+    addedAt: "2026-11-14T10:00:00.000Z",
+    uploader: MIA,
+    fromYou: false,
+    thumbUrl: `https://r2.example/p${seq}/thumb.webp`,
+    fullUrl: `https://r2.example/p${seq}/full.jpg`,
+    downloadUrl: "/api/x",
+  });
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_EVENT_ALBUM_VIEWING", "1");
+    api.getEventChatMessages.mockResolvedValue(page([]));
+    albumApi.getEventAlbum.mockResolvedValue({ items: [photo(2, "Doors at 8"), photo(1)], hasMore: false, removedSince: [], serverTime: "" });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("a member: Photos in the header, and the rail's strip and See all photos, each to the album", async () => {
+    api.getEventChat.mockResolvedValue(state({}, { album: album() }));
+    renderChat();
+    await advance(0);
+    expect(screen.getByRole("link", { name: "Photos" })).toHaveAttribute("href", "/messages/events/e1/photos?event=neon-static");
+    const rail = screen.getByRole("complementary", { name: "About this event" });
+    expect(within(rail).getByText("2 photos")).toBeInTheDocument();
+    expect(within(rail).getByRole("link", { name: "See all photos" })).toHaveAttribute("href", "/messages/events/e1/photos?event=neon-static");
+    expect(within(rail).getByRole("link", { name: "Doors at 8" })).toHaveAttribute("href", "/messages/events/e1/photos?event=neon-static&photo=p2");
+    expect(within(rail).getByRole("link", { name: "Photo by Mia T." })).toBeInTheDocument();
+    expect(albumApi.getEventAlbum).toHaveBeenCalledTimes(1);
+  });
+
+  it("the strip is read only once the rail is on screen, and a photo hidden from members is marked in it", async () => {
+    // A narrow chat: the rail is laid out at width 0 (a container query) until it's wide enough.
+    let report: (width: number) => void = () => undefined;
+    class FakeResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {
+        report = (width) => this.callback([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    albumApi.getEventAlbum.mockResolvedValue({
+      items: [{ ...photo(2, "Doors at 8"), hidden: true }, photo(1)],
+      hasMore: false,
+      removedSince: [],
+      serverTime: "",
+    });
+    api.getEventChat.mockResolvedValue(state({ isHost: true }, { album: album() }));
+    renderChat();
+    await advance(0);
+    await act(async () => report(0));
+    await advance(0);
+    expect(albumApi.getEventAlbum).not.toHaveBeenCalled();
+    await act(async () => report(280));
+    await advance(0);
+    expect(albumApi.getEventAlbum).toHaveBeenCalledTimes(1);
+    const rail = screen.getByRole("complementary", { name: "About this event" });
+    const hidden = within(rail).getByRole("link", { name: "Doors at 8, hidden from members" });
+    expect(within(hidden).queryByRole("img")).toBeNull();
+    expect(within(hidden).getByText("Hidden")).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("no way in without an album, with photos off for members, or with viewing switched off on the web", async () => {
+    api.getEventChat.mockResolvedValue(state());
+    const view = renderChat();
+    await advance(0);
+    expect(screen.queryByRole("link", { name: "Photos" })).toBeNull();
+    view.unmount();
+
+    api.getEventChat.mockResolvedValue(state({}, { album: album({ enabled: false }) }));
+    const off = renderChat();
+    await advance(0);
+    expect(screen.queryByRole("link", { name: "Photos" })).toBeNull();
+    off.unmount();
+
+    vi.stubEnv("NEXT_PUBLIC_EVENT_ALBUM_VIEWING", "");
+    api.getEventChat.mockResolvedValue(state({}, { album: album() }));
+    renderChat();
+    await advance(0);
+    expect(screen.queryByRole("link", { name: "Photos" })).toBeNull();
+    expect(albumApi.getEventAlbum).not.toHaveBeenCalled();
+  });
+
+  it("the host's Chat settings has Photos on, applied at once", async () => {
+    api.getEventChat.mockResolvedValue(state({ isHost: true }, { album: album({ photoCount: 0 }) }));
+    albumApi.setEventAlbumSettings.mockResolvedValue({ eventId: EVENT_ID, enabled: false, locked: false });
+    renderChat();
+    await advance(0);
+    // No photos yet: the rail says so, and nothing is read for the strip.
+    expect(within(screen.getByRole("complementary", { name: "About this event" })).getByText("No photos yet.")).toBeInTheDocument();
+    expect(albumApi.getEventAlbum).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "More chat options" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Chat settings" }));
+    });
+    const sheet = screen.getByRole("dialog", { name: "Chat settings" });
+    expect(within(sheet).getAllByRole("switch").map((s) => s.getAttribute("aria-labelledby"))).toEqual(["chat-settings-on", "chat-settings-photos"]);
+    const photos = within(sheet).getByRole("switch", { name: "Photos on" });
+    expect(photos).toHaveAttribute("aria-checked", "true");
+    await act(async () => {
+      fireEvent.click(photos);
+    });
+    await advance(0);
+    expect(albumApi.setEventAlbumSettings).toHaveBeenCalledWith(EVENT_ID, false, getToken);
+    expect(within(sheet).getByRole("switch", { name: "Photos on" })).toHaveAttribute("aria-checked", "false");
+    expect(status()).toHaveTextContent("Photos are off.");
   });
 });

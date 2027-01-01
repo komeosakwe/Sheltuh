@@ -25,10 +25,11 @@ import {
   setEventChatSettings,
   unhideEventChatMessage,
 } from "@/lib/api/event-chat";
+import { getEventAlbum, setEventAlbumSettings } from "@/lib/api/event-album";
 import { blockMember } from "@/lib/api/messages";
 import { getMyProfile, saveMyProfile } from "@/lib/api/profiles";
 import { getPublicEventBySlug } from "@/lib/api/public-events";
-import type { EventChatMessage, EventChatState, ReportReason } from "@/lib/api/types";
+import type { EventChatMessage, EventChatState, EventPhoto, ReportReason } from "@/lib/api/types";
 import { useAccountOwner } from "@/lib/auth/useAccountOwner";
 import { endSentence } from "@/lib/display-name";
 import { ArrivalAnnouncer, CHAT_FEED_WORDS, ChatFeed, EMPTY_CHAT_FEED_SNAPSHOT, type ChatFailure, type ChatFeedSnapshot } from "@/lib/event-chat-feed";
@@ -49,18 +50,19 @@ import { formatEventTime } from "@/lib/format";
 import { assignPoster } from "@/lib/live/assign-poster";
 import { PLATFORM_TIME_ZONE } from "@/lib/time-zones";
 import { useVisibleInterval } from "@/lib/use-visible-interval";
-import { ChevronDownIcon, CopyIcon, BlockIcon, EyeIcon, FlagIcon, HideIcon, MoreIcon, RecentIcon, RetryIcon, TrashIcon } from "./ChatIcons";
+import { albumShown } from "@/components/event-album/album-words";
+import { ChevronDownIcon, CopyIcon, BlockIcon, EyeIcon, FlagIcon, HideIcon, MoreIcon, PhotosIcon, RecentIcon, RetryIcon, TrashIcon } from "./ChatIcons";
 import ChatComposer from "./ChatComposer";
 import ChatMenu, { type ChatMenuItem } from "./ChatMenu";
 import ChatMessageList, { type ChatListHandlers } from "./ChatMessageList";
 import ChatSkeleton from "./ChatSkeleton";
 import ChatSteps, { SESSION_ENDED, type ChatStep, type ChatStepHandlers, type StepResult, type TimeoutChoice } from "./ChatSteps";
 import ConfirmEmailAction from "./ConfirmEmailAction";
-import EventRail from "./EventRail";
+import EventRail, { RAIL_PHOTOS } from "./EventRail";
 import JoinDialog, { type JoinIdentity } from "./JoinDialog";
 import { SESSION_ACTION, goneFor, goneWords, joinFailure, loadFailure, refusedReason, type Gone } from "./chat-outcomes";
 import { browserOffline, classifyChatError } from "./feed-errors";
-import { CHAT_TEXT_BUTTON_CLASS, errorCode, eventChatHref } from "./shared";
+import { CHAT_TEXT_BUTTON_CLASS, errorCode, eventAlbumHref, eventChatHref } from "./shared";
 
 const CHANGE_ERROR = "Couldn’t change that. Try again.";
 const FAST = "You’re sending fast. Wait a minute, then try again.";
@@ -429,6 +431,27 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
   useVisibleInterval(() => feed?.poll(), snap.pollDelay, { enabled: ready && feed !== null && !snap.sessionExpired });
   useVisibleInterval(refreshState, STATE_REFRESH_MS, { enabled: ready });
 
+  // The rail's photo strip: the newest six, read once while the rail is on screen and the album is open to them (and
+  // has photos). The album API has no page size, so this is its newest page (60), cut to six.
+  const [strip, setStrip] = useState<EventPhoto[] | null>(null);
+  const [railShown, setRailShown] = useState(false);
+  const stripWanted =
+    railShown && view.status === "ready" && albumShown(view.state.album) && (view.state.album.enabled || view.state.me.isHost) && (view.state.album.photoCount ?? 0) > 0;
+  useEffect(() => {
+    if (!stripWanted || strip !== null) return;
+    let cancelled = false;
+    getEventAlbum(eventId, getToken).then(
+      (page) => {
+        if (!cancelled) setStrip(page.items.slice(0, RAIL_PHOTOS));
+      },
+      // Not shown when it fails: "See all photos" still leads to the album, which says what's wrong.
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [stripWanted, strip, eventId, getToken]);
+
   // Online and offline.
   useEffect(() => {
     const sync = () => {
@@ -730,6 +753,20 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
     async onSetEnabled(enabled) {
       return setEnabled(enabled);
     },
+    async onSetAlbumEnabled(enabled) {
+      try {
+        const settings = await setEventAlbumSettings(eventId, enabled, getToken);
+        if (view.status === "ready" && view.state.album) {
+          setReady({ ...view.state, album: { ...view.state.album, enabled: settings.enabled, locked: settings.locked } });
+        }
+        announce(settings.enabled ? "Photos are on." : "Photos are off.");
+        return null;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409 && errorCode(err) === "chat_locked") return "This chat is paused by Sheltüh.";
+        if (err instanceof ApiError && err.status === 429) return "You’ve made a lot of changes. Try again later.";
+        return actionError(err, CHANGE_ERROR);
+      }
+    },
   };
 
   async function setEnabled(enabled: boolean): Promise<StepResult> {
@@ -781,6 +818,10 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
 
   const state = view.status === "ready" || view.status === "outside" ? view.state : view.status === "gone" ? (view.state ?? null) : null;
   const isHost = state?.me.isHost ?? false;
+  /** The album's way in (docs/design/event-chat.md §5.3): for members, while photos are on (the host always). */
+  const albumSummary = view.status === "ready" && albumShown(view.state.album) ? view.state.album : null;
+  const albumOpen = albumSummary !== null && (albumSummary.enabled || isHost);
+  const albumHref = eventAlbumHref(eventId, slug);
 
   const icon = (Icon: typeof CopyIcon) => <Icon className="size-5 shrink-0" />;
   const listHandlers: ChatListHandlers = {
@@ -886,6 +927,7 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
       canBlockAfterReport={(m) => !isHost && !m.sender.isHost && !m.fromYou}
       chatEnabled={state?.enabled ?? false}
       chatLocked={state?.locked ?? false}
+      album={albumSummary ? { enabled: albumSummary.enabled, locked: albumSummary.locked } : undefined}
       endsLabel={event ? minutesUntil(event.endsAt, new Date()) !== null : false}
       owner={owner}
     />
@@ -924,6 +966,16 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
               .join(" · ")}
           </p>
         </div>
+        {albumOpen && (
+          // Under 448 (a phone's panel) the icon alone, so the event's title keeps the room; the word from there.
+          <Link
+            href={albumHref}
+            className={buttonClass("outline", "sm", `${THREAD_ACTION_CLASS} shrink-0 gap-2 @2xl:hidden @max-md:w-11 @max-md:px-0`)}
+          >
+            <PhotosIcon className="size-4" />
+            <span className="@max-md:sr-only">Photos</span>
+          </Link>
+        )}
         <ChatMenu
           label="Chat options"
           items={optionsItems}
@@ -1168,6 +1220,11 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
                   {closedText(closed, new Date(), timeZone)}
                 </p>
                 {closed.kind === "unverified" && <ConfirmEmailAction returnTo={returnTo} />}
+                {closed.kind === "read_only" && albumOpen && (
+                  <Link href={albumHref} className={`${CHAT_TEXT_BUTTON_CLASS} body-s self-start`}>
+                    Photos
+                  </Link>
+                )}
               </div>
             ) : (
               <ChatComposer
@@ -1186,6 +1243,12 @@ export default function EventChat({ eventId, slug, getToken }: { eventId: string
           event={event}
           onRules={(opener) => openStep({ kind: "rules" }, { opener })}
           onLeave={(opener) => openStep({ kind: "leave" }, { opener })}
+          onShown={setRailShown}
+          photos={
+            albumOpen && albumSummary
+              ? { href: albumHref, count: albumSummary.photoCount, items: strip, tileHref: (photoId) => eventAlbumHref(eventId, slug, photoId) }
+              : undefined
+          }
         />
         {steps}
       </div>

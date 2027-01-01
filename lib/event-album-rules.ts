@@ -45,6 +45,11 @@ export const EVENT_ALBUM_AUTO_HIDE_REPORTERS = 3;
  */
 export const EVENT_ALBUM_INSTANT_HIDE_REASONS = ["includes_me", "child"] as const;
 
+/** Whether a photo report for this reason hides the photo at once (EVENT_ALBUM_INSTANT_HIDE_REASONS). */
+export function eventAlbumReportHidesAtOnce(reason: string): boolean {
+  return (EVENT_ALBUM_INSTANT_HIDE_REASONS as readonly string[]).includes(reason);
+}
+
 // D9, D12: sizes, caps and limits.
 
 /** Photos per member per event (also a database rule). */

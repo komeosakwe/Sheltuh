@@ -78,3 +78,15 @@ export const ChevronRightIcon = icon(<path d="m9 6 6 6-6 6" />, "ChevronRightIco
 export const ChevronDownIcon = icon(<path d="m6 9 6 6 6-6" />, "ChevronDownIcon");
 export const CloseIcon = icon(<path d="M6 6l12 12M18 6 6 18" />, "CloseIcon");
 export const RetryIcon = icon(<path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4" />, "RetryIcon");
+export const PhotosIcon = icon(
+  <>
+    <path d="M3 5h18v14H3Z" />
+    <circle cx="16" cy="9.5" r="2.5" />
+    <path d="m3 17 6-6 5 5 2-2 5 5" />
+  </>,
+  "PhotosIcon",
+);
+export const DownloadIcon = icon(<path d="M12 3v12M7 10l5 5 5-5M4 20h16" />, "DownloadIcon");
+export const PlusIcon = icon(<path d="M12 5v14M5 12h14" />, "PlusIcon");
+export const CheckIcon = icon(<path d="m5 12 5 5 9-10" />, "CheckIcon");
+export const ChevronLeftIcon = icon(<path d="m15 6-6 6 6 6" />, "ChevronLeftIcon");

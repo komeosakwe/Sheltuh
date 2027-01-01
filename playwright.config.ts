@@ -83,6 +83,8 @@ export default defineConfig({
         // Event chat on (off by default, lib/event-chat-flag.ts): e2e/event-chat.spec.ts. Elsewhere its ways in stay
         // hidden, as the specs don't answer the chat's endpoints.
         `NEXT_PUBLIC_EVENT_CHAT=1 ` +
+        // The event album on, viewing and adding (both off by default, lib/event-album-flag.ts): e2e/event-album.spec.ts.
+        `NEXT_PUBLIC_EVENT_ALBUM_VIEWING=1 NEXT_PUBLIC_EVENT_ALBUM=1 ` +
         // Support Sheltüh on (paused by default, lib/support.ts isSupportSheltuhEnabled): e2e/support-sheltuh.spec.ts tests the
         // chooser; tests/SupportSheltuh.test.tsx checks it's hidden while the flag is off.
         `NEXT_PUBLIC_SUPPORT_SHELTUH=1 ` +
