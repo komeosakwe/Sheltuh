@@ -48,6 +48,7 @@ import { requireAdmin, requireCaller, requireVerifiedCaller, type Caller } from 
 import { pgErrorCode, type Db } from "../db";
 import type { Deps } from "../deps";
 import {
+  albumPathId,
   albumSummarySql,
   CLAIM_WITHIN,
   parseAlbumAdd,
@@ -58,7 +59,6 @@ import {
   PHOTO_NOT_FOUND,
   photoJson,
   photoKey,
-  photoPathId,
   photoVisible,
   requireAlbumStorage,
   requireEventAlbumTables,
@@ -73,7 +73,7 @@ import {
   type AlbumSummaryRow,
   type PhotoRow,
 } from "../event-album";
-import { chatHostSql, EVENT_NOT_FOUND, parseChatHide, parseSeqParam, parseSinceParam, pathId } from "../event-chat";
+import { chatHostSql, EVENT_NOT_FOUND, parseChatHide, parseSeqParam, parseSinceParam } from "../event-chat";
 import { drainEventMediaDeletionsSoon } from "../event-media-deletions";
 import {
   createdPrivate,
@@ -178,7 +178,7 @@ export const createAlbumUpload: Handler<EventParams> = async (req, { eventId }, 
   await requireEventAlbumUploads(deps.db);
   const input = parseAlbumUploadRequest(await readJson(req));
   const storage = requireAlbumStorage(deps);
-  const id = pathId(eventId, EVENT_NOT_FOUND);
+  const id = albumPathId(eventId, EVENT_NOT_FOUND);
   const [row] = await deps.db.query<{ result: string; upload_id: string | null }>(
     `select result, upload_id from private.create_event_photo_upload(
        $1, $2, $3, $4, $5, $6, $7, $8::interval, $9::interval, $10, $11, $12, $13::interval, $14, $15::interval)`,
@@ -220,14 +220,19 @@ export const createAlbumUpload: Handler<EventParams> = async (req, { eventId }, 
   return createdPrivate(body);
 };
 
-/** One photo as `viewerId` sees it (a photo just added), without the visibility rules (it's theirs). */
+/**
+ * One of the viewer's own photos (just added, a retry, or the same image again), as they see it: with the album's
+ * visibility rules, so a photo the host, an admin or reports hid is the same 404 as a missing one (no links for
+ * it), except to the host, who sees hidden photos anyway. The gates before it (the claim, add_event_photo) have
+ * already checked they may take part.
+ */
 async function readPhoto(db: Db, storage: ObjectStorage, viewerId: string, eventId: string, photoId: string): Promise<EventPhoto> {
   const [row] = await db.query<{ photo: PhotoRow }>(
     `select ${photoJson("$3", "o.owner_user_id", "o.display_name")} as photo
        from private.event_photos p ${PHOTO_JOINS}
        join public.events e on e.id = p.event_id
        join public.organisers o on o.id = e.organiser_id
-      where p.id = $1 and p.event_id = $2`,
+      where p.id = $1 and p.event_id = $2 and p.uploader_id = $3 and ${photoVisible("$3", chatHostSql("$3"))}`,
     [photoId, eventId, viewerId],
   );
   if (!row) throw new HttpError(404, PHOTO_NOT_FOUND);
@@ -249,6 +254,26 @@ async function releaseClaim(db: Db, uploadId: string, eventId: string, userId: s
   }
 }
 
+/**
+ * Queues files written under an upload's id that never became a photo for deletion from R2, unless a photo with that
+ * id exists after all (an add that committed although its answer was lost), whose files they are. Only ever for a
+ * claim that is kept, so the id can't become a photo later. Never throws: a failure is logged (no keys) and the
+ * files stay in R2 until its backstop lifecycle rule.
+ */
+async function queueUnadded(db: Db, uploadId: string, keys: string[]): Promise<void> {
+  try {
+    await db.query(
+      `insert into private.event_media_deletions (object_key)
+       select k from unnest($2::text[]) k
+        where not exists (select 1 from private.event_photos p where p.id = $1)
+       on conflict (object_key) do nothing`,
+      [uploadId, keys],
+    );
+  } catch (err) {
+    console.error(`Album storage: ${keys.length} unused file(s) not queued for deletion:`, pgErrorCode(err) ?? "unknown error");
+  }
+}
+
 /** The staged upload, fetched (capped at the size its address was signed for) and re-encoded. */
 async function processStaged(storage: ObjectStorage, staged: string, sizeBytes: number): Promise<EncodedAlbumPhoto | "missing"> {
   let bytes: Uint8Array | "missing" | "too_large";
@@ -266,7 +291,8 @@ async function processStaged(storage: ObjectStorage, staged: string, sizeBytes: 
  * POST /api/events/[eventId]/album {uploadId, caption?} — adds an uploaded
  * photo: 201 EventPhoto; 200 with the photo when this upload was added
  * already (a retry), or the same image of theirs is in the album (nothing
- * added). 400 caption, or a file that isn't a photo the album takes
+ * added), after the same checks as a new photo and only while they can see
+ * it (hidden: 404, no links). 400 caption, or a file that isn't a photo the album takes
  * (`unsupported_photo`: HEIC, GIF, animated, not an image, too big to
  * decode); 403 / 404 / 409 as asking for the upload; 409
  * `upload_not_received` (the PUT hadn't finished: try again); 410
@@ -279,7 +305,7 @@ export const addAlbumPhoto: Handler<EventParams> = async (req, { eventId }, deps
   await requireEventAlbumUploads(db);
   const input = parseAlbumAdd(await readJson(req));
   const storage = requireAlbumStorage(deps);
-  const id = pathId(eventId, EVENT_NOT_FOUND);
+  const id = albumPathId(eventId, EVENT_NOT_FOUND);
   const email = verifiedEmail(caller);
 
   const [claim] = await db.query<{ result: string; size_bytes: number | null }>(
@@ -337,42 +363,54 @@ export const addAlbumPhoto: Handler<EventParams> = async (req, { eventId }, deps
   const thumb = photoKey(id, input.uploadId, "thumb");
   try {
     await storage.put(full, encoded.full, "image/jpeg", PHOTO_CACHE_CONTROL);
-    await storage.put(thumb, encoded.thumb, "image/webp", PHOTO_CACHE_CONTROL);
   } catch (err) {
-    // Nothing recorded: a retry of the same upload writes the same keys again.
+    // Nothing recorded: a retry of the same upload writes the same key again.
     await releaseClaim(db, input.uploadId, id, caller.userId);
     storageFailed(err);
   }
+  try {
+    await storage.put(thumb, encoded.thumb, "image/webp", PHOTO_CACHE_CONTROL);
+  } catch (err) {
+    // full.jpg is written and may be nobody's: queued for deletion, so the claim is kept (this id can never become
+    // a photo whose file the queue then deletes) and they add the photo again from the start (410 on a retry).
+    await queueUnadded(db, input.uploadId, [full, thumb]);
+    removeLater(deps, storage, [staged]);
+    storageFailed(err);
+  }
 
-  const [added] = await db.query<{ result: string; photo_id: string | null }>(
-    `select result, photo_id from private.add_event_photo($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-    [
-      input.uploadId,
-      id,
-      caller.userId,
-      email,
-      EVENT_CHAT_TICKET_REQUIRED,
-      EVENT_ALBUM_ON_BY_DEFAULT,
-      encoded.sha256,
-      encoded.width,
-      encoded.height,
-      encoded.full.length,
-      encoded.thumb.length,
-      input.caption,
-      EVENT_ALBUM_MEMBER_PHOTO_CAP,
-      EVENT_ALBUM_EVENT_PHOTO_CAP,
-    ],
-  );
+  let added: { result: string; photo_id: string | null };
+  try {
+    [added] = await db.query<{ result: string; photo_id: string | null }>(
+      `select result, photo_id from private.add_event_photo($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+      [
+        input.uploadId,
+        id,
+        caller.userId,
+        email,
+        EVENT_CHAT_TICKET_REQUIRED,
+        EVENT_ALBUM_ON_BY_DEFAULT,
+        encoded.sha256,
+        encoded.width,
+        encoded.height,
+        encoded.full.length,
+        encoded.thumb.length,
+        input.caption,
+        EVENT_ALBUM_MEMBER_PHOTO_CAP,
+        EVENT_ALBUM_EVENT_PHOTO_CAP,
+      ],
+    );
+  } catch (err) {
+    // Unexpected (the database failed, or a constraint nothing checked first): both files are queued unless the
+    // photo was recorded after all, and the claim is kept, as for a refusal. The error still goes out.
+    await queueUnadded(db, input.uploadId, [full, thumb]);
+    removeLater(deps, storage, [staged]);
+    throw err;
+  }
   removeLater(deps, storage, [staged]);
   if (added.result === "added") return createdPrivate(await readPhoto(db, storage, caller.userId, id, input.uploadId));
   // Refused, or another photo of theirs won: the files just written under this upload's id are nobody's. The
   // upload stays claimed, so this id can never become a photo, and the queue can delete them.
-  if (added.photo_id !== input.uploadId) {
-    await db.query(
-      `insert into private.event_media_deletions (object_key) values ($1), ($2) on conflict (object_key) do nothing`,
-      [full, thumb],
-    );
-  }
+  if (added.photo_id !== input.uploadId) await queueUnadded(db, input.uploadId, [full, thumb]);
   if (added.result === "duplicate") return okPrivate(await readPhoto(db, storage, caller.userId, id, added.photo_id as string));
   throw refusal(added.result);
 };
@@ -476,7 +514,7 @@ export const getEventAlbum: Handler<EventParams> = async (req, { eventId }, deps
   const before = parseSeqParam(qs.get("before"), "before");
   if (after !== undefined && before !== undefined) fail({ after: "Use either after or before, not both." });
   const since = parseSinceParam(qs.get("since"));
-  const id = pathId(eventId, EVENT_NOT_FOUND);
+  const id = albumPathId(eventId, EVENT_NOT_FOUND);
 
   const page = after !== undefined ? "p.seq > $9::bigint" : before !== undefined ? "p.seq < $9::bigint" : "$9::bigint is null";
   const order = after !== undefined ? "asc" : "desc";
@@ -545,8 +583,8 @@ export const downloadAlbumPhoto: Handler<PhotoParams> = async (req, { eventId, p
   const { db } = deps;
   await requireEventAlbumViewing(db);
   const storage = requireAlbumStorage(deps);
-  const id = pathId(eventId, EVENT_NOT_FOUND);
-  const photo = photoPathId(photoId, PHOTO_NOT_FOUND);
+  const id = albumPathId(eventId, EVENT_NOT_FOUND);
+  const photo = albumPathId(photoId, PHOTO_NOT_FOUND);
   const [row] = await db.query<AccessRow & { slug: string | null; seq: number | string | null }>(
     `with ${ACCESS_CTES}
      select a.ok, w.member, w.suspended, w.is_host, w.enabled, w.slug,
@@ -580,9 +618,10 @@ export const downloadAlbumPhoto: Handler<PhotoParams> = async (req, { eventId, p
  * DELETE /api/events/[eventId]/album/[photoId] — deletes the caller's own
  * photo, for everyone (its files are queued for deletion; reports keep their
  * copy). 204, idempotent; someone else's id is a no-op too. Always allowed,
- * switched on or not, but a photo an admin or members' reports hid is left
- * as it is (still 204) until an admin shows it again, so what Sheltüh is
- * reviewing isn't destroyed under it.
+ * switched on or not, but a photo an admin or members' reports hid, or one
+ * with an open report, is left as it is (still 204) until an admin shows it
+ * again or closes the reports, so what Sheltüh is reviewing isn't destroyed
+ * under it.
  */
 export const deleteAlbumPhoto: Handler<PhotoParams> = async (req, { eventId, photoId }, deps) => {
   const caller = await requireCaller(req, deps.verifyAccessToken);
@@ -590,8 +629,9 @@ export const deleteAlbumPhoto: Handler<PhotoParams> = async (req, { eventId, pho
   const deleted = await deps.db.query(
     `delete from private.event_photos p
       where p.id = $1 and p.event_id = $2 and p.uploader_id = $3 and (p.hidden_by is null or p.hidden_by = 'host')
+        and not exists (select 1 from private.user_reports r where r.album_photo_id = p.id and r.status = 'open')
      returning 1`,
-    [photoPathId(photoId, PHOTO_NOT_FOUND), pathId(eventId, EVENT_NOT_FOUND), caller.userId],
+    [albumPathId(photoId, PHOTO_NOT_FOUND), albumPathId(eventId, EVENT_NOT_FOUND), caller.userId],
   );
   if (deleted.length > 0) drainEventMediaDeletionsSoon(deps);
   return noContentPrivate();
@@ -606,8 +646,8 @@ function setHidden(hidden: boolean): Handler<PhotoParams> {
     const { db } = deps;
     await requireEventAlbumTables(db);
     const input = parseChatHide(await readJson(req));
-    const event = pathId(eventId, EVENT_NOT_FOUND);
-    const photo = photoPathId(photoId, PHOTO_NOT_FOUND);
+    const event = albumPathId(eventId, EVENT_NOT_FOUND);
+    const photo = albumPathId(photoId, PHOTO_NOT_FOUND);
     const [{ result }] = await db.query<{ result: string }>(
       `select result from private.set_event_photo_hidden($1, $2, $3, $4, $5, $6, $7, $8::interval)`,
       [
@@ -660,8 +700,8 @@ export const removeAlbumPhoto: Handler<PhotoParams> = async (req, { eventId, pho
   await requireEventAlbumTables(deps.db);
   const input = parseChatHide(await readJson(req));
   const [{ result }] = await deps.db.query<{ result: string }>(`select private.remove_event_photo($1, $2, $3, $4) as result`, [
-    pathId(eventId, EVENT_NOT_FOUND),
-    photoPathId(photoId, PHOTO_NOT_FOUND),
+    albumPathId(eventId, EVENT_NOT_FOUND),
+    albumPathId(photoId, PHOTO_NOT_FOUND),
     admin.userId,
     input.reason ?? null,
   ]);
@@ -683,7 +723,7 @@ export const setEventAlbumSettings: Handler<EventParams> = async (req, { eventId
   const caller = await requireCaller(req, deps.verifyAccessToken);
   await requireEventAlbumTables(deps.db);
   const input = parseAlbumSettings(await readJson(req));
-  const id = pathId(eventId, EVENT_NOT_FOUND);
+  const id = albumPathId(eventId, EVENT_NOT_FOUND);
   const [row] = await deps.db.query<{ result: string; enabled: boolean; locked: boolean }>(
     `select result, enabled, locked from private.set_event_album_settings($1, $2, $3, $4, $5, $6, $7::interval)`,
     [id, caller.userId, caller.isAdmin, input.enabled, EVENT_ALBUM_ON_BY_DEFAULT, EVENT_ALBUM_SETTINGS_LIMIT.hits, EVENT_ALBUM_SETTINGS_LIMIT.window],
@@ -721,7 +761,7 @@ export const adminGetEventAlbum: Handler<EventParams> = async (req, { eventId },
   await requireEventAlbumTables(db);
   const storage = requireAlbumStorage(deps);
   const before = parseSeqParam(new URL(req.url).searchParams.get("before"), "before");
-  const id = pathId(eventId, EVENT_NOT_FOUND);
+  const id = albumPathId(eventId, EVENT_NOT_FOUND);
   const [event] = await db.query<{
     title: string;
     owner_user_id: string | null;
@@ -756,6 +796,49 @@ export const adminGetEventAlbum: Handler<EventParams> = async (req, { eventId },
     locked: event.locked_at !== null,
     items: rows.slice(0, EVENT_ALBUM_PAGE_SIZE).map((r) => toAdminEventPhoto(r.photo, id, storage, now)),
     hasMore: rows.length > EVENT_ALBUM_PAGE_SIZE,
+  };
+  return okPrivate(body);
+};
+
+/**
+ * GET /api/admin/events/[eventId]/album/[photoId]/download — admin: as a
+ * member's download (EventPhotoDownload, a 10-minute attachment link), for
+ * any photo, hidden ones too, whatever the switches say. Each read is logged
+ * by ids only (the moderation log's `album_admin_read` with the photo, and
+ * the server log). 403 not an admin; 404 an unknown event or photo.
+ */
+export const adminDownloadAlbumPhoto: Handler<PhotoParams> = async (req, { eventId, photoId }, deps) => {
+  const admin = await requireAdmin(req, deps.verifyAccessToken);
+  const { db } = deps;
+  await requireEventAlbumTables(db);
+  const storage = requireAlbumStorage(deps);
+  const id = albumPathId(eventId, EVENT_NOT_FOUND);
+  const photo = albumPathId(photoId, PHOTO_NOT_FOUND);
+  // The read is logged in the same statement that finds the photo, so no link goes out unlogged.
+  const [row] = await db.query<{ slug: string | null; seq: number | string }>(
+    `with p as (
+       select p.seq, e.slug from private.event_photos p join public.events e on e.id = p.event_id
+        where p.id = $2 and p.event_id = $1),
+     logged as (
+       insert into private.event_chat_moderation_log (event_id, admin_id, action, photo_id)
+       select $1, $3, 'album_admin_read', $2 from p
+       returning 1)
+     select p.slug, p.seq from p`,
+    [id, photo, admin.userId],
+  );
+  if (!row) throw new HttpError(404, PHOTO_NOT_FOUND);
+  logAdminRead(admin.userId, `photo ${photo} of the album of event ${id}`);
+  const signedAt = new Date();
+  const filename = eventAlbumDownloadName(row.slug, Number(row.seq));
+  const url = storage.presignGet(photoKey(id, photo, "full"), {
+    signedAt,
+    expiresSeconds: EVENT_ALBUM_DOWNLOAD_URL_SECONDS,
+    download: { filename, contentType: "image/jpeg" },
+  });
+  const body: EventPhotoDownload = {
+    url,
+    filename,
+    expiresAt: new Date(signedAt.getTime() + EVENT_ALBUM_DOWNLOAD_URL_SECONDS * 1000).toISOString(),
   };
   return okPrivate(body);
 };

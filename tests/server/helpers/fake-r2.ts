@@ -30,6 +30,10 @@ export class FakeR2 {
   readonly failing = new Set<"head" | "get" | "put" | "remove">();
   /** Keys DeleteObjects reports as not deleted. */
   readonly undeletable = new Set<string>();
+  /** Keys whose PUT is answered with a 500 (one file of several failing). */
+  readonly failingPuts = new Set<string>();
+  /** When set, DeleteObjects answers 200 with this body and deletes nothing (a proxy's or error page's body). */
+  deleteAnswer: string | undefined;
   readonly storage: ObjectStorage;
 
   constructor(now: () => Date = () => new Date()) {
@@ -67,6 +71,7 @@ export class FakeR2 {
       const keys = [...xml.matchAll(/<Key>([\s\S]*?)<\/Key>/g)].map((m) => m[1].replace(/&amp;/g, "&"));
       this.calls.push({ op: "remove", keys });
       if (this.failing.has("remove")) return new Response("down", { status: 500 });
+      if (this.deleteAnswer !== undefined) return new Response(this.deleteAnswer, { status: 200 });
       const errors = keys.filter((k) => this.undeletable.has(k));
       for (const key of keys) if (!this.undeletable.has(key)) this.objects.delete(key);
       const out = `<?xml version="1.0"?><DeleteResult>${errors
@@ -83,6 +88,7 @@ export class FakeR2 {
     if (this.failing.has(op)) return new Response("down", { status: 500 });
 
     if (op === "put") {
+      if (this.failingPuts.has(key)) return new Response("down", { status: 500 });
       this.objects.set(key, {
         bytes: body ?? new Uint8Array(0),
         contentType: headers.get("content-type") ?? "",

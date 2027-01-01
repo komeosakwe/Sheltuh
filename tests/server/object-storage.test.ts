@@ -193,6 +193,18 @@ describe("object storage (R2)", () => {
   it("reads DeleteObjects' errors", () => {
     expect(failedDeleteKeys("<DeleteResult><Error><Key>p/a&amp;b</Key><Code>X</Code></Error></DeleteResult>")).toEqual(["p/a&b"]);
     expect(failedDeleteKeys("<DeleteResult></DeleteResult>")).toEqual([]);
+    expect(failedDeleteKeys('<?xml version="1.0"?><DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"/>')).toEqual([]);
+    // Not a DeleteResult: nothing can be taken as deleted.
+    for (const body of ["", "<html>Bad gateway</html>", "<DeleteResultX/>", "<Error><Code>X</Code></Error>"]) {
+      expect(failedDeleteKeys(body), body).toBeNull();
+    }
+  });
+
+  it("a 200 to DeleteObjects that isn't a DeleteResult fails the whole batch (nothing taken as deleted)", async () => {
+    const storage = createObjectStorage({ ...FAKE_R2_ENV }, async () => new Response("<html>ok</html>", { status: 200 }));
+    const err = await storage!.remove(["p/e/x/full.jpg", "p/e/x/thumb.webp"]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ObjectStorageError);
+    expect((err as Error).message).toBe("Album storage remove failed (HTTP 200).");
   });
 
   it("the CSP names the configured bucket (path source) for images and uploads, and nothing without it", () => {
