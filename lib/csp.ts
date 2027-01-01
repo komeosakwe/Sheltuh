@@ -91,6 +91,12 @@ export interface CspOptions {
    */
   siteUrl?: string;
   /**
+   * The event album's bucket on Cloudflare R2 (lib/album-storage-source.ts, from R2_ACCOUNT_ID and R2_BUCKET):
+   * photos load from it (signed links) and the browser uploads to it (a signed PUT). A path source, so only that
+   * bucket. Unset (no album storage): left out.
+   */
+  albumStorageSource?: string;
+  /**
    * Whether the page itself came over https. Only then are its http requests upgraded: `next dev` and a local
    * `next start` serve plain http://127.0.0.1, which an enforced policy would otherwise upgrade.
    */
@@ -105,6 +111,13 @@ function originOf(url: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The album's bucket as a CSP source: an https R2 S3 host with a one-segment path ending in "/", else nothing. */
+function albumSource(source: string | undefined): string | undefined {
+  return source && /^https:\/\/[0-9a-f]{32}\.r2\.cloudflarestorage\.com\/[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\/$/.test(source)
+    ? source
+    : undefined;
 }
 
 const present = (origins: ReadonlyArray<string | undefined | null>): string[] => [
@@ -137,10 +150,12 @@ export function contentSecurityPolicy({
   isDev,
   sentryDsn,
   siteUrl,
+  albumStorageSource,
   secure,
 }: CspOptions): string {
   const supabase = originOf(supabaseUrl);
   const site = originOf(siteUrl);
+  const album = albumSource(albumStorageSource);
   const directives: string[][] = [
     ["default-src", "'self'"],
     [
@@ -160,11 +175,16 @@ export function contentSecurityPolicy({
     ["style-src", "'self'", "'unsafe-inline'"],
     // data: and blob: for a photo picked in a form before it's uploaded, a member's photo (fetched with their token)
     // and the QR codes.
-    ["img-src", ...present(["'self'", "data:", "blob:", ...MAP_TILE_ORIGINS, ...VIDEO_IMAGE_ORIGINS, "https://*.stripe.com", site])],
+    // The event album's photos: signed links to its bucket.
+    [
+      "img-src",
+      ...present(["'self'", "data:", "blob:", ...MAP_TILE_ORIGINS, ...VIDEO_IMAGE_ORIGINS, "https://*.stripe.com", site, album]),
+    ],
     ["font-src", ...present(["'self'", site])],
     [
       "connect-src",
-      ...present(["'self'", supabase, originOf(sentryDsn), "https://api.stripe.com", "https://checkout.stripe.com"]),
+      // The event album's uploads: a signed PUT to its bucket.
+      ...present(["'self'", supabase, originOf(sentryDsn), "https://api.stripe.com", "https://checkout.stripe.com", album]),
       ...(isDev ? ["ws:"] : []),
     ],
     // An event's clip: this site's own address for it answers with a signed Storage one; blob: for a clip picked

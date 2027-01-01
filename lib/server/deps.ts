@@ -12,6 +12,7 @@ import { createPostgresDb, type Db } from "./db";
 import { createSmtpSender, type SendEmail } from "./email";
 import { isPlainEmailAddress, redactForLog } from "./email-address";
 import { createMailDomainLookup, type MailDomainAnswer } from "./mail-domain";
+import { createObjectStorage, type ObjectStorage } from "./object-storage";
 import { createPlaces, type Places } from "./places";
 import { createSalesClaude, type SalesClaude } from "./sales-claude";
 import { addressesIn, createSalesMail, type SalesMail } from "./sales-mail";
@@ -100,6 +101,14 @@ export interface Deps {
    * is unset, and the clip routes then answer 503.
    */
   clipStorage(): ClipStorage | undefined;
+  /**
+   * The event album's Cloudflare R2 bucket (lib/server/object-storage.ts),
+   * created on first use; undefined until R2_ACCOUNT_ID, R2_BUCKET,
+   * R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are all set (and the account id
+   * and bucket are well formed): the album's routes then answer 503
+   * `album_storage_unavailable`, and its deletion queue waits.
+   */
+  albumStorage(): ObjectStorage | undefined;
   /**
    * Supabase Auth's admin API for account invites (lib/server/auth-admin.ts),
    * created on first use; undefined when SUPABASE_ADMIN_INVITE_KEY (or the
@@ -258,6 +267,7 @@ export function getDeps(): Deps {
   let stripe: Stripe | undefined;
   // null: looked, and it isn't configured.
   let clipStorage: ClipStorage | null | undefined;
+  let albumStorage: ObjectStorage | null | undefined;
   let authAdmin: AuthAdmin | null | undefined;
   let adminNotifyEmails: string[] | undefined;
   let googleWallet: GoogleWalletConfig | null | undefined;
@@ -317,6 +327,10 @@ export function getDeps(): Deps {
     clipStorage() {
       if (clipStorage === undefined) clipStorage = createClipStorage() ?? null;
       return clipStorage ?? undefined;
+    },
+    albumStorage() {
+      if (albumStorage === undefined) albumStorage = createObjectStorage(process.env) ?? null;
+      return albumStorage ?? undefined;
     },
     authAdmin() {
       if (authAdmin === undefined) authAdmin = createAuthAdmin() ?? null;

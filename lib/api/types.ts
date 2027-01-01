@@ -2947,8 +2947,8 @@ export type ReportStatus = "open" | "actioned" | "dismissed";
 export interface AdminReport {
   reportId: string;
   status: ReportStatus;
-  /** An EventReportReason for an event report, a ReportReason for any other. */
-  reason: ReportReason | EventReportReason;
+  /** An EventReportReason for an event report, a PhotoReportReason for a photo report, a ReportReason for any other. */
+  reason: ReportReason | EventReportReason | PhotoReportReason;
   details?: string;
   createdAt: string;
   /** The reported member's display name when the report was made. */
@@ -2959,8 +2959,18 @@ export interface AdminReport {
   reportedSuspended: boolean;
   /** Where they met; for an event report, the reported event (its title when reported). */
   eventTitle?: string;
-  /** Event and event chat message reports: the event, while it exists. */
+  /** Event, event chat message and event photo reports: the event, while it exists. */
   eventId?: string;
+  /**
+   * Event photo reports: the photo while it's in the album (the admin's album view and
+   * POST /api/events/{eventId}/album/{photoId}/remove take it). Gone once it's removed.
+   */
+  albumPhotoId?: string;
+  /**
+   * Event photo reports: the copy taken when reported (admin only; fetch with the bearer token). Never for a photo
+   * anyone reported as involving a child (see it in the admin's album view while it's there).
+   */
+  reportedPhotoUrl?: string;
   /** Copy of the reported message, kept even after it's deleted. */
   messageBody?: string;
   /**
@@ -2975,9 +2985,11 @@ export interface AdminReport {
   /**
    * What was reported. Always sent; optional so older fixtures stay valid.
    * `event_message`: a message in an event's chat (`eventId` and `eventTitle`
-   * are its event; `messageBody` and `context` the copies).
+   * are its event; `messageBody` and `context` the copies). `event_photo`: a
+   * photo in an event's album (`messageBody` is its caption's copy, if it had
+   * one; `albumPhotoId`, `reportedPhotoUrl`).
    */
-  targetType?: "conversation" | "attendee" | "profile" | "event" | "event_message";
+  targetType?: "conversation" | "attendee" | "profile" | "event" | "event_message" | "event_photo";
   /** The reported member's current profile, if they still have one (for GET/remove-content). */
   reportedProfileId?: string;
   /** Profile reports: copies of the bio, Instagram handle and username (without "@") when reported. */
@@ -2993,7 +3005,7 @@ export interface AdminReport {
    * Event and profile reports: what the same person reported again while this
    * was open, oldest first. Absent when they didn't.
    */
-  additions?: { reason: ReportReason | EventReportReason; details?: string; createdAt: string }[];
+  additions?: { reason: ReportReason | EventReportReason | PhotoReportReason; details?: string; createdAt: string }[];
 }
 
 /**
@@ -3065,6 +3077,11 @@ export interface EventChatState {
   /** Members in it, for members and the host only; null below 3 (and for anyone else). */
   memberCount: number | null;
   me: EventChatMe;
+  /**
+   * The event's photo album (docs/architecture.md, "Event album"), when the server has one switched on and set up;
+   * absent otherwise (hide the album's way in).
+   */
+  album?: EventAlbumSummary;
 }
 
 /** Who sent a chat message. Never a user id or email. */
@@ -3189,6 +3206,170 @@ export interface EventChatLockInput {
   locked: boolean;
   /** Optional, up to 500 characters; kept with the lock and in the log. */
   reason?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Event album (docs/architecture.md, "Event album")
+// ---------------------------------------------------------------------------
+
+/** Why a photo is reported (POST /api/reports {albumPhotoId}), with the app's wording. */
+export const EVENT_PHOTO_REPORT_REASONS = [
+  { value: "includes_me", label: "I’m in it and want it removed" },
+  { value: "child", label: "Involves someone under 18" },
+  { value: "nudity", label: "Nudity or sexual content" },
+  { value: "harassment", label: "Harassment or bullying" },
+  { value: "spam", label: "Spam or a scam" },
+  { value: "other", label: "Something else" },
+] as const;
+
+/** `includes_me` and `child` hide the photo at once, until Sheltüh looks at it. */
+export type PhotoReportReason = (typeof EVENT_PHOTO_REPORT_REASONS)[number]["value"];
+
+/** POST /api/reports about a photo in an album whose chat the caller is (or was) in. */
+export interface EventPhotoReportInput {
+  albumPhotoId: string;
+  reason: PhotoReportReason;
+  /** Up to 1000 characters, plain text. */
+  details?: string;
+}
+
+/** The caller's view of an event's album: in EventChatState.album and on an album's first page. */
+export interface EventAlbumSummary {
+  /** The host's "Photos on": off, members can neither see nor add photos (the host still sees them). */
+  enabled: boolean;
+  /** Sheltüh locked the event's chat: no photos can be added (those there can still be seen). */
+  locked: boolean;
+  /** When photos can be added, from and until. */
+  uploadsOpenAt: string;
+  uploadsCloseAt: string;
+  /** Every photo is deleted then (with the chat). */
+  deletesAt: string;
+  /** Photos the caller can see: members (while it's on) and the host only; null for anyone else. */
+  photoCount: number | null;
+  /** Photos the caller has added. */
+  yourPhotoCount: number;
+  /** How many more they can add now (their 30 and the album's 1,000); 0 when they can't add any. */
+  uploadsLeft: number;
+  /** A member (or the host, once in the chat) who can add photos now. */
+  canUpload: boolean;
+}
+
+/** POST /api/events/{eventId}/album/uploads. */
+export interface EventAlbumUploadInput {
+  contentType: "image/jpeg" | "image/png" | "image/webp";
+  /** The exact size of the file that will be PUT, in bytes; at most 8 MB (413 past it). */
+  sizeBytes: number;
+}
+
+/**
+ * Where to PUT one photo: `url` with exactly `headers` and a body of exactly the `sizeBytes` asked for (the address
+ * is signed for both; anything else is refused by the storage). Works until `expiresAt` (15 minutes); add it with
+ * POST …/album {uploadId} within the hour.
+ */
+export interface EventAlbumUpload {
+  uploadId: string;
+  url: string;
+  headers: Record<string, string>;
+  expiresAt: string;
+  maxBytes: number;
+}
+
+/** POST /api/events/{eventId}/album. */
+export interface EventAlbumAddInput {
+  uploadId: string;
+  /** Optional, up to 200 characters, one line, no links; shown as the photo's alt text and caption. */
+  caption?: string;
+}
+
+/** Who added a photo. Never a user id or email. */
+export interface EventPhotoUploader {
+  /** Opaque, per event, as in the chat: POST /api/blocks {chatMemberId}. */
+  chatMemberId: string;
+  /** The member's display name now; the host's is their organiser name. */
+  displayName: string;
+  isHost: boolean;
+}
+
+export interface EventPhoto {
+  /** Opaque. Report with POST /api/reports {albumPhotoId}. Cache images by it (`{photoId}-thumb`, `{photoId}-full`). */
+  photoId: string;
+  /** The album's photo number: 1, 2, 3, … in the order they were added. Pass as `after` / `before`. */
+  seq: number;
+  /** full.jpg's size in pixels (the thumbnail has the same shape, at most 480 on its longer side). */
+  width: number;
+  height: number;
+  /** Plain text: render as text, never as HTML. */
+  caption?: string;
+  addedAt: string;
+  uploader: EventPhotoUploader;
+  fromYou: boolean;
+  /**
+   * Signed links to the 480 px WebP and the 2048 px JPEG. Each works for 1 to 2 hours, and is the same link for
+   * every read within the hour it was signed in; read the page again for fresh ones.
+   */
+  thumbUrl: string;
+  fullUrl: string;
+  /** This API's single download: GET it with the bearer token for an EventPhotoDownload. */
+  downloadUrl: string;
+  /** Hidden from members (shown to the host and admins only). */
+  hidden?: true;
+}
+
+/** GET /api/events/{eventId}/album. `items` newest first. */
+export interface EventAlbumPage {
+  items: EventPhoto[];
+  /** The newest page and `after` pages: pass as `after` on the next read for photos added since. */
+  nextAfter?: number;
+  /** More beyond this page: newer on an `after` page (read again now), older otherwise (pass the last `seq` as `before`). */
+  hasMore: boolean;
+  /** Photos hidden or deleted since `since`: drop them. At most 500; past that it's empty and `reload` is set. */
+  removedSince: string[];
+  /** Too much was removed since `since` to list: load the newest page again (no `after` / `since`). */
+  reload?: true;
+  /** Send as `since` next time (as the chat's; a `since` over 2 days old is 400 `since_out_of_range`). */
+  serverTime: string;
+  /** The album's summary, on the newest page (no `after` / `before`). */
+  album?: EventAlbumSummary;
+}
+
+/** GET /api/events/{eventId}/album/{photoId}/download (EventPhoto.downloadUrl). */
+export interface EventPhotoDownload {
+  /** Open it (no token): the JPEG downloads as `filename`. Works for 10 minutes. */
+  url: string;
+  /** `sheltuh-{event}-{n}.jpg`. */
+  filename: string;
+  expiresAt: string;
+}
+
+/** PUT /api/events/{eventId}/album/settings (host or admin). */
+export interface EventAlbumSettings {
+  eventId: string;
+  enabled: boolean;
+  /** Sheltüh locked the event's chat: photos can't be switched on. */
+  locked: boolean;
+}
+
+/** POST …/album/{photoId}/hide, /unhide (host or admin) and /remove (admin). */
+export interface EventPhotoModerationInput {
+  /** Optional, up to 500 characters; kept in the moderation log. */
+  reason?: string;
+}
+
+/** An admin's view of a photo: hidden ones too, with who hid them. */
+export interface AdminEventPhoto extends Omit<EventPhoto, "hidden" | "fromYou"> {
+  hiddenBy?: "host" | "admin" | "reports";
+}
+
+/** GET /api/admin/events/{eventId}/album?before= (each read logged). Newest first. */
+export interface AdminEventAlbumPage {
+  eventId: string;
+  eventTitle: string;
+  /** The host's "Photos on". */
+  enabled: boolean;
+  locked: boolean;
+  items: AdminEventPhoto[];
+  /** Older photos exist: pass the last `seq` as `before`. */
+  hasMore: boolean;
 }
 
 // ---------------------------------------------------------------------------

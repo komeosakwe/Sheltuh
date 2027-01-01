@@ -1,5 +1,11 @@
 import { ApiError } from "@/lib/api/client";
-import { EVENT_REPORT_REASONS, type EventReportReason, type ReportReason } from "@/lib/api/types";
+import {
+  EVENT_PHOTO_REPORT_REASONS,
+  EVENT_REPORT_REASONS,
+  type EventReportReason,
+  type PhotoReportReason,
+  type ReportReason,
+} from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/session-token";
 import { SESSION_EXPIRED_MESSAGE } from "@/components/whos-going/shared";
 
@@ -90,8 +96,8 @@ export const REPORT_REASONS: { value: ReportReason; label: string }[] = [
 ];
 
 /** Either kind's: `other` reads the same in both. */
-export function reportReasonLabel(reason: ReportReason | EventReportReason): string {
-  return [...REPORT_REASONS, ...EVENT_REPORT_REASONS].find((r) => r.value === reason)?.label ?? reason;
+export function reportReasonLabel(reason: ReportReason | EventReportReason | PhotoReportReason): string {
+  return [...REPORT_REASONS, ...EVENT_REPORT_REASONS, ...EVENT_PHOTO_REPORT_REASONS].find((r) => r.value === reason)?.label ?? reason;
 }
 
 /**

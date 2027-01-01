@@ -14,7 +14,11 @@ import { createTestDb } from "./helpers/test-db";
 
 const MIGRATIONS = ["20270101000000_account_deletion.sql", "20270101000100_account_deletion_email.sql"];
 const REQUESTS = "20270101000300_account_deletion_requests.sql";
-const LATER = ["20270107000000_event_chat.sql", "20270107000100_retention_jobs_event_media.sql"];
+const LATER = [
+  "20270107000000_event_chat.sql",
+  "20270107000100_retention_jobs_event_media.sql",
+  "20270108000000_event_album.sql",
+];
 
 beforeEach(() => {
   vi.stubEnv("ACCOUNT_DELETION", "1");

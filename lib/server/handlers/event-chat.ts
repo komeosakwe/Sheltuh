@@ -25,6 +25,7 @@ import {
 } from "@/lib/event-chat-rules";
 import { requireAdmin, requireCaller, requireVerifiedCaller, type Caller } from "../auth";
 import type { Db } from "../db";
+import { albumSummaryForChat } from "../event-album";
 import {
   createdPrivate,
   HttpError,
@@ -94,7 +95,9 @@ async function readState(db: Db, caller: Caller, eventId: string): Promise<Event
     EVENT_CHAT_TICKET_REQUIRED,
   ]);
   if (!row?.listed) throw new HttpError(404, EVENT_NOT_FOUND);
-  return toEventChatState(eventId, row, EVENT_CHAT_UNREAD_CAP);
+  const state = toEventChatState(eventId, row, EVENT_CHAT_UNREAD_CAP);
+  const album = await albumSummaryForChat(db, caller, eventId);
+  return album ? { ...state, album } : state;
 }
 
 /**

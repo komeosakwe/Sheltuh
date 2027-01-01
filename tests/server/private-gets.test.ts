@@ -261,6 +261,10 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   getEventChat: "event-chat.test.ts (needs NEXT_PUBLIC_EVENT_CHAT)",
   getEventChatMessages: "event-chat.test.ts (needs NEXT_PUBLIC_EVENT_CHAT and a member of the chat)",
   adminGetEventChat: "event-chat.test.ts (an event's chat)",
+  getEventAlbum: "event-album.test.ts (needs the album's flags, storage and a member of the chat)",
+  downloadAlbumPhoto: "event-album.test.ts (a signed download link; private, no-store)",
+  adminGetEventAlbum: "event-album.test.ts (an event's album)",
+  adminGetReportPhoto: "event-album.test.ts (a photo report's copy)",
 };
 
 describe("authenticated GETs are private", () => {

@@ -24,6 +24,7 @@ const TARGET_LABELS: Record<NonNullable<AdminReport["targetType"]>, string> = {
   profile: "Member profile",
   event: "Event",
   event_message: "Event chat message",
+  event_photo: "Event photo",
 };
 
 /** Each filter's label (what happened to the reports in it) and its list's heading. */

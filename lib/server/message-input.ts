@@ -1,8 +1,8 @@
-import { EVENT_REPORT_REASONS, type ResolveReportInput } from "@/lib/api/types";
+import { EVENT_PHOTO_REPORT_REASONS, EVENT_REPORT_REASONS, type ResolveReportInput } from "@/lib/api/types";
 import { HttpError } from "./http";
 import { isUuid } from "./pagination";
 import { containsLink, tooManyMarks } from "./profile-input";
-import type { EventReportReason, ReportReason } from "./types";
+import type { EventReportReason, PhotoReportReason, ReportReason } from "./types";
 import { fail } from "./validation";
 
 /** Mirrors the messages.body check constraint (counted in code points, like char_length). */
@@ -189,6 +189,22 @@ export function parseEventChatReport(body: Record<string, unknown>, notFound: st
   const details = parseReportDetails(body.details, errors);
   if (Object.keys(errors).length > 0) fail(errors);
   return { chatMessageId: chatMessageId as string, reason: reason as ReportReason, details };
+}
+
+/**
+ * POST /api/reports body about an event album photo: {albumPhotoId, reason, details?}, with the photo reasons
+ * (EVENT_PHOTO_REPORT_REASONS), and no other target (so never `eventId`: that's an event report).
+ */
+export function parseEventPhotoReport(body: Record<string, unknown>, notFound: string) {
+  const errors: Record<string, string> = {};
+  if ([body.eventId, body.conversationId, body.attendeeId, body.profileId, body.messageId, body.chatMessageId].some(given)) {
+    errors.albumPhotoId = "Report a photo on its own.";
+  }
+  const albumPhotoId = optionalId(body.albumPhotoId, "albumPhotoId", errors, notFound);
+  if (!EVENT_PHOTO_REPORT_REASONS.some((r) => r.value === body.reason)) errors.reason = "Choose a reason.";
+  const details = parseReportDetails(body.details, errors);
+  if (Object.keys(errors).length > 0) fail(errors);
+  return { albumPhotoId: (albumPhotoId as string).toLowerCase(), reason: body.reason as PhotoReportReason, details };
 }
 
 /** POST /api/reports body about an event: {eventId, reason, details?}, and no other target. */

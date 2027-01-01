@@ -1,9 +1,20 @@
 import { requireAdmin, requireCaller, type Caller } from "../auth";
-import type { Db } from "../db";
+import { pgErrorCode, type Db } from "../db";
+import type { Deps } from "../deps";
 import { createdPrivate, HttpError, okPrivate, readJson, tooManyRequests, windowSeconds } from "../http";
+import { EVENT_ALBUM_AUTO_HIDE_REPORTERS, EVENT_ALBUM_INSTANT_HIDE_REASONS } from "@/lib/event-album-rules";
 import { EVENT_CHAT_AUTO_HIDE_REPORTERS, EVENT_CHAT_REPORT_CONTEXT, EVENT_CHAT_TICKET_REQUIRED } from "@/lib/event-chat-rules";
+import { albumReportCopy } from "../album-image";
+import { eventAlbumReady, isEventPhotoReport, photoKey, requireEventAlbumTables } from "../event-album";
 import { isEventChatReport, requireEventChatTables } from "../event-chat";
-import { isEventReport, parseEventChatReport, parseEventReport, parseReport, parseResolveReport } from "../message-input";
+import {
+  isEventReport,
+  parseEventChatReport,
+  parseEventPhotoReport,
+  parseEventReport,
+  parseReport,
+  parseResolveReport,
+} from "../message-input";
 import { decodeCursor, isUuid, parseLimit, toPage } from "../pagination";
 import { profileExtrasReady, requireProfileExtras } from "../profile-extras";
 import { adminReportSelect, toAdminReport } from "../records";
@@ -29,6 +40,12 @@ const EVENT_NOT_FOUND = "We couldn't find that event.";
 const CHAT_MESSAGE_NOT_FOUND = "We couldn't find that message.";
 const REPORT_NOT_FOUND = "Report not found.";
 const REPORT_STATUSES: ReportStatus[] = ["open", "actioned", "dismissed"];
+
+/** The admin's report select, with whatever the applied migrations have. */
+async function reportSelect(db: Db): Promise<string> {
+  const extras = await profileExtrasReady(db);
+  return adminReportSelect(extras, extras && (await eventAlbumReady(db)));
+}
 
 interface ReportRow {
   result: string;
@@ -66,6 +83,58 @@ async function fileEventChatReport(db: Db, caller: Caller, body: Record<string, 
     EVENT_CHAT_TICKET_REQUIRED,
   ]);
   return row;
+}
+
+const PHOTO_NOT_FOUND = "We couldn't find that photo.";
+
+interface PhotoReportRow extends ReportRow {
+  copy_wanted: boolean;
+}
+
+async function fileEventPhotoReport(db: Db, caller: Caller, body: Record<string, unknown>): Promise<PhotoReportRow & { photoId: string }> {
+  const input = parseEventPhotoReport(body, PHOTO_NOT_FOUND);
+  await requireEventAlbumTables(db);
+  const [row] = await db.query<PhotoReportRow>(
+    `select * from private.file_event_photo_report($1, $2, $3, $4, $5, $6::interval, $7, $8::text[], $9)`,
+    [
+      caller.userId,
+      input.albumPhotoId,
+      input.reason,
+      input.details ?? null,
+      REPORT_RATE_LIMIT.hits,
+      REPORT_RATE_LIMIT.window,
+      EVENT_ALBUM_AUTO_HIDE_REPORTERS,
+      [...EVENT_ALBUM_INSTANT_HIDE_REASONS],
+      EVENT_CHAT_TICKET_REQUIRED,
+    ],
+  );
+  return { ...row, photoId: input.albumPhotoId };
+}
+
+/**
+ * After a photo report is filed (and the response sent): its copy of the
+ * photo, from the album's full.jpg, into private.album_report_copies. Only
+ * when the database says so (copy_wanted: never for a photo anyone reported
+ * as involving a child). Best-effort: without storage, or if the photo has
+ * gone or anything fails, the report stands without a copy (logged without
+ * ids of people or keys).
+ */
+function copyReportedPhotoLater(deps: Pick<Deps, "db" | "albumStorage" | "defer">, reportId: string, photoId: string): void {
+  const storage = deps.albumStorage();
+  if (!storage) return;
+  deps.defer(async () => {
+    try {
+      const [photo] = await deps.db.query<{ event_id: string }>(`select p.event_id from private.event_photos p where p.id = $1`, [photoId]);
+      if (!photo) return;
+      const bytes = await storage.get(photoKey(photo.event_id, photoId, "full"), 4 * 1024 * 1024);
+      if (typeof bytes === "string") return;
+      const copy = await albumReportCopy(bytes);
+      // Checked again under the photo's lock: nothing is saved once anyone has reported it as involving a child.
+      await deps.db.query(`select private.save_album_report_copy($1, $2)`, [reportId, copy]);
+    } catch (err) {
+      console.error("Photo report: no copy of the photo kept:", pgErrorCode(err) ?? (err instanceof Error ? err.name : "unknown error"));
+    }
+  });
 }
 
 async function fileMemberReport(db: Db, caller: Caller, body: Record<string, unknown>): Promise<ReportRow> {
@@ -120,27 +189,48 @@ async function fileMemberReport(db: Db, caller: Caller, body: Record<string, unk
  * looks (counting only reporters in the chat since before it was sent, still
  * holding a ticket, not suspended; never the host's own message). 404 for a message they can't have seen, 400 their own; 503
  * `event_chat_unavailable` before the migration.
+ *
+ * Or {albumPhotoId, reason, details?}: a photo in an event album whose chat
+ * the caller is (or was) in, with the photo reasons (EVENT_PHOTO_REPORT_REASONS;
+ * docs/architecture.md, "Event album"). Copies the caption and the
+ * uploader's display name, and after the response a WebP of the photo
+ * (never for one reported as involving a child). `includes_me` and `child`
+ * hide it at once (from a reporter in the chat now, holding a ticket, not
+ * suspended); otherwise as messages, EVENT_ALBUM_AUTO_HIDE_REPORTERS members.
+ * 404 a photo they can't have seen, 400 their own; 503
+ * `event_album_unavailable` before the migration.
  */
-export const createReport: Handler = async (req, _params, { db, verifyAccessToken }) => {
+export const createReport: Handler = async (req, _params, deps) => {
+  const { db, verifyAccessToken } = deps;
   const caller = await requireCaller(req, verifyAccessToken);
   const body = await readJson(req);
-  const chat = isEventChatReport(body);
-  const event = !chat && isEventReport(body);
-  const row = chat
-    ? await fileEventChatReport(db, caller, body)
-    : event
-      ? await fileEventReport(db, caller, body)
-      : await fileMemberReport(db, caller, body);
+  const photo = isEventPhotoReport(body);
+  const chat = !photo && isEventChatReport(body);
+  const event = !photo && !chat && isEventReport(body);
+  const photoRow = photo ? await fileEventPhotoReport(db, caller, body) : undefined;
+  const row = photoRow
+    ? photoRow
+    : chat
+      ? await fileEventChatReport(db, caller, body)
+      : event
+        ? await fileEventReport(db, caller, body)
+        : await fileMemberReport(db, caller, body);
   switch (row.result) {
     case "filed":
     case "already_open":
       break;
     case "not_found":
-      throw new HttpError(404, chat ? CHAT_MESSAGE_NOT_FOUND : event ? EVENT_NOT_FOUND : NOT_FOUND);
+      throw new HttpError(404, photo ? PHOTO_NOT_FOUND : chat ? CHAT_MESSAGE_NOT_FOUND : event ? EVENT_NOT_FOUND : NOT_FOUND);
     case "self":
       throw new HttpError(
         400,
-        chat ? "You can't report your own message." : event ? "You can't report your own event." : "You can't report yourself.",
+        photo
+          ? "You can't report your own photo."
+          : chat
+            ? "You can't report your own message."
+            : event
+              ? "You can't report your own event."
+              : "You can't report yourself.",
       );
     case "rate_limited":
       throw tooManyRequests(
@@ -154,6 +244,7 @@ export const createReport: Handler = async (req, _params, { db, verifyAccessToke
     reportId: row.new_report_id as string,
     createdAt: new Date(row.filed_at as string | Date).toISOString(),
   };
+  if (photoRow?.result === "filed" && photoRow.copy_wanted) copyReportedPhotoLater(deps, receipt.reportId, photoRow.photoId);
   // A profile or event the caller already has an open report about: that report, with this added to it (200).
   return row.result === "already_open" ? okPrivate(receipt) : createdPrivate(receipt);
 };
@@ -169,7 +260,7 @@ export const adminListReports: Handler = async (req, _params, { db, verifyAccess
   const limit = parseLimit(qs.get("limit"));
   const offset = decodeCursor(qs.get("cursor"));
   const order = status === "open" ? "r.created_at, r.id" : "r.resolved_at desc, r.id";
-  const rows = await db.query(`${adminReportSelect(await profileExtrasReady(db))} where r.status = $1 order by ${order} limit $2 offset $3`, [
+  const rows = await db.query(`${await reportSelect(db)} where r.status = $1 order by ${order} limit $2 offset $3`, [
     status,
     limit + 1,
     offset,
@@ -181,7 +272,7 @@ export const adminListReports: Handler = async (req, _params, { db, verifyAccess
 export const adminGetReport: Handler<{ reportId: string }> = async (req, { reportId }, { db, verifyAccessToken }) => {
   await requireAdmin(req, verifyAccessToken);
   const [row] = isUuid(reportId)
-    ? await db.query(`${adminReportSelect(await profileExtrasReady(db))} where r.id = $1`, [reportId])
+    ? await db.query(`${await reportSelect(db)} where r.id = $1`, [reportId])
     : [];
   if (!row) throw new HttpError(404, REPORT_NOT_FOUND);
   return okPrivate(toAdminReport(row));
@@ -227,7 +318,7 @@ export const adminResolveReport: Handler<{ reportId: string }> = async (
   }
   if (result !== "resolved") throw new Error(`Unexpected resolve_report result: ${result}`);
 
-  const [row] = await db.query(`${adminReportSelect(await profileExtrasReady(db))} where r.id = $1`, [reportId]);
+  const [row] = await db.query(`${await reportSelect(db)} where r.id = $1`, [reportId]);
   return okPrivate(toAdminReport(row));
 };
 
@@ -246,6 +337,23 @@ export const adminGetReportAvatar: Handler<{ reportId: string }> = async (req, {
       where r.id = $1 and coalesce(ph.image, r.reported_avatar) is not null`,
     [reportId],
   );
+  if (!row) throw new HttpError(404, "No photo on this report.");
+  logAdminRead(admin.userId, `the photo copy on report ${reportId}`);
+  return copyResponse(row.data);
+};
+
+/**
+ * GET /api/admin/reports/[reportId]/photo — admin: a photo report's copy of
+ * the photo (it outlives the photo). Never cached. 404 without one (never for
+ * a photo reported as involving a child: see it in the admin's album view
+ * while it's there).
+ */
+export const adminGetReportPhoto: Handler<{ reportId: string }> = async (req, { reportId }, { db, verifyAccessToken }) => {
+  const admin = await requireAdmin(req, verifyAccessToken);
+  if (!isUuid(reportId)) throw new HttpError(404, REPORT_NOT_FOUND);
+  const [row] = (await eventAlbumReady(db))
+    ? await db.query<{ data: Uint8Array }>(`select c.image as data from private.album_report_copies c where c.report_id = $1`, [reportId])
+    : [];
   if (!row) throw new HttpError(404, "No photo on this report.");
   logAdminRead(admin.userId, `the photo copy on report ${reportId}`);
   return copyResponse(row.data);

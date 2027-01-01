@@ -154,7 +154,8 @@ describe("switched off, or before the migration", () => {
   });
 
   it("before the migration: 503 event_chat_unavailable, and chat reports and blocks too", async () => {
-    const early = await createTestDb({ without: MIGRATION });
+    // The album's migration builds on this one, so it goes too.
+    const early = await createTestDb({ without: [MIGRATION, "20270108000000_event_album.sql"] });
     const earlyApi = new TestApi(early.db);
     const a = await signUpAdmin(earlyApi);
     const o = await approvedOrganiser(earlyApi, a);

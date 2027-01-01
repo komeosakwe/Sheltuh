@@ -143,6 +143,7 @@ describe("Data API lock-out", () => {
       { table_name: "account_deletion_requests", rls: true },
       { table_name: "account_deletions", rls: true },
       { table_name: "account_invites", rls: true },
+      { table_name: "album_report_copies", rls: true },
       { table_name: "analytics_settings", rls: true },
       { table_name: "checkout_attempts", rls: true },
       { table_name: "checkout_expiry_checks", rls: true },
@@ -163,6 +164,10 @@ describe("Data API lock-out", () => {
       { table_name: "event_extra_photos", rls: true },
       { table_name: "event_image_sizes", rls: true },
       { table_name: "event_interest", rls: true },
+      { table_name: "event_media_deletions", rls: true },
+      { table_name: "event_photo_removals", rls: true },
+      { table_name: "event_photo_uploads", rls: true },
+      { table_name: "event_photos", rls: true },
       { table_name: "event_promo_codes", rls: true },
       { table_name: "event_rate_limits", rls: true },
       { table_name: "event_reminders", rls: true },
@@ -1264,6 +1269,43 @@ describe("Data API lock-out", () => {
     const [triggers] = await db.query<{ n: number }>(
       `select count(*)::int as n from pg_trigger
         where tgname in ('event_chat_messages_removed', 'profiles_end_event_chats') and not tgisinternal`,
+    );
+    expect(triggers.n).toBe(2);
+  });
+
+  it("the event album functions and triggers exist, pin search_path, aren't security definer or client-executable; the tables have RLS, no policies and no grants", async () => {
+    const names = [
+      "add_event_photo",
+      "claim_event_photo_upload",
+      "create_event_photo_upload",
+      "event_photos_cap",
+      "event_photos_removed",
+      "file_event_photo_report",
+      "purge_event_media",
+      "remove_event_photo",
+      "save_album_report_copy",
+      "set_event_album_settings",
+      "set_event_photo_hidden",
+    ];
+    expect(await privateFunctions(names)).toEqual(locked(names));
+    const definers = await db.query(
+      `select p.proname from pg_proc p where p.pronamespace = to_regnamespace('private') and p.proname = any($1::text[]) and p.prosecdef`,
+      [names],
+    );
+    expect(definers).toEqual([]);
+    const tables = ["album_report_copies", "event_media_deletions", "event_photo_removals", "event_photo_uploads", "event_photos"];
+    const rows = await db.query<{ table_name: string; rls: boolean; policies: number; grants: number }>(
+      `select c.relname as table_name, c.relrowsecurity as rls,
+              (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies,
+              (select count(*)::int from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+                where a.grantee = 0 or a.grantee in ('anon'::regrole, 'authenticated'::regrole)) as grants
+         from pg_class c where c.relnamespace = to_regnamespace('private') and c.relname = any($1::text[]) order by 1`,
+      [tables],
+    );
+    expect(rows).toEqual(tables.map((table_name) => ({ table_name, rls: true, policies: 0, grants: 0 })));
+    const [triggers] = await db.query<{ n: number }>(
+      `select count(*)::int as n from pg_trigger
+        where tgname in ('event_photos_cap', 'event_photos_removed') and not tgisinternal`,
     );
     expect(triggers.n).toBe(2);
   });

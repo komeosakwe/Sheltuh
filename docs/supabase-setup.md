@@ -1776,6 +1776,71 @@ Chats are deleted 90 days after their event ends (`purge_event_media`);
 reports about chat messages keep their copies for the usual 2 years after
 they're resolved.
 
+### Event album (optional)
+
+Photos in an event's chat (docs/architecture.md, "Event album"), stored in
+one private Cloudflare R2 bucket. Do these in order; nothing here touches
+the live app until the last step.
+
+1. **Bucket.** Cloudflare dashboard → R2 → Create bucket, named e.g.
+   `sheltuh-event-album`, location hint **Oceania (OC)**, default storage
+   class Standard. Leave public access **off** (no r2.dev URL, no custom
+   domain: the app only uses signed links, which need R2's S3 host).
+2. **Key.** R2 → Manage API tokens → Create API token: permission
+   **Object Read & Write**, **Apply to specific buckets only** → this one
+   bucket, no expiry (or a long one, with a reminder). Copy the Access Key ID
+   and Secret Access Key (shown once) and the account id.
+3. **CORS** (bucket → Settings → CORS policy), so browsers can upload and
+   show photos; list the site's origins exactly:
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://sheltuh.com.au", "https://www.sheltuh.com.au"],
+       "AllowedMethods": ["PUT", "GET", "HEAD"],
+       "AllowedHeaders": ["content-type"],
+       "ExposeHeaders": [],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+   The native app doesn't need CORS. Add a preview origin only if previews
+   get their own bucket and token.
+4. **Lifecycle rules** (bucket → Settings → Object lifecycle rules):
+   - prefix `staged/`: delete objects **1 day** after upload (uploads the
+     app never added, or whose deletion failed);
+   - prefix `p/`: delete objects **400 days** after upload (a backstop: the
+     app deletes photos 90 days after their event through its queue).
+   - Also "Abort incomplete multipart uploads" after 1 day (the app doesn't
+     use multipart; it's tidy).
+5. **Vercel env** (Production only): `R2_ACCOUNT_ID`, `R2_BUCKET`,
+   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (server-only; see
+   `.env.example`).
+6. **Migration.** Run `20270108000000_event_album.sql` (after the event
+   chat's two files). Check with `scripts/check-applied-migrations.sql`: its
+   row reads true. The daily `purge-event-media` job needs no change.
+7. **Deploy** the app, then set `NEXT_PUBLIC_EVENT_ALBUM_VIEWING=1` and
+   redeploy, then `NEXT_PUBLIC_EVENT_ALBUM=1` and redeploy. To stop serving
+   photos at once, unset `NEXT_PUBLIC_EVENT_ALBUM_VIEWING` and redeploy
+   (links already handed out keep working for up to 2 hours).
+
+If the key may have leaked: R2 → Manage API tokens → roll or delete it, put
+the new one in Vercel and redeploy. Files waiting to be deleted stay queued
+(`private.event_media_deletions`) until the key works again. To see the
+queue:
+
+```sql
+select count(*) as waiting, max(attempts) as most_attempts, min(queued_at) as oldest
+  from private.event_media_deletions;
+```
+
+A photo report's copy is at `GET /api/admin/reports/{reportId}/photo`
+(admins); a photo reported as involving a child has none. Handle those per
+the child-safety process: remove the photo (`POST
+/api/events/{eventId}/album/{photoId}/remove`) once it's been seen in the
+admin's album view, and escalate as that process says.
+
 ### Account invites (optional)
 
 Admins invite people who asked to join, as an organiser or a member, from

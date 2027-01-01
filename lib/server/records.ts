@@ -1986,9 +1986,10 @@ export function toBlock(row: Row): BlockRecord {
 /**
  * Admin view of a report: display names and copies of messages, never a user
  * id or email (nor, for an event report, who made it). `extras`:
- * profileExtrasReady (profile-extras.ts).
+ * profileExtrasReady (profile-extras.ts); `album`: eventAlbumReady
+ * (event-album.ts), which needs `extras`.
  */
-export const adminReportSelect = (extras: boolean) => `
+export const adminReportSelect = (extras: boolean, album = false) => `
   select r.id, r.status, r.reason, r.details, r.created_at, r.reported_display_name,
          r.reported_user_id is not null as reported_account_exists,
          exists (select 1 from private.social_suspensions s where s.user_id = r.reported_user_id) as reported_suspended,
@@ -1997,6 +1998,7 @@ export const adminReportSelect = (extras: boolean) => `
          ${extras ? `r.event_id, r.reported_event_title, r.reported_links, r.reported_cover_sha256 is not null as has_reported_cover,
          (select json_agg(json_build_object('reason', a.reason, 'details', a.details, 'createdAt', a.created_at) order by a.id)
             from private.user_report_additions a where a.report_id = r.id) as additions,` : ""}
+         ${extras && album ? `r.album_photo_id, exists (select 1 from private.album_report_copies c where c.report_id = r.id) as has_reported_photo,` : ""}
          (select p.public_id from public.profiles p where p.user_id = r.reported_user_id) as reported_profile_id
     from private.user_reports r
     left join public.events e on e.id = r.event_id`;
@@ -2013,7 +2015,11 @@ export function toAdminReport(row: Row): AdminReport {
     reportedAccountExists: row.reported_account_exists === true,
     reportedSuspended: row.reported_suspended === true,
     eventTitle: opt(row.reported_event_title) ?? opt(row.event_title),
-    ...((row.target_type === "event" || row.target_type === "event_message") && row.event_id ? { eventId: row.event_id as string } : {}),
+    ...((row.target_type === "event" || row.target_type === "event_message" || row.target_type === "event_photo") && row.event_id
+      ? { eventId: row.event_id as string }
+      : {}),
+    ...(row.album_photo_id ? { albumPhotoId: row.album_photo_id as string } : {}),
+    ...(row.has_reported_photo === true ? { reportedPhotoUrl: `/api/admin/reports/${row.id as string}/photo` } : {}),
     messageBody: opt(row.message_body),
     // An event chat's context names each sender (`name`); a conversation's has only the two members.
     context: context.map((m) => ({ from: m.from, ...(m.name ? { name: m.name } : {}), body: m.body, sentAt: iso(m.sentAt) })),

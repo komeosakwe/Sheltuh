@@ -1,0 +1,125 @@
+import { apiFetch, type GetToken } from "./client";
+import type {
+  AdminEventAlbumPage,
+  EventAlbumAddInput,
+  EventAlbumPage,
+  EventAlbumSettings,
+  EventAlbumUpload,
+  EventAlbumUploadInput,
+  EventPhoto,
+  EventPhotoDownload,
+  EventPhotoModerationInput,
+  EventPhotoReportInput,
+  ReportReceipt,
+} from "./types";
+
+/**
+ * The event album (docs/architecture.md, "Event album"): photos in an event's
+ * chat, for its members and host. Every call needs a signed-in member;
+ * viewing and adding a verified email too. The server answers 503
+ * `event_album_off` while photos are switched off, `album_uploads_off` while
+ * only adding them is, `album_storage_unavailable` without storage, and
+ * `event_album_unavailable` before its migration: hide the album (or its add
+ * button) for those. An album the caller isn't in is always ApiError 404;
+ * 409 `album_off` while the host has switched it off.
+ *
+ * Adding a photo, three steps: createAlbumUpload (the type and exact size),
+ * PUT the file's bytes to `upload.url` with exactly `upload.headers` (no
+ * token: it's signed), then addAlbumPhoto with the upload id. 409
+ * `upload_not_received` from the last step: the PUT hadn't finished, try
+ * again; 410 `upload_gone`: start again. The server re-encodes the photo
+ * (no location or camera details survive).
+ *
+ * Links (`thumbUrl`, `fullUrl`) are signed for 1 to 2 hours and identical for
+ * every read in the same hour, so images can be cached by them; read the page
+ * again for fresh ones.
+ */
+
+const album = (eventId: string) => `/events/${encodeURIComponent(eventId)}/album`;
+const photo = (eventId: string, photoId: string) => `${album(eventId)}/${encodeURIComponent(photoId)}`;
+
+/**
+ * Photos, newest first: the newest 60 by default (with the album's summary), `after` a seq the ones added since,
+ * `before` the 60 before it. `since`: the previous answer's serverTime, for `removedSince`.
+ */
+export async function getEventAlbum(
+  eventId: string,
+  getToken: GetToken,
+  page: { after?: number; before?: number; since?: string } = {},
+  signal?: AbortSignal,
+) {
+  const token = await getToken();
+  const qs = new URLSearchParams();
+  if (page.after !== undefined) qs.set("after", String(page.after));
+  if (page.before !== undefined) qs.set("before", String(page.before));
+  if (page.since) qs.set("since", page.since);
+  const query = qs.toString();
+  return apiFetch<EventAlbumPage>(`${album(eventId)}${query ? `?${query}` : ""}`, { token, signal });
+}
+
+/** Step 1: where to PUT one photo. ApiError 403, 404, 409 `album_off` / `uploads_closed` / `album_full` / `member_full`, 413, 429. */
+export async function createAlbumUpload(eventId: string, input: EventAlbumUploadInput, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<EventAlbumUpload>(`${album(eventId)}/uploads`, { method: "POST", body: input, token });
+}
+
+/** Step 2: the file's bytes to R2 (not this API), with exactly the signed headers. Throws on a failed upload. */
+export async function putAlbumUpload(upload: EventAlbumUpload, file: Blob, signal?: AbortSignal): Promise<void> {
+  const res = await fetch(upload.url, { method: "PUT", headers: upload.headers, body: file, signal, credentials: "omit" });
+  if (!res.ok) throw new Error(`Photo upload failed (HTTP ${res.status}).`);
+}
+
+/** Step 3: adds the uploaded photo. The photo (201, or 200 for one already added). ApiError 400 `unsupported_photo`, 409, 410. */
+export async function addAlbumPhoto(eventId: string, input: EventAlbumAddInput, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<EventPhoto>(album(eventId), { method: "POST", body: input, token });
+}
+
+/** A 10-minute link that downloads the photo as `sheltuh-{event}-{n}.jpg` (navigate to it). */
+export async function getAlbumPhotoDownload(eventId: string, photoId: string, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<EventPhotoDownload>(`${photo(eventId, photoId)}/download`, { token });
+}
+
+/** Deletes the caller's own photo, for everyone. Idempotent. */
+export async function deleteAlbumPhoto(eventId: string, photoId: string, getToken: GetToken) {
+  const token = await getToken();
+  await apiFetch<void>(photo(eventId, photoId), { method: "DELETE", token });
+}
+
+/** Reports a photo. `includes_me` and `child` hide it at once. 201, or 200 adding to their open report. */
+export async function reportAlbumPhoto(input: EventPhotoReportInput, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<ReportReceipt>("/reports", { method: "POST", body: input, token });
+}
+
+/** Host or admin: hides a photo from members. */
+export async function hideAlbumPhoto(eventId: string, photoId: string, input: EventPhotoModerationInput, getToken: GetToken) {
+  const token = await getToken();
+  await apiFetch<void>(`${photo(eventId, photoId)}/hide`, { method: "POST", body: input, token });
+}
+
+/** Host or admin: shows it again. ApiError 409 `hidden_by_sheltuh` for a host. */
+export async function unhideAlbumPhoto(eventId: string, photoId: string, input: EventPhotoModerationInput, getToken: GetToken) {
+  const token = await getToken();
+  await apiFetch<void>(`${photo(eventId, photoId)}/unhide`, { method: "POST", body: input, token });
+}
+
+/** Host or admin: "Photos on". ApiError 409 `chat_locked` turning it on while Sheltüh has locked the chat. */
+export async function setEventAlbumSettings(eventId: string, enabled: boolean, getToken: GetToken) {
+  const token = await getToken();
+  return apiFetch<EventAlbumSettings>(`${album(eventId)}/settings`, { method: "PUT", body: { enabled }, token });
+}
+
+/** Admin: any event's album, hidden photos included (each read is logged). */
+export async function adminGetEventAlbum(eventId: string, getToken: GetToken, before?: number) {
+  const token = await getToken();
+  const qs = before !== undefined ? `?before=${before}` : "";
+  return apiFetch<AdminEventAlbumPage>(`/admin/events/${encodeURIComponent(eventId)}/album${qs}`, { token });
+}
+
+/** Admin: deletes a photo for good (its files too). */
+export async function adminRemoveAlbumPhoto(eventId: string, photoId: string, input: EventPhotoModerationInput, getToken: GetToken) {
+  const token = await getToken();
+  await apiFetch<void>(`${photo(eventId, photoId)}/remove`, { method: "POST", body: input, token });
+}

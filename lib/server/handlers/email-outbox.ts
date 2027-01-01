@@ -3,6 +3,7 @@ import { requireCronSecret } from "../cron-auth";
 import { pgErrorCode } from "../db";
 import type { Deps } from "../deps";
 import { drainEmailOutbox, sendTicketEmailSoon } from "../email-outbox";
+import { runEventMediaDeletions } from "../event-media-deletions";
 import { QUEUE_WAITING_SALES } from "../host-sales";
 import { HttpError, okPrivate, tooManyRequests, windowSeconds } from "../http";
 import { CRON_MONITORS, reportEmailQueueOverdue, withCronMonitor, type EmailQueueOverdue } from "../monitoring";
@@ -188,7 +189,8 @@ async function queueHostSaleEmails(deps: Deps): Promise<void> {
  * the after-response attempt didn't finish), then records the run for
  * GET /api/admin/emails/health, reports to error tracking if jobs are still
  * overdue (checkEmailQueueOverdue), then rebuilds the trending snapshot
- * (refreshTrendingAfterDrain). Returns the email counts only. Called by Vercel
+ * (refreshTrendingAfterDrain) and works the album's deletion queue
+ * (runEventMediaDeletions). Returns the email counts only. Called by Vercel
  * Cron every 5 minutes (vercel.json), inside a Sentry Crons check-in
  * (CRON_MONITORS.emailOutbox: a missed, failed or overlong run is noticed).
  *
@@ -222,6 +224,8 @@ export const runEmailOutboxCron: Handler = async (req, _params, deps) => {
       if (overdue) await reportEmailQueueOverdue(overdue, deps.defer);
     }
     await refreshTrendingAfterDrain(deps);
+    // Last: the album's files still to delete from R2 (never fails the run).
+    await runEventMediaDeletions(deps);
     return okPrivate(summary);
   });
 };

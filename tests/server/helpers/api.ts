@@ -9,11 +9,13 @@ import type { Deps } from "@/lib/server/deps";
 import { PRO_PRICE_CENTS } from "@/lib/plans";
 import type { EmailMessage } from "@/lib/server/email";
 import type { MailDomainAnswer } from "@/lib/server/mail-domain";
+import type { ObjectStorage } from "@/lib/server/object-storage";
 import { PlacesUnavailableError, type GooglePlace, type PlaceSuggestion, type Places } from "@/lib/server/places";
 import type { SalesClaude } from "@/lib/server/sales-claude";
 import type { SalesMail } from "@/lib/server/sales-mail";
 import type { AppleWalletConfig, GoogleWalletConfig } from "@/lib/server/wallet/config";
 import { runHandler, type Handler } from "@/lib/server/route";
+import { FakeR2 } from "./fake-r2";
 
 export const WEBHOOK_SECRET = "whsec_test_secret";
 export const CRON_SECRET = "cron-test-secret";
@@ -682,6 +684,10 @@ export class TestApi {
   proBilling: { priceId: string } | undefined;
   /** Event clips' Storage; undefined to simulate SUPABASE_CLIP_STORAGE_KEY being unset. */
   clipStorage: FakeClipStorage | undefined = new FakeClipStorage();
+  /** The event album's R2 bucket (in memory, behind the real client). */
+  readonly r2 = new FakeR2();
+  /** The album's storage as Deps reports it; undefined to simulate the R2_* variables unset. */
+  albumStorage: ObjectStorage | undefined = this.r2.storage;
   /** Supabase Auth's admin API for invites; undefined to simulate SUPABASE_ADMIN_INVITE_KEY being unset. */
   authAdmin: FakeAuthAdmin | undefined;
   /** ADMIN_NOTIFY_EMAILS as Deps reports it (parsed); empty to simulate it unset. */
@@ -771,6 +777,7 @@ export class TestApi {
       ticketHoldsOff: () => this.ticketHoldsOff,
       proBilling: () => this.proBilling,
       clipStorage: () => this.clipStorage,
+      albumStorage: () => this.albumStorage,
       authAdmin: () => this.authAdmin,
       adminNotifyEmails: () => this.adminNotifyEmails,
       opsAlertEmail: () => this.opsAlertEmail,

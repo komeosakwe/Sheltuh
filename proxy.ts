@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { ingestTarget, resolveAnalyticsConfig } from "@/lib/analytics-config";
+import { albumStorageSource } from "@/lib/album-storage-source";
 import { contentSecurityPolicy, cspAreaFor, cspHeaderName } from "@/lib/csp";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
@@ -54,6 +55,7 @@ export function proxy(request: NextRequest) {
     supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
     sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
     siteUrl: process.env.NEXT_PUBLIC_SITE_URL,
+    albumStorageSource: albumStorageSource(process.env),
     isDev: process.env.NODE_ENV === "development",
     secure: protocol === "https:",
   });

@@ -571,6 +571,22 @@ select version, file, coalesce(applied, false) as applied,
       and exists (select 1 from pg_trigger where tgname = 'event_chat_messages_removed' and not tgisinternal)
       and exists (select 1 from pg_trigger where tgname = 'profiles_end_event_chats' and not tgisinternal)),
     ('20270107000100', 'retention_jobs_event_media',
-      exists (select 1 from fn where proname = 'retention_jobs' and prosrc like '%purge-event-media%'))
+      exists (select 1 from fn where proname = 'retention_jobs' and prosrc like '%purge-event-media%')),
+    ('20270108000000', 'event_album',
+      to_regclass('private.event_photo_uploads') is not null
+      and to_regclass('private.event_photos') is not null
+      and to_regclass('private.event_photo_removals') is not null
+      and to_regclass('private.event_media_deletions') is not null
+      and to_regclass('private.album_report_copies') is not null
+      and to_regclass('private.user_reports_open_album_photo_key') is not null
+      and exists (select 1 from col where attrelid = to_regclass('private.user_reports') and attname = 'album_photo_id')
+      and exists (select 1 from col where attrelid = to_regclass('private.event_chats') and attname = 'album_enabled')
+      and exists (select 1 from col where attrelid = to_regclass('private.event_chat_moderation_log') and attname = 'photo_id')
+      and exists (select 1 from fn where proname = 'claim_event_photo_upload')
+      and exists (select 1 from fn where proname = 'add_event_photo')
+      and exists (select 1 from fn where proname = 'file_event_photo_report')
+      and exists (select 1 from fn where proname = 'purge_event_media' and prosrc like '%event_photos%')
+      and exists (select 1 from pg_trigger where tgname = 'event_photos_removed' and not tgisinternal)
+      and exists (select 1 from pg_trigger where tgname = 'event_photos_cap' and not tgisinternal))
   ) as m(version, file, applied)
  order by version;

@@ -582,7 +582,7 @@ describe("cron route", () => {
 });
 
 describe("cron route, called every 5 minutes", () => {
-  it("with nothing due, answers with zeros in eight queries, sends nothing and touches no job", async () => {
+  it("with nothing due, answers with zeros in nine queries (ten the first time), sends nothing and touches no job", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     api.sendEmail.mockRejectedValueOnce(new Error("down"));
     await paidOrder("fan@example.com", { runDeferred: true }); // a retry, not due for a minute
@@ -611,8 +611,9 @@ describe("cron route, called every 5 minutes", () => {
       // (private.queue_host_sale_emails, twice: paid sales first), one "anything due?" probe
       // (anyEmailJobDue: no claim is attempted when it says no, and no overdue check either), recording the run and
       // the trending refresh that rides on this cron (refreshTrending: the payouts job took trending's slot in
-      // vercel.json).
-      expect(queries).toBe(8);
+      // vercel.json), then the event album's deletion queue (runEventMediaDeletions: one lease of due rows, after a
+      // check the album's migration is applied, made once per database).
+      expect(queries).toBe(run === 0 ? 10 : 9);
     }
     expect(counting.sendEmail).not.toHaveBeenCalled();
     expect(await stored()).toEqual(before);

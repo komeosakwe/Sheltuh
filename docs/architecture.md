@@ -4499,6 +4499,139 @@ events they host; reports keep their copies.
 - **Polling, not realtime.** Up to the poll interval of delay; acceptable for
   slice 1 and cheap on the database (one indexed statement per poll).
 
+## Event album
+
+Slice 2 of event chat: photos in an event's chat, for its members and host
+(`lib/server/handlers/event-album.ts`, `lib/server/event-album.ts`,
+`lib/server/album-image.ts`, `lib/server/object-storage.ts` over
+`lib/server/sigv4.ts`, `lib/server/event-media-deletions.ts`,
+`lib/event-album-rules.ts`, `lib/event-album-flag.ts`,
+`supabase/migrations/20270108000000_event_album.sql`). No UI yet; clients
+are `lib/api/event-album.ts` and `mobile/src/api/event-album.ts`.
+
+**Switches.** `NEXT_PUBLIC_EVENT_ALBUM_VIEWING=1` serves photos (off: every
+member route answers 503 `event_album_off`, and the chat's state carries no
+`album`); `NEXT_PUBLIC_EVENT_ALBUM=1` lets members add them (off: 503
+`album_uploads_off`). Both off by default. Without the `R2_*` variables
+every route that needs storage answers 503 `album_storage_unavailable`;
+before the migration every album route (and photo reports) answers 503
+`event_album_unavailable`. Hiding, removing, reports, deleting your own
+photo, the host's switch and the admin's view don't depend on the flags.
+
+**Who.** The album's members are the chat's: joined, not left, holding a
+ticket (the host without one, once in the chat), not suspended, a verified
+email. Anyone else gets the same 404 as for an event that doesn't exist.
+Joining is still the chat's (so an event whose chat is off has no album;
+members already in keep it). The host's "Photos on"
+(`PUT /events/{id}/album/settings`, `event_chats.album_enabled`, on by
+default: `EVENT_ALBUM_ON_BY_DEFAULT`): off, members can neither see nor add
+photos (409 `album_off`), the host still sees them. An admin's chat lock
+stops uploads (viewing continues) and the host can't switch photos on
+(409 `chat_locked`).
+
+**When and how many.** Photos can be added from
+`EVENT_ALBUM_UPLOADS_OPEN_BEFORE_START_HOURS` (1) before the start until
+`EVENT_ALBUM_UPLOADS_CLOSE_AFTER_END_HOURS` (72) after the end, and are
+deleted with the chat `EVENT_MEDIA_KEEP_DAYS` (90) after the end. 30 per
+member per event and 1,000 per event, in the database too (trigger
+`event_photos_cap`, under the chat row's lock). 40 uploads a day per member
+(asks and adds counted separately), 10,000 a day across the platform (503
+`album_busy`), 300 album reads per 10 minutes.
+
+**Adding a photo.** Three steps, so the bytes never pass through Vercel on
+the way in:
+
+1. `POST …/album/uploads {contentType, sizeBytes}` records an upload id and
+   returns a URL presigned for one `PUT` of that type and exact size
+   (`content-type` and `content-length` are signed), for 15 minutes, to
+   `staged/{eventId}/{callerId}/{uploadId}`. The key is built from the path,
+   the token and a fresh id, never from the client.
+2. The phone or browser PUTs the file to R2.
+3. `POST …/album {uploadId, caption?}` claims the upload (once; within an
+   hour of asking; then 410 `upload_gone`), fetches it capped at the signed
+   size, and re-encodes it (`lib/server/album-image.ts`): JPEG, PNG or WebP
+   by its own bytes (HEIC, GIF and animated images refused with their own
+   messages), at most 24 megapixels, 10 seconds a step, orientation applied,
+   flattened, sRGB, fitted inside 2048 px as `full.jpg` (≤ 1.5 MB) and
+   480 px as `thumb.webp` (≤ 64 KB). Nothing of the upload but its pixels
+   survives: no EXIF, GPS, camera, ICC or XMP. Both are written to
+   `p/{eventId}/{photoId}/` (the photo's id is the upload's), then
+   `private.add_event_photo` checks everything again under the chat row's
+   lock and numbers it (`seq`). The staged file is deleted after the
+   response, and R2's lifecycle rule deletes any left after a day. No
+   original is ever kept. A retry of the same upload, or the same image
+   again from the same member (by `full.jpg`'s SHA-256), is the photo
+   already there (200). Storage failing mid-way gives the claim back (503),
+   so the same upload can be added again; a refused file keeps it used.
+
+**Viewing.** `GET …/album?after|before&since`, newest first, 60 a page, in
+one statement (allowance, membership, page, removals), with the album's
+summary on the newest page. Each photo carries presigned GET links to its
+thumbnail and JPEG, signed at the start of the hour
+(`EVENT_ALBUM_URL_WINDOW_SECONDS`) for 2 hours, so every read in an hour
+returns the same URLs and images cache; a hidden or deleted photo's links
+keep working for at most 2 hours (accepted; the files go once deleted).
+`GET …/album/{photoId}/download` answers a 10-minute link (JSON, not a
+redirect: a browser's navigation can't carry the token) that downloads as
+`sheltuh-{event slug}-{n}.jpg`. Blocks hide photos both ways (not from
+the host), suspended members' photos are hidden, hidden photos show only to
+the host (marked) and admins; removals come back in `removedSince` for 2
+days, as the chat's. The chat's state carries `album` (times, counts,
+`canUpload`).
+
+**Moderation.** The host hides and shows photos (`…/hide`, `…/unhide`,
+sharing the chat's 120 moderation changes an hour); a host can't show one
+Sheltüh hid (409 `hidden_by_sheltuh`). Members delete their own (`DELETE`,
+204, not while an admin or reports hid it). Admins read any album
+(`GET /admin/events/{id}/album`, logged as `album_admin_read`) and remove a
+photo for good (`…/remove`). Logged in `event_chat_moderation_log`
+(`photo_id`).
+
+**Reports.** `POST /reports {albumPhotoId, reason, details?}` with
+`EVENT_PHOTO_REPORT_REASONS` (`includes_me`, `child`, `nudity`,
+`harassment`, `spam`, `other`), from someone who is or was in the chat; one
+open report per reporter and photo. `includes_me` and `child` hide the
+photo at once (new or added to an open report), from a reporter in the chat
+now with a ticket and not suspended, the host's photos too; otherwise 3
+members (`EVENT_ALBUM_AUTO_HIDE_REPORTERS`) hide it as they hide a message
+(never the host's own). The report keeps the caption and display name; after
+the response a 1280 px WebP copy (≤ 512 KB) is saved in
+`private.album_report_copies` (`GET /admin/reports/{id}/photo`) by
+`private.save_album_report_copy`, which checks again under the photo's row
+lock. No copy is ever kept of a photo anyone reported as involving a child:
+none is made, and a `child` report deletes any other report's copy (it takes
+the same lock first, so a copy being saved at that moment waits and is then
+refused). The admin queue labels them "Event photo".
+
+**Deleting files.** Whatever deletes a photo row (its author, an admin, the
+profile, the account, the daily purge) queues its two files in
+`private.event_media_deletions` (trigger `event_photos_removed`). The
+5-minute email cron drains it last (`runEventMediaDeletions`: leases a
+batch with `skip locked`, R2 `DeleteObjects`, failures back off to once a
+day; never fails the run), and a deletion someone asked for drains one batch
+straight after the response.
+
+**Storage.** One private R2 bucket. Requests are signed with SigV4 by
+`lib/server/sigv4.ts` (no SDK; tested against AWS's published vectors),
+path-style on `https://{account}.r2.cloudflarestorage.com/{bucket}/`,
+redirects refused, nothing logged but the operation and status. The CSP
+(`lib/csp.ts`) allows that bucket path in `img-src` and `connect-src` when
+`R2_ACCOUNT_ID` and `R2_BUCKET` are set. Presigned URLs only work on R2's S3
+host, not on a custom domain, so there's no public host.
+
+### Accepted risks (event album)
+
+- **Links outlive a hide by up to 2 hours.** The price of stable, cacheable
+  links; a removal deletes the files within minutes, which ends them.
+- **Dedupe is per member.** The same image from two members is two photos,
+  so the check can't reveal to one member what another added (or a blocked
+  member's photos).
+- **Content-Length on R2.** The size is signed into the upload URL and the
+  server refuses anything larger than it was told when fetching it; whether
+  R2 itself rejects a mismatched PUT hasn't been checked against R2.
+- **No album without a chat.** Joining is the chat's; an album can't be used
+  while its event's chat is off for new joiners.
+
 ## Member photos
 
 Up to 6 photos on a member profile, beside the profile photo (owner

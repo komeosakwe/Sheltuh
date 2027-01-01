@@ -96,6 +96,18 @@ export type {
   EventChatSender,
   EventChatSettings,
   EventChatState,
+  EventAlbumAddInput,
+  EventAlbumPage,
+  EventAlbumSettings,
+  EventAlbumSummary,
+  EventAlbumUpload,
+  EventAlbumUploadInput,
+  EventPhoto,
+  EventPhotoDownload,
+  EventPhotoModerationInput,
+  EventPhotoReportInput,
+  EventPhotoUploader,
+  PhotoReportReason,
   ReportInput,
   ReportReason,
   ReportReceipt,
@@ -116,7 +128,7 @@ export type {
   TicketTransferErrorCode,
   TicketTransferInput,
 } from "@/lib/api/types";
-export { EVENT_REPORT_REASONS } from "@/lib/api/types";
+export { EVENT_PHOTO_REPORT_REASONS, EVENT_REPORT_REASONS } from "@/lib/api/types";
 export { MAX_MEMBER_INTERESTS, MAX_PROFILE_LINKS, MEMBER_INTERESTS, type MemberInterest } from "@/lib/member-profile-extras";
 export type { ListPublicEventsParams, PublicEvent, PublicTicketType } from "@/lib/api/public-events";
 export { parseTicketCode, ticketQrPayload, TICKET_CODE_PATTERN, TICKET_QR_PREFIX } from "@/lib/ticket-code";
@@ -439,6 +451,21 @@ export {
   eventChatTimes,
   type EventChatPhase,
 } from "@/lib/event-chat-rules";
+// Event album (src/api/event-album.ts): its timing, caps and sizes, as the API applies them.
+export {
+  EVENT_ALBUM_CAPTION_MAX_LENGTH,
+  EVENT_ALBUM_EVENT_PHOTO_CAP,
+  EVENT_ALBUM_FULL_SIDE,
+  EVENT_ALBUM_MAX_UPLOAD_BYTES,
+  EVENT_ALBUM_MEMBER_PHOTO_CAP,
+  EVENT_ALBUM_PAGE_SIZE,
+  EVENT_ALBUM_THUMB_SIDE,
+  EVENT_ALBUM_UPLOAD_TYPES,
+  EVENT_ALBUM_UPLOADS_CLOSE_AFTER_END_HOURS,
+  EVENT_ALBUM_UPLOADS_OPEN_BEFORE_START_HOURS,
+  eventAlbumTimes,
+  type EventAlbumUploadType,
+} from "@/lib/event-album-rules";
 // Event chat's feed and view rules (src/fan/chat): the polling and sending engine (the app's thin adapter is
 // src/fan/chat/useEventChat.ts), the list's rows, the closed bar's reasons and words, and how a host's text links.
 export {
