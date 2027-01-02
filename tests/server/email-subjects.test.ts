@@ -5,7 +5,7 @@ import { mailOptions, subjectLine } from "@/lib/server/email";
 import { buildEventReminderEmail } from "@/lib/server/event-reminder-email";
 import { buildFollowerNewEventsEmail } from "@/lib/server/follower-email";
 import { buildFreeConfirmationEmail } from "@/lib/server/free-confirmation-email";
-import { buildHolderMessageEmail } from "@/lib/server/holder-message-email";
+import { buildHolderMessageEmail, holderFirstName } from "@/lib/server/holder-message-email";
 import { buildHostSaleEmail } from "@/lib/server/host-sale-email";
 import { buildInviteEmail } from "@/lib/server/invite-email";
 import { buildMemberWelcomeEmail, buildOrganiserNextStepsEmail, buildOrganiserWelcomeEmail } from "@/lib/server/onboarding-email";
@@ -252,14 +252,23 @@ describe("organiser-supplied names in the reminder and the holder message", () =
     expect(clean(text)).toContain(CLEAN_NAME);
   });
 
-  it("the holder message's title line, its report link and its stop label carry the cleaned name", () => {
+  it("the holder message's title line, the host's name, its report link and its stop label carry the cleaned text", () => {
     const { text } = messages.message();
-    // Figma 578:12167: the eyebrow names the organiser, the heading the event.
-    expect(text.split("\n")[0]).toBe(`Message from ${CLEAN_NAME}`);
-    expect(text.split("\n")[1]).toBe(`An update about ${CLEAN_TITLE}.`);
+    // The design: the event's title first, the host's name on a line of its own.
+    expect(text.split("\n")[0]).toBe(CLEAN_TITLE);
+    expect(text).toContain(`\n${CLEAN_NAME}\n`);
     expect(text).toContain(`Stop messages from ${CLEAN_NAME}: `);
-    // The host's page is the "About {host}" link (no Reply-To: docs/architecture.md; replies don't reach the host).
-    expect(text).toContain(`About ${CLEAN_NAME}: `);
+    expect(text).toContain(`part of ${CLEAN_TITLE} on Sheltüh.`);
+  });
+
+  it("the buyer's first name for '[First name]' is cleaned too: its first word, no control, invisible or bidi characters, no link", () => {
+    expect(holderFirstName("  Sam\u202E Smith ")).toBe("Sam");
+    // A hidden character becomes a space, so the first word ends there.
+    expect(holderFirstName("Sa\u200Bm Smith")).toBe("Sa");
+    expect(holderFirstName("“Sam”, Smith")).toBe("Sam");
+    expect(holderFirstName("D'Arcy Lee")).toBe("D'Arcy");
+    expect(holderFirstName("x".repeat(60))).toBe("x".repeat(40));
+    for (const none of [null, undefined, "", "   ", "!!!", "evil.com Smith", "a@b.co"]) expect(holderFirstName(none)).toBeNull();
   });
 
   it("the reminder's heading and title line carry the cleaned title", () => {

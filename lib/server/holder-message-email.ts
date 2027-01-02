@@ -1,42 +1,34 @@
 import { SUPPORT_EMAIL } from "@/lib/contact";
+import { containsEmailAddress, containsWebAddress } from "@/lib/contact-detail";
 import { organiserPageLink } from "@/lib/event-url";
+import { zoneSuffix } from "@/lib/format";
+import { personaliseHolderText } from "@/lib/holder-message-rules";
+import { cachedDateTimeFormat, PLATFORM_TIME_ZONE } from "@/lib/time-zones";
 import { subjectLine, type EmailMessage } from "./email";
 import { escapeHtml } from "./email-layout";
-import {
-  type KitButton,
-  kitButtons,
-  kitDetails,
-  kitFooter,
-  kitFooterText,
-  kitEventSummary,
-  kitHelpText,
-  kitLink,
-  kitOrganiserMessage,
-  kitPage,
-  kitStack,
-  kitText,
-} from "./email-kit";
-import { ticketWordmarkImage } from "./email-ticket-layout";
+import { KIT, kitCopy, kitFooter, kitFooterText, kitHelpText, kitLink, kitMono, kitP, kitPage, kitSans, kitStack } from "./email-kit";
+import { SANS, ticketWordmarkImage } from "./email-ticket-layout";
 import { eventPublicLink } from "./share-email";
-import { emailDayTime, emailSummaryCard, ticketDetails, ticketPageLink } from "./ticket-email";
+import { eventImageEmailUrl, eventImageFocus, ticketAddressLine } from "./ticket-email";
 import type { EventRecord } from "./types";
 
 /**
  * An organiser's message to the people holding tickets for their event
- * (docs/architecture.md, "Messages to ticket holders"). Sheltüh sends it from
- * its own address with no Reply-To (a reply would hand the organiser the
- * buyer's address); the footer says who it is from and why the reader got it,
- * links the organiser's page and offers a way to report it and a way to stop
- * this organiser's messages (a "Stop messages from {organiser}" link, plus
- * List-Unsubscribe and List-Unsubscribe-Post headers). The text is the
- * organiser's, shown as escaped plain text in a labelled block; there is no
- * marketing, and it is sent as an automatic message (`Auto-Submitted`).
- * It shows the event card, the host's initial,
- * name and "Message from the host · {sent}", their words, who it went
- * to, "View event" (and "View order"), "About {host} · Report this message ·
- * Stop messages from {host}", the When / Where panel and the quiet footer,
- * which says replies don't reach the host. The host's subject is the email's
- * subject and preheader.
+ * (docs/architecture.md, "Messages to ticket holders"), to the owner's Jan 2027
+ * design: the event row (a small photo, the title, "Dec 13, 12:00 PM · venue,
+ * address" and an arrow to the event page) over a hairline; the host's tile
+ * (their photo, or their initial) and name; their words; an orange "View
+ * event" button; why the reader got it ("…part of {event} on Sheltüh. To
+ * contact the host, reply to this email."); then "Report this message" and
+ * "Stop messages from {host}" in the shared footer.
+ *
+ * The text is the organiser's plain text, escaped. "[First name]" in the
+ * subject or the message becomes the reader's first name (`firstName`, from
+ * their order's buyer name), or "there". Sheltüh sends it from its own
+ * address; replies go to the host's own confirmed account address
+ * (`replyTo`), and the email promises replies only when there is one. Every
+ * copy carries the stop link and the List-Unsubscribe / List-Unsubscribe-Post
+ * headers; it is sent as an automatic message (`Auto-Submitted`).
  */
 
 /** The report link: a mailto to support naming the message (its id reveals nothing about the reader). */
@@ -55,6 +47,21 @@ export function holderMessageOneClickUrl(siteUrl: string, token: string): string
   return `${siteUrl}/api/holder-messages/stop?token=${encodeURIComponent(token)}`;
 }
 
+/** The longest first name used (code points); a longer first word is cut. */
+const FIRST_NAME_MAX = 40;
+
+/**
+ * The first name for "[First name]", from an order's buyer name: its first word, cleaned as other supplied text is
+ * (subjectLine: no control, invisible or bidi characters), without punctuation around it, at most 40 characters.
+ * Null when there's nothing usable (no name, or one that reads as a link or an address), so the reader gets "there".
+ */
+export function holderFirstName(buyerName: string | null | undefined): string | null {
+  const word = subjectLine(buyerName ?? "").split(/\s+/)[0] ?? "";
+  const bare = [...word.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, "")].slice(0, FIRST_NAME_MAX).join("");
+  if (!bare || containsWebAddress(bare) || containsEmailAddress(bare)) return null;
+  return bare;
+}
+
 /** The message's paragraphs: split on blank lines, each keeping its own line breaks. */
 function paragraphsOf(body: string): string[] {
   return body
@@ -63,6 +70,51 @@ function paragraphsOf(body: string): string[] {
     .map((para) => para.replace(/^\n+|\n+$/g, ""))
     .filter((para) => para.trim() !== "");
 }
+
+/** "Dec 13, 12:00 PM" in the event's zone, as the design shows it, with "Perth time" and the like outside Melbourne's clock. */
+export function holderMessageWhen(event: Pick<EventRecord, "startsAt" | "timeZone" | "state">): string {
+  if (Number.isNaN(Date.parse(event.startsAt))) return "";
+  const timeZone = event.timeZone ?? PLATFORM_TIME_ZONE;
+  const at = new Date(event.startsAt);
+  const day = cachedDateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(at);
+  const clock = cachedDateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", hour12: true }).format(at);
+  return `${day}, ${clock}${zoneSuffix(event.timeZone, event.state, event.startsAt)}`;
+}
+
+/** "Artful Yoga Gallery, 1 Vale St, St Kilda": the venue, then its address (without the state), cleaned. */
+export function holderMessageWhere(event: Pick<EventRecord, "venueName" | "venueAddress" | "suburb" | "state">): string {
+  const venue = subjectLine(event.venueName ?? "");
+  const address = subjectLine(ticketAddressLine(event)).replace(/,? (?:NSW|VIC|QLD|SA|WA|TAS|NT|ACT|OT)$/, "");
+  return [venue, address && address !== venue ? address : ""].filter(Boolean).join(", ");
+}
+
+/** The site's orange for small text (app/globals.css --signal-text): 4.8:1 on white. */
+const ORANGE_TEXT = "#d03e00";
+
+const TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
+
+/** The photo crops, only where `object-fit` works (in a `<style>` of its own: Gmail drops a block with a rule it doesn't know). */
+const CROP_CSS = `<style>@supports (object-fit:cover){.khm{height:64px!important;object-fit:cover!important}.kha{height:36px!important;object-fit:cover!important}\n}</style>`;
+
+/** A square photo, `size` px, radius 10, cropped where the client can. Decorative (`alt=""`): the text beside it says what it is. */
+function squarePhoto(src: string, size: number, cls: string, focus: string | null = null): string {
+  return (
+    `<div style="width:${size}px;height:${size}px;max-height:${size}px;overflow:hidden;border-radius:10px">` +
+    `<img class="${cls}" src="${escapeHtml(src)}" width="${size}" alt="" style="display:block;border:0;width:${size}px;height:auto;border-radius:10px${focus ? `;object-position:${focus}` : ""}"></div>`
+  );
+}
+
+/** The orange "View event" button: black Bold 16 on #FF4800 (6.2:1), radius 10. */
+function viewEventButton(href: string): string {
+  const pad = "14px 24px";
+  return (
+    `<table ${TABLE}><tr><td align="center" bgcolor="${KIT.orange}" style="background-color:${KIT.orange};border-radius:10px;mso-padding-alt:${pad}">` +
+    `<a href="${escapeHtml(href)}" style="display:inline-block;padding:${pad};font-family:${SANS};font-size:16px;line-height:20px;font-weight:700;color:${KIT.black};text-decoration:none;border-radius:10px">View event</a>` +
+    `</td></tr></table>`
+  );
+}
+
+const HAIRLINE = `<table ${TABLE} width="100%"><tr><td height="1" bgcolor="${KIT.line}" style="height:1px;background-color:${KIT.line};font-size:1px;line-height:1px">&nbsp;</td></tr></table>`;
 
 export function buildHolderMessageEmail(input: {
   to: string;
@@ -77,87 +129,109 @@ export function buildHolderMessageEmail(input: {
   siteUrl: string;
   /** The recipient's stop token (32 random bytes, base64url): only its hash is stored. */
   stopToken: string;
-  /** The event, for its summary card and detail rows (left out: neither). */
+  /** The event, for its photo, date, venue, link and the host's photo (left out, or not published: the title alone). */
   event?: EventRecord;
-  /** The reader's order, for "View order" (left out: no button). */
-  orderId?: string;
-  /** When the organiser sent it, for "From … · 13 Nov, 4:10 pm". */
-  sentAt?: string;
+  /** The reader's first name for "[First name]" (holderFirstName); null or absent: "there". */
+  firstName?: string | null;
+  /** The host's confirmed account address: the Reply-To, and the footer says replies reach them. Absent: neither. */
+  replyTo?: string;
 }): EmailMessage {
-  const { to, messageId, organiserId, subject: topic, body, siteUrl } = input;
+  const { to, messageId, organiserId, siteUrl } = input;
   // The event title and the organiser's name are organiser-supplied: control, invisible and bidi characters
   // become a space and line breaks go, so neither can hide, reorder or bend what the reader sees.
   const eventTitle = subjectLine(input.eventTitle);
   const organiserName = subjectLine(input.organiserName);
+  const firstName = input.firstName ?? null;
+  const topic = personaliseHolderText(input.subject, firstName);
+  const body = personaliseHolderText(input.body, firstName);
+  const subject = subjectLine(`${eventTitle}: ${topic}`);
   // The stop link: a page with a button (nothing changes on opening it), and the same endpoint for a mail client's one-click.
   const stopLink = holderMessageStopLink(siteUrl, input.stopToken);
   const stopLabel = `Stop messages from ${organiserName}`;
-  const subject = subjectLine(`${eventTitle}: ${topic}`);
   const organiserLink = organiserPageLink(siteUrl, organiserId, input.organiserSlug);
   const reportLink = holderMessageReportLink(messageId, organiserName);
-  const eyebrow = `Message from ${organiserName}`;
-  const heading = `An update about ${eventTitle}.`;
   const event = input.event && input.event.status === "published" ? input.event : null;
-  const sentAt = input.sentAt && !Number.isNaN(Date.parse(input.sentAt)) ? emailDayTime(input.sentAt, event ?? {}) : "";
-  // The line under the host's name: "Message from the host · Fri 11 Dec, 4:10 pm".
-  const meta = sentAt ? `Message from the host · ${sentAt}` : "Message from the host";
-  const paragraphs = paragraphsOf(body);
-  const card = event ? emailSummaryCard(event, siteUrl, { heading: true }) : null;
-  const details = event ? ticketDetails(event, siteUrl) : { rows: [], text: [] };
   const eventLink = event?.slug ? eventPublicLink(siteUrl, event.slug) : null;
-  // No Reply-To, by design (docs/architecture.md, "Messages to ticket holders"): a reply would hand the host the
-  // reader's address, so the email says replies don't reach them and links their page ("About {host}").
-  const sentTo = `Sent to everyone with a ticket to ${eventTitle}.`;
-  const buttons: KitButton[] = [
-    ...(eventLink ? [{ label: "View event", href: eventLink, kind: "primary" as const }] : []),
-    ...(input.orderId ? [{ label: "View order", href: ticketPageLink(siteUrl, input.orderId), kind: eventLink ? ("secondary" as const) : ("primary" as const) }] : []),
-  ];
-  const aboutLabel = `About ${organiserName}`;
-  const reason = `Sheltüh sent this for ${organiserName}. You’re getting it because you have tickets for ${eventTitle} on Sheltüh. Replies don’t reach the host.`;
-  const footer = { siteUrl, tone: "customer" as const, reason };
+  const detailLine = event ? [holderMessageWhen(event), holderMessageWhere(event)].filter(Boolean).join(" · ") : "";
+  const photo = event ? eventImageEmailUrl(siteUrl, event.imageUrl) : null;
+  const hostPhoto = event ? eventImageEmailUrl(siteUrl, event.organiserLogoThumbUrl) : null;
+  const replyLine = input.replyTo ? " To contact the host, reply to this email." : "";
   const actionLinks = [
-    { label: aboutLabel, href: organiserLink },
     { label: "Report this message", href: reportLink },
     { label: stopLabel, href: stopLink },
   ];
+
+  // 1. The event: photo, title and "Dec 13, 12:00 PM · venue, address", the arrow on the right; a hairline under it.
+  const eventRow =
+    `<table ${TABLE} width="100%"><tr>` +
+    (photo && event
+      ? `<td width="64" valign="middle" style="width:64px;padding:0 14px 0 0">${squarePhoto(photo, 64, "khm", eventImageFocus(event))}</td>`
+      : "") +
+    `<td valign="middle"><h1 style="margin:0;${kitSans(18, 1.3)}">${escapeHtml(eventTitle)}</h1>` +
+    (detailLine ? kitP(escapeHtml(detailLine), `${kitMono(13, 1.45)};padding-top:4px`) : "") +
+    `</td>` +
+    (eventLink
+      ? `<td width="28" align="right" valign="middle" style="width:28px;padding:0 0 0 12px">` +
+        `<a href="${escapeHtml(eventLink)}" title="View event" aria-label="View event" style="font-family:${SANS};font-size:22px;line-height:22px;font-weight:400;color:${KIT.black};text-decoration:none">&#8599;</a></td>`
+      : "") +
+    `</tr></table>`;
+
+  // 2. The host: their photo or initial in a 36px tile (radius 10), and their name, linked to their page.
+  const initial = ([...organiserName.trim()][0] ?? "?").toUpperCase();
+  const hostTile = hostPhoto
+    ? squarePhoto(hostPhoto, 36, "kha")
+    : `<table ${TABLE}><tr><td width="36" height="36" align="center" valign="middle" bgcolor="${KIT.black}" style="width:36px;height:36px;background-color:${KIT.black};border-radius:10px;text-align:center;${kitSans(16, 1.2, KIT.white)}">${escapeHtml(initial)}</td></tr></table>`;
+  const hostRow =
+    `<table ${TABLE}><tr>` +
+    `<td width="36" valign="middle" style="width:36px;padding:0 12px 0 0">${hostTile}</td>` +
+    `<td valign="middle">${kitP(`<a href="${escapeHtml(organiserLink)}" style="color:${KIT.black};text-decoration:none">${escapeHtml(organiserName)}</a>`, kitSans(17, 1.3))}</td>` +
+    `</tr></table>`;
+
+  // 3. Their words: escaped plain text, their line breaks kept.
+  const message = kitStack(paragraphsOf(body).map((para) => kitP(escapeHtml(para).replace(/\n/g, "<br>"), kitCopy(16, 1.55))), 16);
+
+  // 5. Why they got it: the event linked in orange (the design's; the site's darker orange for small text, 4.8:1,
+  // since #FF4800 is 3.4:1: docs/design/brand-guidelines.md), and the reply line only when replies reach the host.
+  const titleHtml = eventLink ? kitLink(eventLink, escapeHtml(eventTitle), ORANGE_TEXT) : escapeHtml(eventTitle);
+  const reason = kitP(`You received this email because you are part of ${titleHtml} on Sheltüh.${escapeHtml(replyLine)}`, kitCopy(13, 1.55, KIT.muted));
 
   const html = kitPage({
     title: subject,
     preheader: topic,
     siteUrl,
     tone: "customer",
-    body: kitStack([
-      // The event card first (its title is the heading), then the host's message.
-      card?.html ?? kitEventSummary({ siteUrl, title: eventTitle, dateLine: "", venueLine: "", imageUrl: null, heading: true }),
-      // The host's own words, escaped plain text, their line breaks kept.
-      kitStack([kitOrganiserMessage({ name: organiserName, meta, paragraphs }), kitText(escapeHtml(sentTo), { muted: true })], 24),
-      { before: 22, html: kitButtons(siteUrl, buttons) },
-      { before: 22, html: kitText(actionLinks.map((l) => kitLink(l.href, escapeHtml(l.label))).join(" &middot; ")) },
-      details.rows.length ? kitDetails(siteUrl, details.rows) : "",
-      kitFooter(footer),
-    ]),
+    head: CROP_CSS,
+    body: kitStack(
+      [
+        eventRow,
+        { before: 20, html: HAIRLINE },
+        { before: 24, html: hostRow },
+        { before: 20, html: message },
+        eventLink ? { before: 28, html: viewEventButton(eventLink) } : "",
+        { before: 36, html: reason },
+        // "Need help?", then Report and Stop under the footer's hairline in its small grey type, with the shared brand block.
+        { before: 24, html: kitFooter({ siteUrl, tone: "customer", links: actionLinks }) },
+      ],
+      0,
+    ),
   });
 
   const text = [
-    eyebrow,
-    heading,
+    eventTitle,
+    ...(detailLine ? [detailLine] : []),
     "",
-    ...(card ? [...card.text, ""] : []),
-    `${organiserName} · ${meta}`,
-    `Subject: ${topic}`,
+    organiserName,
     "",
     body,
     "",
-    sentTo,
+    ...(eventLink ? [`View event: ${eventLink}`, ""] : []),
+    `You received this email because you are part of ${eventTitle} on Sheltüh.${replyLine}`,
     "",
-    ...(eventLink ? [`View event: ${eventLink}`] : []),
-    ...(input.orderId ? [`View order: ${ticketPageLink(siteUrl, input.orderId)}`] : []),
     ...actionLinks.map((l) => `${l.label}: ${l.href}`),
-    ...(details.text.length ? ["", ...details.text] : []),
     "",
     kitHelpText("customer"),
     "",
-    kitFooterText(footer),
+    kitFooterText({ siteUrl, tone: "customer" }),
   ].join("\n");
 
   return {
@@ -166,6 +240,7 @@ export function buildHolderMessageEmail(input: {
     text,
     html,
     inlineImages: [ticketWordmarkImage()],
+    ...(input.replyTo ? { replyTo: input.replyTo } : {}),
     headers: {
       "Auto-Submitted": "auto-generated",
       "List-Unsubscribe": `<${holderMessageOneClickUrl(siteUrl, input.stopToken)}>`,

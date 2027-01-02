@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import MessageHoldersPanel from "@/components/dashboard/MessageHoldersPanel";
 import { ApiError } from "@/lib/api/client";
 import type { EventRecord, HolderMessageInput, HolderMessagesState } from "@/lib/api/types";
-import { validateHolderField } from "@/lib/holder-message-rules";
+import { personaliseHolderText, usesFirstName, validateHolderField } from "@/lib/holder-message-rules";
 
 const configured = vi.hoisted(() => ({ value: true }));
 vi.mock("@/lib/api/client", async (importOriginal) => ({
@@ -575,5 +575,64 @@ describe("MessageHoldersPanel: after sending", () => {
     tick();
     confirm();
     expect(await within(dialog()).findByRole("alert")).toHaveTextContent("Your organiser application must be approved first.");
+  });
+});
+
+describe("MessageHoldersPanel: [First name]", () => {
+  it("'Insert first name' puts the placeholder at the caret, over a selection, and leaves the caret after it", async () => {
+    getHolderMessages.mockResolvedValue(state());
+    renderPanel();
+    const box = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+    expect(box).toHaveAccessibleDescription(/Write \[First name\] and each person sees their own first name\./);
+    fireEvent.change(box, { target: { value: "Hi ! See you soon." } });
+    box.setSelectionRange(3, 3);
+    fireEvent.click(screen.getByRole("button", { name: "Insert first name" }));
+    expect(box.value).toBe("Hi [First name]! See you soon.");
+    expect(box).toHaveFocus();
+    expect(box.selectionStart).toBe(15);
+    expect(box.selectionEnd).toBe(15);
+    // Over a selection: it replaces it.
+    box.setSelectionRange(21, 24);
+    fireEvent.click(screen.getByRole("button", { name: "Insert first name" }));
+    expect(box.value).toBe("Hi [First name]! See [First name] soon.");
+  });
+
+  it("a message with the placeholder passes the checks, is sent as written, and the preview says what it becomes", async () => {
+    getHolderMessages.mockResolvedValue(state());
+    sendHolderMessage.mockResolvedValue({ messageId: "m1", recipientCount: 12, createdAt: "2026-11-13T05:10:00.000Z", replayed: false });
+    renderPanel();
+    await screen.findByLabelText("Subject");
+    compose("Hi [First name]", "heyyy [First name]! Doors now open at 7pm instead of 8pm.");
+    clickSend();
+    const d = dialog();
+    expect(within(d).getByText("[First name] becomes each person’s first name, or “there” when we don’t have one.")).toBeInTheDocument();
+    tick();
+    confirm();
+    await waitFor(() => expect(sendHolderMessage).toHaveBeenCalledTimes(1));
+    expect((sendHolderMessage.mock.calls[0][1] as HolderMessageInput).body).toBe("heyyy [First name]! Doors now open at 7pm instead of 8pm.");
+    expect((sendHolderMessage.mock.calls[0][1] as HolderMessageInput).subject).toBe("Hi [First name]");
+  });
+
+  it("the preview has no such line without the placeholder", async () => {
+    getHolderMessages.mockResolvedValue(state());
+    renderPanel();
+    await screen.findByLabelText("Subject");
+    compose();
+    clickSend();
+    expect(within(dialog()).queryByText(/becomes each person’s first name/)).not.toBeInTheDocument();
+  });
+
+  it("the rules: the placeholder is no link or address, and only it (any case) is replaced", () => {
+    const limits = state().limits;
+    expect(validateHolderField("body", "heyyy [First name]! Doors now open at 7pm.", limits)).toBeNull();
+    expect(validateHolderField("subject", "Hi [first name]", limits)).toBeNull();
+    expect(personaliseHolderText("Hi [First name], [FIRST NAME] and [first name]", "Sam")).toBe("Hi Sam, Sam and Sam");
+    expect(personaliseHolderText("Hi [First name]!", null)).toBe("Hi there!");
+    expect(personaliseHolderText("Hi [First name]!", "  ")).toBe("Hi there!");
+    expect(personaliseHolderText("[Firstname] [First  name] [name] {First name}", "Sam")).toBe("[Firstname] [First  name] [name] {First name}");
+    // A name with "$&" in it is put in as written (no replacement patterns).
+    expect(personaliseHolderText("Hi [First name]", "$&")).toBe("Hi $&");
+    expect(usesFirstName("x [FIRST name] y")).toBe(true);
+    expect(usesFirstName("x [First] y")).toBe(false);
   });
 });

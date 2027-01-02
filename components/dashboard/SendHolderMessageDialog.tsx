@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Section";
-import { ticketHolderCount } from "@/lib/holder-message-rules";
+import { FIRST_NAME_FALLBACK, FIRST_NAME_TOKEN, ticketHolderCount, usesFirstName } from "@/lib/holder-message-rules";
 
 const TITLE_ID = "send-holder-message-title";
 const PREVIEW_ID = "send-holder-message-preview";
@@ -151,6 +151,11 @@ function ConfirmForm({
         <p className="eyebrow text-muted">Preview</p>
         <p className="font-semibold break-words">{subject}</p>
         <p className="text-sm leading-5 break-words whitespace-pre-wrap">{body}</p>
+        {usesFirstName(`${subject}\n${body}`) && (
+          <p className="mt-1 text-xs text-muted">
+            {FIRST_NAME_TOKEN} becomes each person’s first name, or “{FIRST_NAME_FALLBACK}” when we don’t have one.
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col gap-1">

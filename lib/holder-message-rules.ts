@@ -89,3 +89,32 @@ const SEND_BLOCK_CODES: readonly HolderMessageBlockReason[] = [
 export function sendBlockCode(code: unknown): HolderMessageBlockReason | null {
   return SEND_BLOCK_CODES.find((known) => known === code) ?? null;
 }
+
+/**
+ * The placeholder an organiser can write in the subject or the message: each
+ * ticket holder's copy has it replaced with their first name (from the paid
+ * order's buyer name, at send time), or "there" when the order has none.
+ * Matched exactly, in any case ("[first name]", "[FIRST NAME]"); nothing else
+ * is replaced.
+ */
+export const FIRST_NAME_TOKEN = "[First name]";
+
+/** Said in place of the first name when an order has no usable name ("Hi there!"). */
+export const FIRST_NAME_FALLBACK = "there";
+
+const FIRST_NAME_PATTERN = /\[first name\]/gi;
+
+/** Whether the text uses the first-name placeholder. */
+export function usesFirstName(text: string): boolean {
+  return new RegExp(FIRST_NAME_PATTERN.source, "i").test(text);
+}
+
+/**
+ * The text as one holder reads it: every "[First name]" (any case) replaced
+ * by `firstName`, or by "there" when it's null or blank. `firstName` must
+ * already be clean (the server cleans the order's name: lib/server/holder-message-email.ts).
+ */
+export function personaliseHolderText(text: string, firstName: string | null | undefined): string {
+  const name = firstName?.trim() || FIRST_NAME_FALLBACK;
+  return text.replace(FIRST_NAME_PATTERN, () => name);
+}

@@ -23,6 +23,12 @@ export interface EmailMessage {
   html: string;
   inlineImages?: InlineImage[];
   /**
+   * Where replies go, when not to the sender: one plain address the server
+   * read itself (a host's confirmed account address on their messages to
+   * ticket holders), never one typed into a form.
+   */
+  replyTo?: string;
+  /**
    * Extra message headers, e.g. `List-Unsubscribe` on waitlist emails.
    * Values are fixed text or URLs the server built, never user input.
    */
@@ -57,6 +63,8 @@ export function mailOptions(from: string, message: EmailMessage): Mail.Options {
   return {
     from,
     to: { name: "", address: message.to },
+    // An address object for the same reason as `to`: one address, never parsed as a list.
+    ...(message.replyTo ? { replyTo: { name: "", address: message.replyTo } } : {}),
     // Already clean from every builder; again here so no subject can reach the header uncleaned.
     subject: subjectLine(message.subject),
     text: message.text,

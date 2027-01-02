@@ -15,6 +15,7 @@ import {
   allowanceText,
   blockedText,
   cleanedHolderText,
+  FIRST_NAME_TOKEN,
   sendBlockCode,
   ticketHolderCount,
   validateHolderField,
@@ -96,6 +97,8 @@ function Panel({ eventId, getToken, titleId }: { eventId: string; getToken: GetT
   const subjectRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const focusHeading = useRef(false);
+  // Where the caret goes after "Insert first name" (set once React has the new text).
+  const caretAfterInsert = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +114,16 @@ function Panel({ eventId, getToken, titleId }: { eventId: string; getToken: GetT
       cancelled = true;
     };
   }, [eventId, getToken, attempt]);
+
+  // After "Insert first name": back in the box, the caret just after the placeholder.
+  useEffect(() => {
+    const at = caretAfterInsert.current;
+    const box = bodyRef.current;
+    if (at === null || !box) return;
+    caretAfterInsert.current = null;
+    box.focus();
+    box.setSelectionRange(at, at);
+  }, [body]);
 
   // After a send that leaves nothing to type into, focus would be lost with the form.
   useEffect(() => {
@@ -138,6 +151,18 @@ function Panel({ eventId, getToken, titleId }: { eventId: string; getToken: GetT
       requestId.current = null;
       tried.current = false;
     }
+  }
+
+  /** Puts "[First name]" where the caret is in the message (over any selection), or at the end. */
+  function insertFirstName() {
+    const box = bodyRef.current;
+    const start = box ? box.selectionStart : body.length;
+    const end = box ? box.selectionEnd : body.length;
+    const next = body.slice(0, start) + FIRST_NAME_TOKEN + body.slice(end);
+    caretAfterInsert.current = start + FIRST_NAME_TOKEN.length;
+    setBody(next);
+    setErrors((e) => ({ ...e, body: undefined }));
+    edited();
   }
 
   if (load.status === "ready" && !load.state.canSend && load.state.blockedReason === "external") return null;
@@ -320,7 +345,13 @@ function Panel({ eventId, getToken, titleId }: { eventId: string; getToken: GetT
                 rows={5}
                 max={limits.bodyMax}
                 inputRef={bodyRef}
+                hint={<>Write {FIRST_NAME_TOKEN} and each person sees their own first name.</>}
               />
+              <div className="-mt-2">
+                <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={insertFirstName}>
+                  Insert first name
+                </Button>
+              </div>
               <div>
                 <Button type="submit" size="lg" className="w-full sm:w-auto">
                   Send…

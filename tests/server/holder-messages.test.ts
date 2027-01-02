@@ -26,7 +26,7 @@ import { createTestDb } from "./helpers/test-db";
 let api: TestApi;
 let reset: () => Promise<void>;
 let admin: { token: string; userId: string };
-let organiser: { token: string; userId: string; organiserId: string };
+let organiser: { token: string; userId: string; email: string; organiserId: string };
 let event: EventRecord;
 
 beforeAll(async () => {
@@ -230,7 +230,7 @@ describe("GET /api/events/{eventId}/holder-messages", () => {
 });
 
 describe("POST /api/events/{eventId}/holder-messages", () => {
-  it("queues one message per address, answers 201 at once, and sends them after the response from Sheltüh with no Reply-To", async () => {
+  it("queues one message per address, answers 201 at once, and sends them after the response from Sheltüh, replies going to the host", async () => {
     await holders(FIVE);
     const res = await post(validBody());
 
@@ -248,8 +248,10 @@ describe("POST /api/events/{eventId}/holder-messages", () => {
       expect(mail.subject).toBe(`${event.title}: ${SUBJECT}`);
       expect(mail.text).toContain(BODY);
       expect(mail.text).toContain("Static Collective");
-      expect(mail.text).toContain("Sheltüh sent this for Static Collective. You’re getting it because you have tickets for");
+      expect(mail.text).toContain(`You received this email because you are part of ${event.title} on Sheltüh. To contact the host, reply to this email.`);
       expect(mail.text).not.toContain("can’t see your address");
+      // Replies reach the host at their own confirmed account address; the buyer's address is only ever the recipient.
+      expect(mail.replyTo).toBe(organiser.email);
       expect(mail.text).toContain("Report this message: mailto:");
       expect(mail.html).toContain(BODY);
       const stop = /holder-messages\/stop#token=([A-Za-z0-9_-]{43})/.exec(mail.text)?.[1];
@@ -259,6 +261,7 @@ describe("POST /api/events/{eventId}/holder-messages", () => {
         "List-Unsubscribe": `<${SITE_URL}/api/holder-messages/stop?token=${stop}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       });
+      // The Reply-To is a field of its own (an address object in mailOptions), never a raw header.
       expect(Object.keys(mail.headers ?? {}).map((h) => h.toLowerCase())).not.toContain("reply-to");
       // The one recipient only: no other buyer's address in the message.
       for (const other of FIVE.filter((a) => a !== mail.to)) {
@@ -295,16 +298,49 @@ describe("POST /api/events/{eventId}/holder-messages", () => {
     expect((mail.inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
   });
 
-  it("shows the event's artwork only as the event chip's small hosted thumbnail (decorative), never inline", async () => {
+  it("shows the event's artwork only as the event row's small hosted thumbnail (decorative), never inline", async () => {
     await holders(["a@example.com"]);
     await api.db.query(`insert into public.event_images (event_id, content_type, data) values ($1, 'image/png', '\\x89504e47'::bytea)`, [event.eventId]);
     expect((await post(validBody({ expectedRecipients: 1 }))).status).toBe(201);
     await api.runDeferred();
     const [mail] = holderMails();
-    const thumbs = mail.html.match(new RegExp(`<img class="ki" src="[^"]*/api/events/${event.eventId}/image[^"]*" width="88"[^>]* alt=""`, "g")) ?? [];
+    const thumbs = mail.html.match(new RegExp(`<img class="khm" src="[^"]*/api/events/${event.eventId}/image[^"]*" width="64"[^>]* alt=""`, "g")) ?? [];
     expect(thumbs).toHaveLength(1);
     expect(mail.html).not.toContain("Event image for");
     expect((mail.inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
+  });
+
+  it("'[First name]' passes the text checks and becomes each holder's first name from their paid order, or 'there'", async () => {
+    await insertOrder(api, event, "sam@example.com", "paid", { buyerName: "Sam Citizen" });
+    await insertOrder(api, event, "anon@example.com", "paid");
+    await insertOrder(api, event, "odd@example.com", "paid", { buyerName: "lee" });
+    const res = await post(
+      validBody({ expectedRecipients: 3, subject: "Hi [First name], doors at 7", body: "heyyy [first name]! Doors now open at 7pm. See you there, [FIRST NAME]." }),
+    );
+    expect(res.status).toBe(201);
+    // Stored as written: no name is kept with the message.
+    const [stored] = await api.db.query<{ subject: string; body: string }>(`select subject, body from private.holder_messages`);
+    expect(stored).toEqual({ subject: "Hi [First name], doors at 7", body: "heyyy [first name]! Doors now open at 7pm. See you there, [FIRST NAME]." });
+    await api.runDeferred();
+    const byTo = Object.fromEntries(holderMails().map((m) => [m.to, m]));
+    expect(byTo["sam@example.com"].subject).toBe(`${event.title}: Hi Sam, doors at 7`);
+    expect(byTo["sam@example.com"].text).toContain("heyyy Sam! Doors now open at 7pm. See you there, Sam.");
+    expect(byTo["sam@example.com"].text).not.toContain("Citizen");
+    expect(byTo["anon@example.com"].subject).toBe(`${event.title}: Hi there, doors at 7`);
+    expect(byTo["anon@example.com"].text).toContain("heyyy there! Doors now open at 7pm. See you there, there.");
+    expect(byTo["odd@example.com"].text).toContain("heyyy lee!");
+    // Each copy names only its own reader.
+    expect(byTo["anon@example.com"].html).not.toContain("Sam");
+  });
+
+  it("has no Reply-To, and promises no replies, when the host's account address isn't confirmed", async () => {
+    await holders(["a@example.com"]);
+    await api.db.query(`update auth.users set email_confirmed_at = null where id = $1`, [organiser.userId]);
+    expect((await post(validBody({ expectedRecipients: 1 }))).status).toBe(201);
+    await api.runDeferred();
+    const [mail] = holderMails();
+    expect(mail.replyTo).toBeUndefined();
+    expect(`${mail.html}${mail.text}`).not.toContain("reply to this email");
   });
 
   it("a repeat of the same requestId is the same message: 200 replayed, no second send", async () => {

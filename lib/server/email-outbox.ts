@@ -18,7 +18,7 @@ import { isPlainEmailAddress, maskEmail, redactForLog } from "./email-address";
 import { buildEventReminderEmail, reminderDaysAway } from "./event-reminder-email";
 import { buildFollowerNewEventsEmail, FOLLOWER_EMAIL_MAX_ALSO_FOLLOWING, FOLLOWER_EMAIL_MAX_EVENTS, followerUnsubscribeLink } from "./follower-email";
 import { findEventById } from "./handlers/event-queries";
-import { buildHolderMessageEmail } from "./holder-message-email";
+import { buildHolderMessageEmail, holderFirstName } from "./holder-message-email";
 import { CHECKOUT_LIMITS } from "./checkout-attempts";
 import { buildMemberWelcomeEmail, buildOrganiserNextStepsEmail, buildOrganiserWelcomeEmail } from "./onboarding-email";
 import { buildCheckoutSurgeAlertEmail, buildOpsAlertEmail } from "./ops-alert-email";
@@ -91,7 +91,8 @@ import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } fro
  *   docs/architecture.md, "Event reminders").
  * - `holder_message`: private.send_holder_message queues one per address
  *   when an organiser messages their event's ticket holders; one email each,
- *   sent by Sheltüh with no Reply-To. Leased by kind only, like the reminder
+ *   sent by Sheltüh, replies going to the host's confirmed account address
+ *   (none without one). Leased by kind only, like the reminder
  *   (docs/architecture.md, "Messages to ticket holders").
  * - `host_sale`: private.queue_host_sale_emails queues one per event whose
  *   sales the host hasn't been told about; one email to the host, covering
@@ -1274,9 +1275,9 @@ async function otherPaidOrder(
   deps: Deps,
   eventId: string,
   recipientHash: string,
-): Promise<{ id: string; buyer_email: string } | undefined> {
-  const [order] = await deps.db.query<{ id: string; buyer_email: string }>(
-    `select o.id, o.buyer_email from public.orders o
+): Promise<{ id: string; buyer_email: string; buyer_name: string | null } | undefined> {
+  const [order] = await deps.db.query<{ id: string; buyer_email: string; buyer_name: string | null }>(
+    `select o.id, o.buyer_email, o.buyer_name from public.orders o
       where o.event_id = $1 and o.status = 'paid' and o.buyer_email is not null
         and private.email_recipient_hash(o.buyer_email) = $2
       order by o.created_at, o.id limit 1`,
@@ -1407,8 +1408,10 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
       organiser_status: string;
       order_status: string;
       buyer_email: string | null;
+      buyer_name: string | null;
       order_id: string;
-      created_at: string | Date;
+      /** The host's own account address, when it is confirmed and the account usable: the Reply-To. */
+      host_email: string | null;
       event_id: string;
       recipient_hash: string;
       /** Whether the order's address is still the one the message was queued for (false once its email was changed). */
@@ -1417,7 +1420,9 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
     }>(
       `select r.id as recipient_id, m.id as message_id, r.sent_at is not null as sent, m.subject, m.body,
               m.cancelled_at is not null as cancelled, e.title as event_title, e.status::text as event_status,
-              e.id as event_id, r.recipient_hash, o.id as order_id, m.created_at,
+              e.id as event_id, r.recipient_hash, o.id as order_id, o.buyer_name,
+              case when u.email_confirmed_at is not null and u.deleted_at is null and not coalesce(u.banned_until > now(), false)
+                   then u.email end as host_email,
               coalesce(private.email_recipient_hash(o.buyer_email) = r.recipient_hash, false) as same_recipient,
               exists (select 1 from private.holder_message_suppressions s
                        where s.organiser_id = m.organiser_id and s.recipient_hash = r.recipient_hash) as suppressed,
@@ -1429,6 +1434,7 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
          join public.orders o on o.id = r.order_id
          join public.events e on e.id = m.event_id
          join public.organisers g on g.id = m.organiser_id
+         left join auth.users u on u.id = g.owner_user_id
         where j.id = $1::bigint`,
       [jobId],
     );
@@ -1443,12 +1449,13 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
     if (row.suppressed) return refuse("they asked to stop messages from this organiser");
     // The order it was queued for may have been refunded since; another paid order of the inbox's will do.
     let buyerEmail = row.buyer_email;
-    let orderId = row.order_id;
+    // "[First name]" comes from the order the copy goes out for (read now, never stored with the message).
+    let buyerName = row.buyer_name;
     if (row.order_status !== "paid") {
       const other = await otherPaidOrder(deps, row.event_id, row.recipient_hash);
       if (!other) return refuse("the order isn't paid any more");
       buyerEmail = other.buyer_email;
-      orderId = other.id;
+      buyerName = other.buyer_name;
     }
     if (row.event_status !== "published") return refuse("the event isn't published any more");
     if (row.organiser_status !== "approved") return refuse("the organiser isn't approved any more");
@@ -1460,9 +1467,9 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
       const other = await otherPaidOrder(deps, row.event_id, row.recipient_hash);
       if (!other || !isPlainEmailAddress(other.buyer_email)) return refuse(RECIPIENT_CHANGED);
       buyerEmail = other.buyer_email;
-      orderId = other.id;
+      buyerName = other.buyer_name;
     }
-    // The event's card and detail rows.
+    // The event's photo, date, venue and link.
     const event = await findEventById(deps.db, row.event_id, { log: false });
     const [{ allowed }] = await deps.db.query<{ allowed: boolean }>(
       `select private.take_platform_rate_limit($1, $2, interval '1 day') as allowed`,
@@ -1491,8 +1498,9 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
         body: row.body,
         siteUrl: deps.siteUrl(),
         ...(event ? { event } : {}),
-        orderId,
-        sentAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+        firstName: holderFirstName(buyerName),
+        // Replies reach the host at their own confirmed account address (as their sale emails do); none: no Reply-To.
+        ...(row.host_email && isPlainEmailAddress(row.host_email) ? { replyTo: row.host_email } : {}),
       }),
     );
   } catch (err) {

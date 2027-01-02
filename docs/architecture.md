@@ -8210,8 +8210,12 @@ buyers' names and emails: see "Organiser orders";
 `supabase/migrations/20261118000100_ticket_holder_messages.sql`,
 `lib/server/handlers/holder-messages.ts`, `lib/server/holder-message-email.ts`,
 `deliverHolderMessage`, `lib/api/holder-messages.ts`). Sheltüh sends it from
-its own address with **no Reply-To** (a reply would expose the buyer's
-address).
+its own address; the **Reply-To** is the host's own account address from
+Supabase Auth (as their sale emails use), only while it is confirmed and the
+account isn't deleted or banned, and the email then says "To contact the
+host, reply to this email." Without one: no Reply-To and no such line. (It
+used to have no Reply-To so a reply wouldn't expose the buyer's address;
+organisers now see buyers' names and emails in Orders anyway.)
 
 - **Routes.** `GET /api/events/{eventId}/holder-messages` (the audience size,
   whether a message can be sent now, the allowances left, and the event's
@@ -8279,16 +8283,25 @@ address).
   second copy. The platform sends at most 600 a day (bucket
   `holder_messages_daily`): past it a job waits an hour without using an
   attempt. Logs carry the job id only, never an address or the text.
-- **The email.** Subject "{event}: {subject}", the text escaped in a labelled
-  block ("A message from {organiser}"), links to the organiser's page and a
-  mailto Report link naming the message, and a footer: "Sheltüh sent this for
-  {organiser}. You’re getting it because you have tickets for {event} on
-  Sheltüh." (The footer used to say the organiser "can’t see your address":
-  no longer true, since organisers see buyers' names and emails in Orders.)
-  `Auto-Submitted: auto-generated`,
-  no Reply-To. The event title and the organiser's name are cleaned
-  (`subjectLine`) before they go into the subject, the heading, the labels and
-  the Report link. Every message carries "Stop messages from {organiser}" (see
+- **The email** (owner's design, Jan 2027; `lib/server/holder-message-email.ts`).
+  Subject "{event}: {subject}". The event row (a 64px photo, the title,
+  "Dec 13, 12:00 PM · venue, address" in the event's zone, an arrow to the
+  event page), the host's tile (their logo, or their initial) and name linked
+  to their page, the text escaped, an orange "View event" button, then "You
+  received this email because you are part of {event} on Sheltüh." (plus the
+  reply line above), the mailto Report link naming the message, the stop link
+  and the shared footer. `Auto-Submitted: auto-generated`. The event title
+  and the organiser's name are cleaned (`subjectLine`) before they go into
+  the subject, the heading, the labels and the Report link.
+- **First name.** "[First name]" (exactly, any case; `FIRST_NAME_TOKEN`,
+  `personaliseHolderText` in `lib/holder-message-rules.ts`) in the subject or
+  the text becomes, in each copy, the first word of the buyer name on the
+  paid order the copy is sent for (`holderFirstName`: cleaned with
+  `subjectLine`, punctuation around it dropped, at most 40 characters), or
+  "there" when it has none. Resolved at send time; the message is stored as
+  written and no name is stored anywhere new. The compose form has an
+  "Insert first name" button; the confirm dialog says what the placeholder
+  becomes. Every message carries "Stop messages from {organiser}" (see
   below) and the `List-Unsubscribe` / `List-Unsubscribe-Post` headers; the
   reminder, which is service information with no organiser text, has neither.
 - **Stopping messages.** Every message email has a per-recipient, per-organiser

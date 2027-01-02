@@ -439,11 +439,12 @@ describe("every transactional email uses the shared brand layout", () => {
     const message = emails.holderMessage();
     expect(message.html).toContain("Doors open at 7pm &#38; not 8pm.<br>Bring &#60;ID&#62;.");
     expect(message.html).not.toContain("<ID>");
-    expect(message.text).toContain("Sheltüh sent this for Cellar Door <Sound>. You’re getting it because you have tickets for");
+    expect(message.text).toContain(`You received this email because you are part of ${event.title} on Sheltüh.`);
     expect(message.text).toContain("Report this message: mailto:support@sheltuh.com.au?subject=");
-    expect(message.text).toContain("About Cellar Door <Sound>: https://sheltuh.test/organisers/org_1");
-    expect(message.text).toContain("Replies don’t reach the host.");
-    expect(`${message.html}${message.text}`).not.toContain("Reply to organiser");
+    expect(message.html).toContain('href="https://sheltuh.test/organisers/org_1"');
+    // No Reply-To given: no promise that replies reach the host.
+    expect(message.replyTo).toBeUndefined();
+    expect(`${message.html}${message.text}`).not.toContain("reply to this email");
     // The reminder is service information about a purchase: no opt-out.
     expect(reminder.headers).toEqual({ "Auto-Submitted": "auto-generated" });
     expect(`${reminder.html}${reminder.text}`.toLowerCase()).not.toContain("unsubscribe");
@@ -672,28 +673,130 @@ describe("the event reminder", () => {
   });
 });
 
-describe("the organiser announcement (Figma \"Message from organiser\", 578:12167)", () => {
-  it("d1's message: the event chip (its title the h1), the host's initial, name and 'Message from the host', their words in Regular 17.5; the topic is the subject and preheader", () => {
-    const { html, text } = announcementOf();
-    expect(html).toContain(">Neon Static</h1>");
-    expect(html).toContain(">S</td>"); // the initial
-    expect(html).toContain(">Static Collective</p>");
-    expect(html).toMatch(/>Message from the host( · [^<]+)?<\/p>/);
-    expect(html).toMatch(/font-size:17\.5px;line-height:1\.55;font-weight:400;[^"]*">Doors open at 7pm\.<br>Bring ID\.<\/p>/);
-    expect(text).toContain("Message from Static Collective");
-    expect(html).toContain(">Doors now open at 7pm&nbsp;"); // the preheader
-    expect(text).toContain("Subject: Doors now open at 7pm");
+describe("the message to ticket holders (the owner's Jan 2027 design)", () => {
+  /** Each piece appears after the one before it. */
+  const inOrder = (html: string, pieces: string[]) => {
+    let at = -1;
+    for (const piece of pieces) {
+      const next = html.indexOf(piece, at + 1);
+      expect(next, piece).toBeGreaterThan(at);
+      at = next;
+    }
+  };
+  const published = {
+    ...event,
+    status: "published",
+    slug: "block-party",
+    title: "Tell a Friend <Block party>",
+    venueName: "Artful Yoga Gallery",
+    venueAddress: "1 Vale St",
+    suburb: "St Kilda",
+    startsAt: "2026-12-13T01:00:00.000Z",
+    imageUrl: IMAGE_PATH,
+  } as EventRecord;
+  const designed = (overrides: Partial<Parameters<typeof buildHolderMessageEmail>[0]> = {}) =>
+    buildHolderMessageEmail({
+      to: "fan@example.com",
+      messageId: "00000000-0000-4000-8000-000000000002",
+      eventTitle: published.title,
+      organiserName: "Mukisa",
+      organiserId: "org_1",
+      subject: "See you Sunday, [First name]",
+      body: "heyyy [First name]! so excited.\nBring <ID>.\n\nSee you, [FIRST NAME].",
+      siteUrl: site,
+      stopToken: "t".repeat(43),
+      event: published,
+      firstName: "Sam",
+      replyTo: "host@example.com",
+      ...overrides,
+    });
+
+  it("the event row (photo, title as the h1, 'Dec 13, 12:00 PM · venue, address', the arrow), the host, the words, View event, why, then Report and Stop", () => {
+    const { html } = designed();
+    const link = `${site}/events/block-party`;
+    inOrder(html, [
+      `src="${site}${IMAGE_PATH}" width="64"`,
+      ">Tell a Friend &#60;Block party&#62;</h1>",
+      ">Dec 13, 12:00 PM · Artful Yoga Gallery, 1 Vale St, St Kilda</p>",
+      `href="${link}" title="View event" aria-label="View event"`,
+      "&#8599;",
+      ">M</td>",
+      ">Mukisa</a>",
+      "heyyy Sam! so excited.<br>Bring &#60;ID&#62;.</p>",
+      "See you, Sam.</p>",
+      `href="${link}" style="display:inline-block;padding:14px 24px;`,
+      ">View event</a>",
+      `You received this email because you are part of <a href="${link}" style="color:#d03e00;text-decoration:underline">Tell a Friend &#60;Block party&#62;</a> on Sheltüh. To contact the host, reply to this email.`,
+      'href="mailto:support@sheltuh.com.au"',
+      "Sheltüh · Melbourne",
+      ">Report this message</a>",
+      ">Stop messages from Mukisa</a>",
+    ]);
+    // The button: black Bold text on orange, radius 10.
+    expect(html).toMatch(/bgcolor="#ff4800" style="background-color:#ff4800;border-radius:10px;[^"]*"><a href="[^"]+" style="[^"]*font-weight:700;color:#000000;text-decoration:none;border-radius:10px">View event<\/a>/);
+    // The body text: Instrument Sans Regular 16, line height 1.55.
+    expect(html).toMatch(/font-size:16px;line-height:1\.55;font-weight:400;color:#000000;[^"]*">heyyy Sam!/);
+    // Gone: the outlined event card, "Message from the host", who it was sent to, "About {host}", "View order".
+    expect(html).not.toContain("border-radius:22px");
+    expect(html).not.toContain("Message from the host");
+    expect(html).not.toContain("Sent to everyone with a ticket");
+    expect(html).not.toContain("About Mukisa");
+    expect(html).not.toContain("View order");
   });
 
-  it("keeps the organiser page, Report and Stop links, and the footer with the reason", () => {
-    const { html, text } = announcementOf();
-    expect(html).toContain('href="https://sheltuh.test/organisers/org_1"');
-    expect(html).toContain(">About Static Collective</a>");
-    expect(html).not.toContain("Reply to organiser");
-    expect(html).toContain(">Report this message</a>");
-    expect(html).toContain(">Stop messages from Static Collective</a>");
-    expect(html).toContain("Sheltüh sent this for Static Collective. You’re getting it because you have tickets for Neon Static on Sheltüh. Replies don’t reach the host.");
-    expect(text).toContain("Stop messages from Static Collective: https://sheltuh.test/holder-messages/stop#token=");
+  it("the plain text follows the same order", () => {
+    const { text } = designed();
+    inOrder(text, [
+      "Tell a Friend <Block party>\nDec 13, 12:00 PM · Artful Yoga Gallery, 1 Vale St, St Kilda\n",
+      "\nMukisa\n",
+      "heyyy Sam! so excited.\nBring <ID>.\n\nSee you, Sam.",
+      `View event: ${site}/events/block-party`,
+      "You received this email because you are part of Tell a Friend <Block party> on Sheltüh. To contact the host, reply to this email.",
+      "Report this message: mailto:",
+      "Stop messages from Mukisa: https://sheltuh.test/holder-messages/stop#token=",
+      "Need help? support@sheltuh.com.au",
+      "Privacy policy: ",
+    ]);
+    expect(text).not.toContain("[First name]");
+  });
+
+  it("'[First name]' (any case) becomes the reader's first name in the subject, the preheader and the text; 'there' without one", () => {
+    const named = designed();
+    expect(named.subject).toBe("Tell a Friend <Block party>: See you Sunday, Sam");
+    expect(named.html).toContain(">See you Sunday, Sam&nbsp;"); // the preheader
+    for (const firstName of [null, undefined, ""]) {
+      const unnamed = designed({ firstName });
+      expect(unnamed.subject).toBe("Tell a Friend <Block party>: See you Sunday, there");
+      expect(unnamed.text).toContain("heyyy there! so excited.");
+      expect(unnamed.text).toContain("See you, there.");
+      expect(unnamed.html).not.toMatch(/\[first name\]/i);
+    }
+    // Only the exact placeholder: nothing like it is touched.
+    expect(designed({ body: "Hi [First  name], [Firstname], [first name, {First name}." }).text).toContain("Hi [First  name], [Firstname], [first name, {First name}.");
+    // The name is escaped like the rest of the text.
+    expect(designed({ firstName: "<b>Sam</b>" }).html).toContain("heyyy &#60;b&#62;Sam&#60;/b&#62;!");
+  });
+
+  it("Reply-To is the host's address when given, and the email says replies reach them; without one, neither", () => {
+    const withReply = designed();
+    expect(withReply.replyTo).toBe("host@example.com");
+    const without = designed({ replyTo: undefined });
+    expect(without.replyTo).toBeUndefined();
+    expect(`${without.html}${without.text}`).not.toContain("reply to this email");
+    expect(without.text).toContain("You received this email because you are part of Tell a Friend <Block party> on Sheltüh.\n");
+  });
+
+  it("the host's photo in the tile when they have one; no event: the title alone, no photo, arrow or button", () => {
+    const thumb = "/api/organisers/org_1/logo?size=thumb&v=1";
+    const { html } = designed({ event: { ...published, organiserLogoThumbUrl: thumb } });
+    expect(html).toContain(`<img class="kha" src="${site}${thumb.replace("&", "&#38;")}" width="36" alt=""`);
+    expect(html).not.toContain(">M</td>");
+    const bare = designed({ event: undefined });
+    expect(bare.html).toContain(">Tell a Friend &#60;Block party&#62;</h1>");
+    expect(bare.html).not.toContain('width="64"');
+    expect(bare.html).not.toContain("&#8599;");
+    expect(bare.html).not.toContain(">View event</a>");
+    expect(bare.html).toContain("you are part of Tell a Friend &#60;Block party&#62; on Sheltüh.");
   });
 
   it("is still an automatic message with one-click stop headers, and only the wordmark inline", () => {

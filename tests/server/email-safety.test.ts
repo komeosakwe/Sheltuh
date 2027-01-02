@@ -76,6 +76,13 @@ describe("mailOptions", () => {
     expect(info.envelope).toEqual({ from: "tickets@sheltuh.com.au", to: ["mia@example.com"] });
   });
 
+  it("sets Reply-To only when the message has one, as a single address", async () => {
+    expect(mailOptions("a@example.com", { ...message, to: "b@example.com" })).not.toHaveProperty("replyTo");
+    const info = await transport.sendMail(mailOptions("tickets@sheltuh.com.au", { ...message, to: "mia@example.com", replyTo: "host@example.com" }));
+    expect(JSON.parse(String(info.message)).replyTo).toEqual([{ name: "", address: "host@example.com" }]);
+    expect(info.envelope.to).toEqual(["mia@example.com"]);
+  });
+
   it.each(HOSTILE)("a stored %s can never become another (or more than one) recipient", async (to) => {
     const info = await transport.sendMail(mailOptions("tickets@sheltuh.com.au", { ...message, to }));
     expect(info.envelope.to).toHaveLength(1);

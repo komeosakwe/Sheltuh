@@ -224,8 +224,8 @@ const previews: Record<string, Preview> = {
         siteUrl,
         stopToken: "preview-stop-token",
         event: hereAndNow,
-        orderId: ORDER_ID,
-        sentAt: "2026-11-13T05:10:00.000Z",
+        firstName: "Sam",
+        replyTo: "host@example.com",
       }),
   },
   "c2-free-confirmation": {
@@ -339,8 +339,8 @@ const previews: Record<string, Preview> = {
         siteUrl,
         stopToken: "preview-stop-token",
         event: tellAFriend,
-        orderId: ORDER_ID,
-        sentAt: "2026-12-11T23:02:00.000Z",
+        firstName: "Sam",
+        replyTo: "host@example.com",
       }),
   },
   "r2-mukisa-announcement": {
@@ -357,8 +357,8 @@ const previews: Record<string, Preview> = {
         siteUrl,
         stopToken: "preview-stop-token",
         event: tellAFriend,
-        orderId: ORDER_ID,
-        sentAt: "2026-12-01T22:30:00.000Z",
+        firstName: "Sam",
+        replyTo: "host@example.com",
       }),
   },
   // --- 02 · Admin & ops (579:12160) ---
