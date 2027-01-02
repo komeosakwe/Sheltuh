@@ -214,6 +214,13 @@ export async function salesTargets(db: Db): Promise<SalesTargets> {
   return { host: 0, venue: 0, sponsor: 0, funding: 0, ...Object.fromEntries(rows.map((row) => [row.track, row.per_day])) };
 }
 
+/** The team, admin and sales accounts, by name (the sales tracker's owners, the content board's too). */
+export function salesTeamMembers(db: Db): Promise<SalesAdmin[]> {
+  return db.query<SalesAdmin>(
+    `select u.id, ${NAME} as name from auth.users u left join public.profiles pr on pr.user_id = u.id where ${SALES_TEAM} order by name, u.id`,
+  );
+}
+
 export async function isSalesTeam(db: Db, userId: string): Promise<boolean> {
   return (await db.query(`select 1 from auth.users u where u.id = $1 and ${SALES_TEAM}`, [userId])).length > 0;
 }
@@ -224,9 +231,7 @@ export const adminGetSalesCrm: Handler = withSalesPipeline(async (req, _params, 
   const admin = await requireSalesOrAdmin(req, deps.verifyAccessToken);
   const [people, admins, targets, [emails], mail] = await Promise.all([
     salesCards(db),
-    db.query<SalesAdmin>(
-      `select u.id, ${NAME} as name from auth.users u left join public.profiles pr on pr.user_id = u.id where ${SALES_TEAM} order by name, u.id`,
-    ),
+    salesTeamMembers(db),
     salesTargets(db),
     // An email to several people is an entry for each, with one key.
     db.query<SalesCrm["emails"]>(

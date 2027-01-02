@@ -512,6 +512,11 @@ select version, file, coalesce(applied, false) as applied
       and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people') and tgname = 'sales_people_added')
       and exists (select 1 from pg_trigger where tgrelid = to_regclass('private.sales_people_history') and tgname = 'sales_people_history_kept')
       and to_regprocedure('private.delete_sales_person(uuid, uuid)') is not null
-      and exists (select 1 from fn where proname = 'delete_sales_person' and pronargs = 1 and prosrc like '%p_person_id, null%'))
+      and exists (select 1 from fn where proname = 'delete_sales_person' and pronargs = 1 and prosrc like '%p_person_id, null%')),
+    ('20270107000000', 'content_board',
+      to_regclass('private.content_campaigns') is not null
+      and to_regclass('private.content_campaign_events') is not null
+      and to_regclass('private.content_items') is not null
+      and to_regprocedure('private.save_content_campaign(uuid, integer, text, text, date, date, uuid[], uuid)') is not null)
   ) as m(version, file, applied)
  order by version;

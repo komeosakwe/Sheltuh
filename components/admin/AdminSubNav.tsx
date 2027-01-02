@@ -6,7 +6,8 @@ import { useEffect, useRef } from "react";
 import { AREA_COUNT_WORD, areaCount, type AdminArea } from "@/lib/admin-summary";
 import { shownCount } from "@/lib/counts";
 import { useAdminSummary } from "./AdminSummaryProvider";
-import { isSalesPath, SALES_HREF, useSalesOnly } from "./sales-access";
+import { CONTENT_HREF, isContentPath, isSalesRolePath, SALES_HREF, useSalesOnly } from "./sales-access";
+import { contentBoardEnabled } from "@/lib/content-board-flag";
 
 interface SubNavLink {
   href: string;
@@ -29,6 +30,12 @@ export const ADMIN_SUB_NAV: SubNavLink[] = [
   { href: SALES_HREF, label: "Sales" },
 ];
 
+/** The content board's place: after Sales, only while NEXT_PUBLIC_CONTENT_BOARD is on. */
+const CONTENT_LINK: SubNavLink = { href: CONTENT_HREF, label: "Content" };
+
+/** Every place there is now: the fixed list, and Content while the board is on. */
+export const adminPlaces = (): SubNavLink[] => (contentBoardEnabled() ? [...ADMIN_SUB_NAV, CONTENT_LINK] : ADMIN_SUB_NAV);
+
 /** Creating an event for an organiser: Events' "New event" button and the Overview's "Create an event" lead here. */
 export const NEW_EVENT_HREF = "/admin/events/new";
 /** Messages to ticket holders: a page of its own, reached from Emails, so Emails is its section. */
@@ -45,6 +52,7 @@ export const SEND_EMAIL_HREF = "/admin/emails/send";
 export function adminSectionFor(pathname: string): string | null {
   if (pathname === "/admin") return "/admin";
   if (pathname === EVENT_MESSAGES_HREF || pathname === TICKET_TRANSFERS_HREF) return "/admin/emails";
+  if (isContentPath(pathname)) return CONTENT_HREF;
   const match = ADMIN_SUB_NAV.find((link) => link.href !== "/admin" && (pathname === link.href || pathname.startsWith(`${link.href}/`)));
   return match?.href ?? null;
 }
@@ -76,8 +84,9 @@ export default function AdminSubNav({
   const tabs = variant === "tabs";
   const pathname = usePathname();
   const summary = useAdminSummary()?.summary ?? null;
-  // The sales role has one place: the sales tracker.
-  const places = useSalesOnly() ? ADMIN_SUB_NAV.filter(({ href }) => isSalesPath(href)) : ADMIN_SUB_NAV;
+  // The sales role has the sales tracker, and the content board while it's on.
+  const all = adminPlaces();
+  const places = useSalesOnly() ? all.filter(({ href }) => isSalesRolePath(href)) : all;
   const section = adminSectionFor(pathname);
   const listRef = useRef<HTMLUListElement>(null);
 

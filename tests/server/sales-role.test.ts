@@ -40,6 +40,8 @@ interface AdminRoute {
   handler: Handler;
   params: Record<string, string>;
   sales: boolean;
+  /** The content board's (docs/architecture-content-board.md): admins and the sales role, a 404 for anyone else. */
+  content: boolean;
 }
 
 function routeFiles(dir: string): string[] {
@@ -59,7 +61,9 @@ async function adminRoutes(): Promise<AdminRoute[]> {
     for (const method of METHODS) {
       const handler = exported[method];
       if (!handler) continue;
-      routes.push({ path: address, method, handler, params, sales: address === "/api/admin/sales" || address.startsWith("/api/admin/sales/") });
+      routes.push({ path: address, method, handler, params, sales: address === "/api/admin/sales" || address.startsWith("/api/admin/sales/"),
+        content: address === "/api/admin/content" || address.startsWith("/api/admin/content/"),
+      });
     }
   }
   return routes;
@@ -89,7 +93,7 @@ const call = (route: AdminRoute, token: string) =>
 
 describe("the admin API, route by route", () => {
   it("every admin route that isn't the sales tracker's refuses the sales role exactly as it refuses a member: 403", async () => {
-    const routes = (await adminRoutes()).filter((route) => !route.sales);
+    const routes = (await adminRoutes()).filter((route) => !route.sales && !route.content);
     // The admin API is larger than this; a broken walk would pass with nothing in it.
     expect(routes.length).toBeGreaterThan(50);
     const answers = [];
@@ -130,6 +134,31 @@ describe("the admin API, route by route", () => {
     }
   });
 
+  it("every content board route lets the sales role in (flag on), and answers a member 404 and nobody 401", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CONTENT_BOARD", "1");
+    const routes = (await adminRoutes()).filter((route) => route.content);
+    expect(routes.map((route) => `${route.method} ${route.path}`).sort()).toEqual(
+      [
+        "GET /api/admin/content",
+        "POST /api/admin/content/campaigns",
+        "PATCH /api/admin/content/campaigns/[campaignId]",
+        "DELETE /api/admin/content/campaigns/[campaignId]",
+        "GET /api/admin/content/events",
+        "GET /api/admin/content/events/[eventId]/links",
+        "POST /api/admin/content/items",
+        "PATCH /api/admin/content/items/[itemId]",
+        "DELETE /api/admin/content/items/[itemId]",
+      ].sort(),
+    );
+    for (const route of routes) {
+      const name = `${route.method} ${route.path}`;
+      expect([name, (await call(route, member.token)).status]).toEqual([name, 404]);
+      expect([name, (await api.call(route.handler, { method: route.method, params: route.params })).status]).toEqual([name, 401]);
+      expect([name, [401, 403].includes((await call(route, sales.token)).status)]).toEqual([name, false]);
+    }
+    vi.unstubAllEnvs();
+  });
+
   it("only the sales tracker's handlers use requireSalesOrAdmin, and nothing else on the server reads the sales role", () => {
     const server = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -145,7 +174,8 @@ describe("the admin API, route by route", () => {
       "lib/server/handlers/sales-mail.ts",
       "lib/server/handlers/sales.ts",
     ]);
-    expect(files.filter(({ text }) => /\bisSales\b/.test(text)).map(({ file }) => file)).toEqual(["lib/server/auth.ts"]);
+    // And the content board's guard (requireContentAccess), which lets in admins and the sales role only.
+    expect(files.filter(({ text }) => /\bisSales\b/.test(text)).map(({ file }) => file)).toEqual(["lib/server/auth.ts", "lib/server/handlers/content-board.ts"]);
     // And their handlers are wired only to the sales tracker's routes (and the Gmail cron, which takes the cron secret).
     const salesHandlers = files
       .filter(({ file }) => /^lib\/server\/handlers\/sales(-board|-emails|-mail)?\.ts$/.test(file))

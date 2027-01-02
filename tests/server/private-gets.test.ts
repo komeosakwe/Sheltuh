@@ -234,6 +234,9 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   adminGetOrganiserCoverChoices: "cover-library.test.ts (`private, no-store`)",
   getMyCoverChoices: "cover-library.test.ts (`private, no-store`; a host with an organiser)",
   getMyPayoutStatement: "order-transfers.test.ts (needs ?year; a `private, no-store` CSV attachment)",
+  getContentBoard: "content-board.test.ts (needs NEXT_PUBLIC_CONTENT_BOARD; `private, no-store`)",
+  searchContentEvents: "content-board.test.ts (needs NEXT_PUBLIC_CONTENT_BOARD; `private, no-store`)",
+  listContentTrackingLinks: "content-board.test.ts (needs NEXT_PUBLIC_CONTENT_BOARD; `private, no-store`)",
 };
 
 describe("authenticated GETs are private", () => {

@@ -37,9 +37,9 @@ const SIDEBAR_BUTTON =
  */
 export default function AdminFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  // The event editor needs the width for its form and preview beside it, and sales for its board, so they open
+  // The event editor needs the width for its form and preview beside it, and sales and the content board for their boards, so they open
   // with the sidebar collapsed (807:16269); everywhere else it opens expanded. Opening or closing it holds for that page.
-  const wide = /^\/admin\/(events\/(new|[^/]+\/edit)|sales)\/?$/.test(pathname);
+  const wide = /^\/admin\/(events\/(new|[^/]+\/edit)|sales|content)\/?$/.test(pathname);
   const [toggled, setToggled] = useState<{ path: string; collapsed: boolean } | null>(null);
   const collapsed = toggled?.path === pathname ? toggled.collapsed : wide;
   const setCollapsed = (next: boolean) => setToggled({ path: pathname, collapsed: next });
