@@ -20,8 +20,9 @@ export function lookups(board: ContentBoard): Lookups {
   };
 }
 
-/** "Reel or video · Instagram". */
-export const kindLine = (item: Pick<ContentItem, "kind" | "channel">) => `${KIND_LABELS[item.kind]} · ${CHANNEL_LABELS[item.channel]}`;
+/** "Reel or video · Instagram"; just "Email" for an email by email. */
+export const kindLine = (item: Pick<ContentItem, "kind" | "channel">) =>
+  item.kind === "email" && item.channel === "email" ? KIND_LABELS.email : `${KIND_LABELS[item.kind]} · ${CHANNEL_LABELS[item.channel]}`;
 
 /** When it goes out, or went out, in Melbourne. */
 export const scheduleText = (item: ContentItem) => (item.scheduledAt ? whenText(item.scheduledAt) : null);

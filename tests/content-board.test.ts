@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCampaignUrl, isPostedUrl, melbourneInputParts, melbourneToIso, monthDays, nextStage, suggestedLinkParts, whenText } from "@/lib/content-board";
+import { campaignUrl, isCampaignUrl, isPostedUrl, longWhenText, postedUrl, melbourneInputParts, melbourneToIso, monthDays, nextStage, suggestedLinkParts, whenText } from "@/lib/content-board";
 
 /** lib/content-board.ts: the content board's pure rules (docs/architecture-content-board.md). */
 
@@ -15,6 +15,12 @@ describe("campaign links", () => {
     expect(isCampaignUrl(`${site}/?utm_source=a&utm_medium=b&utm_campaign=c&utm_campaign=d`, site)).toBe(false);
     expect(isCampaignUrl(`${site}/?utm_source=a&utm_medium=b&utm_campaign=c&gclid=1`, site)).toBe(false);
     expect(isCampaignUrl("not a url", site)).toBe(false);
+    // The home page or an event's page only, and no backslash.
+    expect(isCampaignUrl(`${site}/map?utm_source=a&utm_medium=b&utm_campaign=c`, site)).toBe(false);
+    expect(isCampaignUrl(`${site}/events/a/b?utm_source=a&utm_medium=b&utm_campaign=c`, site)).toBe(false);
+    expect(isCampaignUrl(`${site}/events\\x?utm_source=a&utm_medium=b&utm_campaign=c`, site)).toBe(false);
+    // Stored as parsed.
+    expect(campaignUrl(`HTTPS://SHELTUH.COM.AU/events/x?utm_source=a&utm_medium=b&utm_campaign=c`, site)).toBe(`${site}/events/x?utm_source=a&utm_medium=b&utm_campaign=c`);
   });
 
   it("suggests a link's parts from the item and its campaign", () => {
@@ -28,6 +34,8 @@ it("takes an https posted link only", () => {
   expect(isPostedUrl("")).toBe(true);
   expect(isPostedUrl("http://example.com")).toBe(false);
   expect(isPostedUrl("javascript:alert(1)")).toBe(false);
+  expect(isPostedUrl("https://example.com\\@evil.test")).toBe(false);
+  expect(postedUrl("https://WWW.Example.com")).toBe("https://www.example.com/");
 });
 
 it("moves a stage at a time, stopping at either end", () => {
@@ -42,6 +50,7 @@ describe("Melbourne time", () => {
     expect(melbourneToIso("2027-06-30", "18:00")).toBe("2027-06-30T08:00:00.000Z");
     expect(melbourneInputParts("2027-01-30T07:00:00.000Z")).toEqual({ date: "2027-01-30", time: "18:00" });
     expect(whenText("2027-01-20T08:30:00.000Z")).toBe("Wed 20 Jan, 7:30 pm");
+    expect(longWhenText("2027-01-20T08:30:00.000Z")).toBe("Wednesday 20 January 2027, 7:30 pm");
     expect(() => melbourneToIso("2027-10-03", "02:30")).toThrow(RangeError);
   });
 

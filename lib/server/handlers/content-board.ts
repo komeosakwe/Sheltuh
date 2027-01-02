@@ -1,10 +1,10 @@
 import {
   CONTENT_MAX,
-  isCampaignUrl,
+  campaignUrl as normalCampaignUrl,
   isChannel,
   isKind,
-  isPostedUrl,
   isStage,
+  postedUrl as normalPostedUrl,
   MAX_CAMPAIGN_EVENTS,
   type ContentBoard,
   type ContentCampaign,
@@ -88,9 +88,25 @@ interface ItemRow {
   created_at: string | Date;
   updated_at: string | Date;
   link_label: string | null;
+  /** Whether the tracking link's organiser is linked to someone in the sales tracker (SALES_SEES). */
+  link_linked: boolean | null;
   views: string | number | null;
-  orders: number | null;
   tickets: string | number | null;
+}
+
+/**
+ * SQL: whether the sales role may see event `$ev`'s figures: its organiser is
+ * linked (by an admin: only an admin links accounts, handlers/sales.ts) to
+ * someone in the sales tracker, whose totals the sales board already shows
+ * it. An admin sees every event's.
+ */
+const salesSees = (ev: string) => `exists (select 1 from public.events se join private.sales_people sp on sp.organiser_id = se.organiser_id where se.id = ${ev})`;
+
+/** Whether the sales role may see this event's tracking links and their figures (salesSees). */
+async function maySeeEventFigures(db: Db, caller: Caller, eventId: string): Promise<boolean> {
+  if (caller.isAdmin) return true;
+  const [row] = await db.query<{ ok: boolean }>(`select ${salesSees("$1")} as ok`, [eventId]);
+  return row?.ok === true;
 }
 
 /**
@@ -101,20 +117,20 @@ interface ItemRow {
 const ITEM_SELECT = `
   select i.id, i.title, i.kind, i.channel, i.stage, i.event_id, i.campaign_id, i.campaign_url, i.tracking_link_id, i.script,
          i.scheduled_at, i.posted_url, i.owner_id, i.notes, i.version, i.created_by, i.updated_by, i.created_at, i.updated_at,
-         tl.label as link_label, r.views, s.orders, s.tickets
+         tl.label as link_label, case when tl.id is not null then ${salesSees("tl.event_id")} end as link_linked, r.views, s.tickets
     from private.content_items i
     left join public.event_tracking_links tl on tl.id = i.tracking_link_id
     left join lateral (
       select coalesce(sum(v.views), 0)::bigint as views from public.event_view_counts v where v.event_id = tl.event_id and v.link_code = tl.code
     ) r on tl.id is not null
     left join lateral (
-      select count(*)::int as orders,
-             coalesce(sum((select coalesce(sum((li ->> 'quantity')::int * coalesce((li ->> 'admits')::int, 1)), 0) from jsonb_array_elements(o.line_items) li)), 0)::bigint as tickets
+      select coalesce(sum((select coalesce(sum((li ->> 'quantity')::int * coalesce((li ->> 'admits')::int, 1)), 0) from jsonb_array_elements(o.line_items) li)), 0)::bigint as tickets
         from public.orders o
        where o.event_id = tl.event_id and o.status = 'paid' and o.tracking_code = tl.code
     ) s on tl.id is not null`;
 
-function toItem(r: ItemRow): ContentItem {
+/** An item as `caller` may see it: without its results for the sales role unless salesSees. */
+function toItem(r: ItemRow, caller: Caller): ContentItem {
   return {
     id: r.id,
     title: r.title,
@@ -136,15 +152,15 @@ function toItem(r: ItemRow): ContentItem {
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
     results:
-      r.tracking_link_id && r.link_label !== null
-        ? { label: r.link_label, views: Number(r.views ?? 0), orders: Number(r.orders ?? 0), ticketsSold: Number(r.tickets ?? 0) }
+      r.tracking_link_id && r.link_label !== null && (caller.isAdmin || r.link_linked === true)
+        ? { label: r.link_label, views: Number(r.views ?? 0), ticketsSold: Number(r.tickets ?? 0) }
         : null,
   };
 }
 
-async function loadItem(db: Db, itemId: string): Promise<ContentItem | null> {
+async function loadItem(db: Db, itemId: string, caller: Caller): Promise<ContentItem | null> {
   const [row] = await db.query<ItemRow>(`${ITEM_SELECT} where i.id = $1`, [itemId]);
-  return row ? toItem(row) : null;
+  return row ? toItem(row, caller) : null;
 }
 
 interface CampaignRow {
@@ -206,7 +222,7 @@ export const getContentBoard: Handler = withContentBoard(async (_req, _params, {
     loadCampaigns(db),
     salesTeamMembers(db),
   ]);
-  const items = rows.map(toItem);
+  const items = rows.map((row) => toItem(row, caller));
   const eventIds = [...new Set([...items.flatMap((item) => (item.eventId ? [item.eventId] : [])), ...campaigns.flatMap((c) => c.eventIds)])];
   const events = eventIds.length
     ? (await db.query<Parameters<typeof toEvent>[0]>(`select ${EVENT_COLUMNS} from public.events e where e.id = any($1::uuid[]) order by e.starts_at, e.id`, [eventIds])).map(toEvent)
@@ -237,13 +253,18 @@ export const searchContentEvents: Handler = withContentBoard(async (req, _params
   return okPrivate({ events: rows.map(toEvent) });
 });
 
-/** GET /api/admin/content/events/[eventId]/links — the event's tracking links (made by its organiser) to pick from. */
-export const listContentTrackingLinks: Handler<{ eventId: string }> = withContentBoard(async (_req, { eventId }, { db }) => {
+/**
+ * GET /api/admin/content/events/[eventId]/links — a published event's tracking
+ * links (made by its organiser) to pick from. 404 for an event that isn't
+ * published, and for the sales role an event whose organiser isn't linked to
+ * anyone in the sales tracker (salesSees).
+ */
+export const listContentTrackingLinks: Handler<{ eventId: string }> = withContentBoard(async (_req, { eventId }, { db }, caller) => {
   if (!isUuid(eventId)) throw new HttpError(404, NOT_FOUND);
-  const [event] = await db.query(`select 1 from public.events where id = $1`, [eventId]);
-  if (!event) throw new HttpError(404, NOT_FOUND);
+  const [event] = await db.query(`select 1 from public.events where id = $1 and status = 'published'`, [eventId]);
+  if (!event || !(await maySeeEventFigures(db, caller, eventId))) throw new HttpError(404, NOT_FOUND);
   const links = await db.query<TrackingLinkChoice>(
-    `select l.id, l.label, l.code from public.event_tracking_links l where l.event_id = $1 order by l.created_at desc, l.id`,
+    `select l.id, l.label from public.event_tracking_links l where l.event_id = $1 order by l.created_at desc, l.id`,
     [eventId],
   );
   return okPrivate({ links });
@@ -284,8 +305,12 @@ function optionalId(raw: unknown, field: string, errors: Record<string, string>,
 
 const ITEM_FIELDS = ["title", "kind", "channel", "stage", "eventId", "campaignId", "campaignUrl", "trackingLinkId", "script", "scheduledAt", "postedUrl", "ownerId", "notes"] as const;
 
-/** Checks a whole item, as it would be saved. 400 with each field's error. */
-async function checkItem(db: Db, deps: Deps, body: Record<string, unknown>): Promise<ContentItemInput> {
+/**
+ * Checks a whole item, as it would be saved. 400 with each field's error.
+ * `current`: the item as it is (a change): its event, tracking link and owner
+ * are checked again only when they change, so an item keeps what it was given.
+ */
+async function checkItem(db: Db, deps: Deps, body: Record<string, unknown>, caller: Caller, current: ContentItem | null): Promise<ContentItemInput> {
   const errors: Record<string, string> = {};
   const title = line(body.title, "title", CONTENT_MAX.title, errors, "Give it a title.");
   if (!isKind(body.kind)) errors.kind = "Choose a type.";
@@ -297,12 +322,14 @@ async function checkItem(db: Db, deps: Deps, body: Record<string, unknown>): Pro
   const trackingLinkId = optionalId(body.trackingLinkId, "trackingLinkId", errors, "Choose a tracking link.");
   const ownerId = optionalId(body.ownerId, "ownerId", errors, "Choose who owns it.");
 
-  const campaignUrl = typeof body.campaignUrl === "string" ? body.campaignUrl.trim() : body.campaignUrl == null ? "" : null;
-  if (campaignUrl === null || campaignUrl.length > CONTENT_MAX.url || !isCampaignUrl(campaignUrl, deps.siteUrl())) {
-    errors.campaignUrl = "Use a link from Campaign links, on this site, with a source, medium and campaign.";
+  const rawCampaignUrl = typeof body.campaignUrl === "string" ? body.campaignUrl.trim() : body.campaignUrl == null ? "" : null;
+  const campaignUrl = rawCampaignUrl === null ? null : normalCampaignUrl(rawCampaignUrl, deps.siteUrl());
+  if (campaignUrl === null || campaignUrl.length > CONTENT_MAX.url) {
+    errors.campaignUrl = "Use a link from Campaign links to the home page or an event, with a source, medium and campaign.";
   }
-  const postedUrl = typeof body.postedUrl === "string" ? body.postedUrl.trim() : body.postedUrl == null ? "" : null;
-  if (postedUrl === null || postedUrl.length > CONTENT_MAX.url || !isPostedUrl(postedUrl)) errors.postedUrl = "Enter the post’s link, starting https://.";
+  const rawPostedUrl = typeof body.postedUrl === "string" ? body.postedUrl.trim() : body.postedUrl == null ? "" : null;
+  const postedUrl = rawPostedUrl === null ? null : normalPostedUrl(rawPostedUrl);
+  if (postedUrl === null || postedUrl.length > CONTENT_MAX.url) errors.postedUrl = "Enter the post’s link, starting https://.";
 
   let scheduledAt: string | null = null;
   if (body.scheduledAt !== null && body.scheduledAt !== undefined && body.scheduledAt !== "") {
@@ -317,16 +344,22 @@ async function checkItem(db: Db, deps: Deps, body: Record<string, unknown>): Pro
   const script = text(body.script, "script", CONTENT_MAX.script, errors);
   const notes = text(body.notes, "notes", CONTENT_MAX.notes, errors);
 
-  // What it points at has to exist (and the link be the event's; the owner on the team).
-  if (eventId && !errors.eventId && !(await db.query(`select 1 from public.events where id = $1`, [eventId])).length) errors.eventId = "That event isn’t there any more.";
+  // What it points at has to exist: a new event published, a new link the event's (and, for the sales role, one
+  // whose figures it may see), a new owner on the team.
+  const newEvent = eventId !== (current?.eventId ?? null);
+  const newLink = trackingLinkId !== (current?.trackingLinkId ?? null) || (newEvent && trackingLinkId !== null);
+  if (eventId && newEvent && !errors.eventId && !(await db.query(`select 1 from public.events where id = $1 and status = 'published'`, [eventId])).length) {
+    errors.eventId = "Choose a published event.";
+  }
   if (campaignId && !errors.campaignId && !(await db.query(`select 1 from private.content_campaigns where id = $1`, [campaignId])).length) {
     errors.campaignId = "That campaign isn’t there any more.";
   }
-  if (trackingLinkId && eventId && !errors.trackingLinkId && !errors.eventId) {
+  if (trackingLinkId && eventId && newLink && !errors.trackingLinkId && !errors.eventId) {
     const [link] = await db.query(`select 1 from public.event_tracking_links where id = $1 and event_id = $2`, [trackingLinkId, eventId]);
-    if (!link) errors.trackingLinkId = "Choose one of this event’s tracking links.";
+    if (!link || !(await maySeeEventFigures(db, caller, eventId))) errors.trackingLinkId = "Choose one of this event’s tracking links.";
   }
-  if (ownerId && !errors.ownerId && !(await isSalesTeam(db, ownerId))) errors.ownerId = "Choose an admin or someone in sales.";
+  const newOwner = ownerId !== (current?.ownerId ?? null);
+  if (ownerId && newOwner && !errors.ownerId && !(await isSalesTeam(db, ownerId))) errors.ownerId = "Choose an admin or someone in sales.";
 
   if (Object.keys(errors).length) fail(errors);
   return {
@@ -366,13 +399,13 @@ const itemValues = (input: ContentItemInput) => [
 export const createContentItem: Handler = withContentBoard(async (req, _params, deps, caller) => {
   const { db } = deps;
   const body = await readJson(req);
-  const input = await checkItem(db, deps, body);
+  const input = await checkItem(db, deps, body, caller, null);
   const [row] = await db.query<{ id: string }>(
     `insert into private.content_items (title, kind, channel, stage, event_id, campaign_id, campaign_url, tracking_link_id, script, scheduled_at, posted_url, owner_id, notes, created_by, updated_by)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14) returning id`,
     [...itemValues(input), caller.userId],
   );
-  return createdPrivate(await loadItem(db, row.id));
+  return createdPrivate(await loadItem(db, row.id, caller));
 });
 
 /** The item's id from the address, or 404. */
@@ -398,13 +431,13 @@ export const updateContentItem: Handler<{ itemId: string }> = withContentBoard(a
   const itemId = itemIdOf(raw);
   const body = await readJson(req);
   const version = versionOf(body);
-  const current = await loadItem(db, itemId);
+  const current = await loadItem(db, itemId, caller);
   if (!current) throw new HttpError(404, ITEM_GONE);
   if (current.version !== version) throw new HttpError(409, CHANGED, undefined, { code: "item_changed", item: current });
   const merged: Record<string, unknown> = Object.fromEntries(ITEM_FIELDS.map((field) => [field, field in body ? body[field] : current[field]]));
   // A new event means the old one's tracking link no longer applies.
   if ("eventId" in body && body.eventId !== current.eventId && !("trackingLinkId" in body)) merged.trackingLinkId = null;
-  const input = await checkItem(db, deps, merged);
+  const input = await checkItem(db, deps, merged, caller, current);
   const updated = await db.query<{ id: string }>(
     `update private.content_items
         set title = $1, kind = $2, channel = $3, stage = $4, event_id = $5, campaign_id = $6, campaign_url = $7, tracking_link_id = $8, script = $9,
@@ -414,11 +447,11 @@ export const updateContentItem: Handler<{ itemId: string }> = withContentBoard(a
     [...itemValues(input), caller.userId, itemId, version],
   );
   if (!updated.length) {
-    const now = await loadItem(db, itemId);
+    const now = await loadItem(db, itemId, caller);
     if (!now) throw new HttpError(404, ITEM_GONE);
     throw new HttpError(409, CHANGED, undefined, { code: "item_changed", item: now });
   }
-  return okPrivate(await loadItem(db, itemId));
+  return okPrivate(await loadItem(db, itemId, caller));
 });
 
 /** DELETE /api/admin/content/items/[itemId] — 204; 404 when it's already gone. */
@@ -439,7 +472,8 @@ function day(raw: unknown, field: string, errors: Record<string, string>): strin
   return raw;
 }
 
-async function checkCampaign(db: Db, body: Record<string, unknown>) {
+/** `had`: the campaign's events now (a change): only ones added must be published. */
+async function checkCampaign(db: Db, body: Record<string, unknown>, had: readonly string[] = []) {
   const errors: Record<string, string> = {};
   const name = line(body.name, "name", CONTENT_MAX.campaignName, errors, "Give the campaign a name.");
   const goal = text(body.goal, "goal", CONTENT_MAX.goal, errors).trim();
@@ -453,8 +487,9 @@ async function checkCampaign(db: Db, body: Record<string, unknown>) {
   else {
     eventIds = [...new Set((raw as string[]).map((id) => id.toLowerCase()))];
     if (eventIds.length) {
-      const found = await db.query<{ id: string }>(`select id from public.events where id = any($1::uuid[])`, [eventIds]);
-      if (found.length !== eventIds.length) errors.eventIds = "One of those events isn’t there any more.";
+      const found = await db.query<{ id: string; status: string }>(`select id, status::text as status from public.events where id = any($1::uuid[])`, [eventIds]);
+      const usable = found.filter((e) => e.status === "published" || had.includes(e.id));
+      if (usable.length !== eventIds.length) errors.eventIds = "Choose published events.";
     }
   }
   if (Object.keys(errors).length) fail(errors);
@@ -493,7 +528,8 @@ export const updateContentCampaign: Handler<{ campaignId: string }> = withConten
   const campaignId = campaignIdOf(raw);
   const body = await readJson(req);
   const version = versionOf(body);
-  const input = await checkCampaign(db, body);
+  const had = await db.query<{ event_id: string }>(`select event_id from private.content_campaign_events where campaign_id = $1`, [campaignId]);
+  const input = await checkCampaign(db, body, had.map((row) => row.event_id));
   const saved = await saveCampaign(db, campaignId, version, input, caller.userId);
   if (!saved) throw new HttpError(404, CAMPAIGN_GONE);
   const [campaign] = await loadCampaigns(db, [campaignId]);

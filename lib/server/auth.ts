@@ -10,8 +10,11 @@ export interface Caller {
   /** From the user's app_metadata (only settable server-side — see scripts/promote-admin.ts). */
   isAdmin: boolean;
   /**
-   * app_metadata role `sales`: the sales tracker and nothing else of the admin's
-   * (requireSalesOrAdmin; docs/supabase-setup.md grants it). Never set with
+   * app_metadata role `sales`: the sales tracker (requireSalesOrAdmin) and, while
+   * NEXT_PUBLIC_CONTENT_BOARD is on, the content board (requireContentAccess in
+   * handlers/content-board.ts, which shows it tracking-link figures only for
+   * organisers an admin has linked to someone in the tracker), and nothing else
+   * of the admin's (docs/supabase-setup.md grants it). Never set with
    * `isAdmin`; absent means no.
    */
   isSales?: boolean;
@@ -103,7 +106,9 @@ export async function requireAdmin(req: Request, verify: VerifyAccessToken): Pro
 
 /**
  * The sales tracker's routes (/api/admin/sales/*) only: an admin, or the sales
- * role. Every other admin route keeps requireAdmin, which a sales caller fails.
+ * role. The content board's (/api/admin/content/*) have their own guard
+ * (requireContentAccess: a 404 for anyone else). Every other admin route keeps
+ * requireAdmin, which a sales caller fails.
  */
 export async function requireSalesOrAdmin(req: Request, verify: VerifyAccessToken): Promise<Caller> {
   const caller = await requireCaller(req, verify);

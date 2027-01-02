@@ -11,9 +11,10 @@ import {
   updateContentCampaign,
   updateContentItem,
 } from "@/lib/server/handlers/content-board";
+import { adminAddSalesPeople } from "@/lib/server/handlers/sales";
 import { createTrackingLink } from "@/lib/server/handlers/tracking-links";
 import { SITE_URL, TestApi } from "./helpers/api";
-import { approvedOrganiser, insertOrder, publishedEvent } from "./helpers/fixtures";
+import { approvedOrganiser, draftEvent, insertOrder, publishedEvent } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 /** The content board's API (docs/architecture-content-board.md): admins and the sales role, behind NEXT_PUBLIC_CONTENT_BOARD. */
@@ -78,7 +79,7 @@ describe("who can use it", () => {
     for (const res of [
       await api.call(getContentBoard, { token: sales.token }),
       await api.call(searchContentEvents, { token: sales.token, query: { q: "x" } }),
-      await api.call(listContentTrackingLinks, { token: sales.token, params: { eventId: event.eventId } }),
+      await api.call(listContentTrackingLinks, { token: admin.token, params: { eventId: event.eventId } }),
     ]) {
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -177,13 +178,19 @@ describe("events, tracking links and results", () => {
     expect((await api.call(searchContentEvents, { token: member.token, query: { q: "night" } })).status).toBe(404);
   });
 
+  /** Links the event's organiser to someone in the sales tracker, as an admin does (sales_people.organiser_id). */
+  async function linkInSales(organiserId: string) {
+    const added = await api.call(adminAddSalesPeople, { token: admin.token, method: "POST", body: { people: [{ track: "host", org: "Night Market" }] } });
+    await api.db.query(`update private.sales_people set organiser_id = $2 where id = $1`, [added.body.people[0].id, organiserId]);
+  }
+
   it("lists the event's tracking links, and shows an item's views and tickets sold through its link", async () => {
     const { event, link } = await eventWithLink();
-    const links = await api.call(listContentTrackingLinks, { token: sales.token, params: { eventId: event.eventId } });
-    expect(links.body.links).toEqual([{ id: link.linkId, label: "Instagram reel", code: link.code }]);
+    const links = await api.call(listContentTrackingLinks, { token: admin.token, params: { eventId: event.eventId } });
+    expect(links.body.links).toEqual([{ id: link.linkId, label: "Instagram reel" }]);
 
     const { body: item } = await newItem(admin.token, { ...post, eventId: event.eventId, trackingLinkId: link.linkId });
-    expect(item.results).toEqual({ label: "Instagram reel", views: 0, orders: 0, ticketsSold: 0 });
+    expect(item.results).toEqual({ label: "Instagram reel", views: 0, ticketsSold: 0 });
 
     await api.db.query(
       `insert into public.event_view_counts (event_id, day, source, link_code, views) values ($1, current_date, 'tracking', $2, 7)`,
@@ -194,8 +201,8 @@ describe("events, tracking links and results", () => {
     const other = await insertOrder(api, event, "other@example.com");
     await api.db.query(`update public.orders set line_items = '[{"quantity": 5}]'::jsonb where id = $1`, [other]);
 
-    const [shown] = (await board(sales.token)).items;
-    expect(shown.results).toEqual({ label: "Instagram reel", views: 7, orders: 1, ticketsSold: 3 });
+    const [shown] = (await board(admin.token)).items;
+    expect(shown.results).toEqual({ label: "Instagram reel", views: 7, ticketsSold: 3 });
     expect((await board()).events).toEqual([expect.objectContaining({ id: event.eventId, title: "Night Market" })]);
   });
 
@@ -208,6 +215,81 @@ describe("events, tracking links and results", () => {
     const { body: item } = await newItem(admin.token, { ...post, eventId: first.event.eventId, trackingLinkId: first.link.linkId });
     const moved = await patch(item.id, { version: 1, eventId: second.event.eventId });
     expect(moved.body).toMatchObject({ eventId: second.event.eventId, trackingLinkId: null, results: null });
+  });
+
+  it("shows the sales role an event's links and results only once its organiser is linked to someone in sales", async () => {
+    const { organiser, event, link } = await eventWithLink();
+    const { body: item } = await newItem(admin.token, { ...post, eventId: event.eventId, trackingLinkId: link.linkId });
+    const params = { eventId: event.eventId };
+
+    // Not linked: no results, no links, and it can't pick one.
+    expect((await board(sales.token)).items[0]).toMatchObject({ id: item.id, trackingLinkId: link.linkId, results: null });
+    expect((await api.call(listContentTrackingLinks, { token: sales.token, params })).status).toBe(404);
+    const picked = await newItem(sales.token, { ...post, eventId: event.eventId, trackingLinkId: link.linkId });
+    expect(picked.body.fieldErrors).toEqual({ trackingLinkId: "Choose one of this event’s tracking links." });
+    // Its other saves keep the admin's link, and say nothing of the results.
+    const edited = await patch(item.id, { version: 1, notes: "Sales note" }, sales.token);
+    expect(edited.body).toMatchObject({ notes: "Sales note", trackingLinkId: link.linkId, results: null });
+    const stale = await patch(item.id, { version: 1, notes: "Again" }, sales.token);
+    expect(stale.body.item.results).toBeNull();
+    // An admin sees them whatever.
+    expect((await board(admin.token)).items[0].results).toEqual({ label: "Instagram reel", views: 0, ticketsSold: 0 });
+
+    await linkInSales(organiser.organiserId);
+    expect((await board(sales.token)).items[0].results).toEqual({ label: "Instagram reel", views: 0, ticketsSold: 0 });
+    expect((await api.call(listContentTrackingLinks, { token: sales.token, params })).body.links).toEqual([{ id: link.linkId, label: "Instagram reel" }]);
+    expect((await newItem(sales.token, { ...post, eventId: event.eventId, trackingLinkId: link.linkId })).status).toBe(201);
+  });
+
+  it("links only a published event, lists no links for one that isn't, and keeps an item's event once it's unpublished", async () => {
+    const organiser = await approvedOrganiser(api, admin);
+    const draft = await draftEvent(api, organiser);
+    expect((await newItem(admin.token, { ...post, eventId: draft.eventId })).body.fieldErrors).toEqual({ eventId: "Choose a published event." });
+    expect((await api.call(listContentTrackingLinks, { token: admin.token, params: { eventId: draft.eventId } })).status).toBe(404);
+    const campaign = await api.call(createContentCampaign, { token: admin.token, body: { name: "X", eventIds: [draft.eventId] } });
+    expect(campaign.body.fieldErrors).toEqual({ eventIds: "Choose published events." });
+
+    const { event, link } = await eventWithLink();
+    const { body: item } = await newItem(admin.token, { ...post, eventId: event.eventId, trackingLinkId: link.linkId });
+    const { body: made } = await api.call(createContentCampaign, { token: admin.token, body: { name: "Y", eventIds: [event.eventId] } });
+    await api.db.query(`update public.events set status = 'draft' where id = $1`, [event.eventId]);
+    const renamed = await patch(item.id, { version: 1, title: "Renamed" });
+    expect(renamed.body).toMatchObject({ title: "Renamed", eventId: event.eventId, trackingLinkId: link.linkId });
+    const kept = await api.call(updateContentCampaign, { token: admin.token, method: "PATCH", params: { campaignId: made.id }, body: { version: 1, name: "Y2", eventIds: [event.eventId] } });
+    expect(kept.body).toMatchObject({ name: "Y2", eventIds: [event.eventId] });
+  });
+
+  it("keeps an item when its event is deleted, without its event or tracking link", async () => {
+    const { event, link } = await eventWithLink();
+    const { body: item } = await newItem(admin.token, { ...post, eventId: event.eventId, trackingLinkId: link.linkId });
+    await api.db.query(`delete from public.event_view_counts where event_id = $1`, [event.eventId]);
+    await api.db.query(`delete from public.ticket_types where event_id = $1`, [event.eventId]);
+    await api.db.query(`delete from public.events where id = $1`, [event.eventId]);
+    const [after] = (await board()).items;
+    expect(after).toMatchObject({ id: item.id, eventId: null, trackingLinkId: null, results: null });
+  });
+});
+
+describe("links and owners", () => {
+  it("stores links as parsed, and refuses backslashes and campaign links to other pages", async () => {
+    const made = await newItem(admin.token, {
+      ...post,
+      campaignUrl: `${SITE_URL.toUpperCase().replace("HTTPS", "https")}/?utm_source=instagram&utm_medium=post&utm_campaign=summer`,
+      postedUrl: "https://WWW.Instagram.com/p/abc",
+    });
+    expect(made.body).toMatchObject({ campaignUrl: `${SITE_URL}/?utm_source=instagram&utm_medium=post&utm_campaign=summer`, postedUrl: "https://www.instagram.com/p/abc" });
+    for (const campaignUrl of [`${SITE_URL}/map?utm_source=a&utm_medium=b&utm_campaign=c`, `${SITE_URL}/events/x\\y?utm_source=a&utm_medium=b&utm_campaign=c`]) {
+      expect((await newItem(admin.token, { ...post, campaignUrl })).body.fieldErrors).toHaveProperty("campaignUrl");
+    }
+    expect((await newItem(admin.token, { ...post, postedUrl: "https://example.com\\@evil.test/" })).body.fieldErrors).toHaveProperty("postedUrl");
+  });
+
+  it("checks the owner only when it changes", async () => {
+    const departing = await api.signUp({ sales: true });
+    const { body: item } = await newItem(admin.token, { ...post, ownerId: departing.userId });
+    await api.db.query(`update auth.users set raw_app_meta_data = '{}'::jsonb where id = $1`, [departing.userId]);
+    expect((await patch(item.id, { version: 1, stage: "script" })).body).toMatchObject({ stage: "script", ownerId: departing.userId });
+    expect((await patch(item.id, { version: 2, ownerId: member.userId })).body.fieldErrors).toEqual({ ownerId: "Choose an admin or someone in sales." });
   });
 });
 

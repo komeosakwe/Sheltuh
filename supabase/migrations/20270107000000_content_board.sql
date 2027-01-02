@@ -77,9 +77,10 @@ create table private.content_items (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   -- Scheduled means there's a time: the calendar puts it there.
-  constraint content_items_scheduled_time check (stage <> 'scheduled' or scheduled_at is not null),
-  -- A tracking link belongs to an event: without one there's no link.
-  constraint content_items_tracking_needs_event check (tracking_link_id is null or event_id is not null)
+  constraint content_items_scheduled_time check (stage <> 'scheduled' or scheduled_at is not null)
+  -- A tracking link is one of the item's event's (the API checks it). No check
+  -- here: deleting the event sets event_id null before its links' deletion sets
+  -- tracking_link_id null, and a check between the two would refuse it.
 );
 create index content_items_scheduled_idx on private.content_items (scheduled_at) where scheduled_at is not null;
 create index content_items_campaign_idx on private.content_items (campaign_id) where campaign_id is not null;

@@ -16,6 +16,7 @@ import {
   CONTENT_MAX,
   CONTENT_STAGES,
   KIND_LABELS,
+  longWhenText,
   melbourneInputParts,
   melbourneToIso,
   STAGE_LABELS,
@@ -310,7 +311,7 @@ function ItemForm({
           </label>
         </div>
         <p id="content-when-hint" className={`${T.bodyS} text-muted`}>
-          Melbourne time.
+          {whenHint(form.date, form.time)}
         </p>
         {errors.scheduledAt && (
           <p id="content-when-error" className="text-sm text-danger error-icon">
@@ -469,6 +470,16 @@ function ItemForm({
         ))}
     </form>
   );
+}
+
+/** The chosen time in words (the date field's order follows the browser's language), or what the fields take. */
+function whenHint(date: string, time: string): string {
+  if (!date) return "Melbourne time.";
+  try {
+    return `${longWhenText(melbourneToIso(date, time || "00:00"))}, Melbourne time.`;
+  } catch {
+    return "Melbourne time.";
+  }
 }
 
 const nameOf = (board: ContentBoard, id: string) => board.team.find((p) => p.id === id)?.name ?? "someone no longer on the team";

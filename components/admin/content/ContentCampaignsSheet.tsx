@@ -174,6 +174,9 @@ function CampaignForm({
           <input {...fieldProps("campaign-ends", errors.endsOn)} type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} className={adminInputClass} />
         </SalesField>
       </div>
+      {campaignDates({ startsOn: startsOn || null, endsOn: endsOn || null }) && (
+        <p className={`${T.bodyS} text-muted`}>{campaignDates({ startsOn: startsOn || null, endsOn: endsOn || null })}</p>
+      )}
       <ContentEventPicker id="campaign-events" label="Events" max={MAX_CAMPAIGN_EVENTS} chosen={events} onChange={setEvents} error={errors.eventIds} />
       {error && (
         <Notice tone="danger" role="alert">

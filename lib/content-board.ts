@@ -54,7 +54,6 @@ export interface ContentEventRef {
 export interface ContentResults {
   label: string;
   views: number;
-  orders: number;
   ticketsSold: number;
 }
 
@@ -110,7 +109,6 @@ export interface ContentBoard {
 export interface TrackingLinkChoice {
   id: string;
   label: string;
-  code: string;
 }
 
 /** What the item sheet saves. */
@@ -148,36 +146,44 @@ export function nextStage(stage: ContentStage, by: 1 | -1): ContentStage | null 
 }
 
 const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content"] as const;
+/** The pages a campaign link may open: the home page or an event's page. */
+const CAMPAIGN_PATH = /^\/(events\/[a-z0-9]+(-[a-z0-9]+)*)?$/;
 
 /**
- * Whether `url` is a campaign link as the Campaign links page makes it: the
- * site's own address (`origin`), a path, utm_source, utm_medium and
- * utm_campaign (utm_content optional) in the shape analytics keeps, and no
- * other parameter or fragment. "" (none) is fine.
+ * A campaign link as the Campaign links page makes it, as it's stored (the
+ * parsed, normalised address), or null when it isn't one: the site's own
+ * address (`origin`), the home page or an event's page (/events/{slug}),
+ * utm_source, utm_medium and utm_campaign (utm_content optional) in the shape
+ * analytics keeps, and nothing else: no other parameter, fragment, sign-in
+ * or backslash. "" (none) stays "".
  */
-export function isCampaignUrl(url: string, origin: string): boolean {
-  if (url === "") return true;
+export function campaignUrl(url: string, origin: string): string | null {
+  if (url === "") return "";
+  if (url.includes("\\")) return null;
   let parsed: URL;
   let site: URL;
   try {
     parsed = new URL(url);
     site = new URL(origin);
   } catch {
-    return false;
+    return null;
   }
-  if (parsed.origin !== site.origin || parsed.hash || parsed.username || parsed.password) return false;
+  if (parsed.origin !== site.origin || parsed.hash || parsed.username || parsed.password || !CAMPAIGN_PATH.test(parsed.pathname)) return null;
   const keys = [...parsed.searchParams.keys()];
-  if (keys.some((key) => !UTM_KEYS.some((utm) => utm === key)) || new Set(keys).size !== keys.length) return false;
+  if (keys.some((key) => !UTM_KEYS.some((utm) => utm === key)) || new Set(keys).size !== keys.length) return null;
   for (const key of UTM_KEYS) {
     const value = parsed.searchParams.get(key);
     if (value === null) {
-      if (key !== "utm_content") return false;
+      if (key !== "utm_content") return null;
       continue;
     }
-    if (!value || campaignValue(value) !== value) return false;
+    if (!value || campaignValue(value) !== value) return null;
   }
-  return true;
+  return parsed.href;
 }
+
+/** Whether `url` is a campaign link (campaignUrl). */
+export const isCampaignUrl = (url: string, origin: string) => campaignUrl(url, origin) !== null;
 
 /** The utm_campaign of a campaign link, for finding it in usage analytics. */
 export function campaignTag(url: string): string | null {
@@ -188,16 +194,20 @@ export function campaignTag(url: string): string | null {
   }
 }
 
-/** A posted link: https, any site. "" (none) is fine. */
-export function isPostedUrl(url: string): boolean {
-  if (url === "") return true;
+/** A posted link as it's stored (normalised), or null: https, any site, no sign-in, no backslash. "" (none) stays "". */
+export function postedUrl(url: string): string | null {
+  if (url === "") return "";
+  if (url.includes("\\")) return null;
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "https:" && !parsed.username && !parsed.password && parsed.hostname.includes(".");
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password && parsed.hostname.includes(".") ? parsed.href : null;
   } catch {
-    return false;
+    return null;
   }
 }
+
+/** Whether `url` is a posted link (postedUrl). */
+export const isPostedUrl = (url: string) => postedUrl(url) !== null;
 
 /** The medium a link gets for each kind, as the Campaign links page suggests them. */
 const MEDIUM_FOR: Record<ContentKind, string> = { post: "post", reel: "post", story: "story", email: "newsletter", blog: "blog" };
@@ -231,6 +241,11 @@ const DAY_PARTS = new Intl.DateTimeFormat("en-AU", { timeZone: CONTENT_TIME_ZONE
 
 /** "9:30 am" in Melbourne. */
 export const timeText = (iso: string) => TIME.format(new Date(iso)).replace(/\s?([ap])m$/i, " $1m").toLowerCase();
+const LONG_DAY = new Intl.DateTimeFormat("en-AU", { timeZone: CONTENT_TIME_ZONE, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+/** "Friday 9 January 2027, 9:30 am" in Melbourne: the day in words, whatever order the browser's date field uses. */
+export const longWhenText = (iso: string) => `${LONG_DAY.format(new Date(iso)).replace(",", "")}, ${timeText(iso)}`;
+
 /** "Fri 9 Jan, 9:30 am" in Melbourne. */
 export function whenText(iso: string): string {
   const parts = Object.fromEntries(DAY_PARTS.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));

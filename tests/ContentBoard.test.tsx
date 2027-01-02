@@ -78,7 +78,7 @@ const SCHEDULED = item("Early bird", {
   eventId: EVENT.id,
   campaignId: CAMPAIGN.id,
   trackingLinkId: "55555555-5555-4555-8555-555555555555",
-  results: { label: "Instagram reel", views: 120, orders: 4, ticketsSold: 9 },
+  results: { label: "Instagram reel", views: 120, ticketsSold: 9 },
 });
 const POSTED = item("Newsletter", { stage: "posted", kind: "email", channel: "email", scheduledAt: "2027-01-12T22:00:00.000Z", postedUrl: "https://sheltuh.substack.com/p/1" });
 
@@ -90,7 +90,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   for (const mock of Object.values(api)) mock.mockReset();
   api.getContentBoard.mockResolvedValue(boardOf([IDEA, SCRIPT, SCHEDULED, POSTED]));
-  api.getContentTrackingLinks.mockResolvedValue({ links: [{ id: "55555555-5555-4555-8555-555555555555", label: "Instagram reel", code: "abcdefg" }] });
+  api.getContentTrackingLinks.mockResolvedValue({ links: [{ id: "55555555-5555-4555-8555-555555555555", label: "Instagram reel" }] });
   api.searchContentEvents.mockResolvedValue({ events: [] });
   window.history.replaceState(null, "", "/admin/content");
   stubBrowser();
@@ -129,6 +129,8 @@ describe("the Board", () => {
     expect(card.getByText("Wed 20 Jan, 7:30 pm")).toBeInTheDocument();
     expect(card.getByText("Night Market")).toBeInTheDocument();
     expect(card.getByText("120 views · 9 tickets sold")).toBeInTheDocument();
+    // An email by email is just "Email".
+    expect(within(column("posted")).getByText("Email")).toBeInTheDocument();
   });
 
   it("moves an item on with its button, saying so, and back with the other", async () => {
@@ -208,6 +210,8 @@ describe("the Calendar", () => {
     const sheet = await screen.findByRole("dialog", { name: "New item" });
     expect(within(sheet).getByLabelText("Date")).toHaveValue("2027-01-22");
     expect(within(sheet).getByLabelText("Time")).toHaveValue("10:00");
+    // The day in words, whatever order the browser's date field shows.
+    expect(within(sheet).getByText("Friday 22 January 2027, 10:00 am, Melbourne time.")).toBeInTheDocument();
     expect(within(sheet).getByRole("combobox", { name: "Stage" })).toHaveValue("scheduled");
   });
 });

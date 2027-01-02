@@ -7001,12 +7001,18 @@ filters) and Numbers. Every admin sees the same people.
 
 - **The sales role.** An account with `app_metadata.role = "sales"` (granted
   in the SQL editor, docs/supabase-setup.md, "Give someone the sales role")
-  uses the tracker as an admin does and nothing else. `requireSalesOrAdmin`
-  (`lib/server/auth.ts`) guards only `/api/admin/sales/*`; every other admin
-  route keeps `requireAdmin` (403 for it), and nothing else reads
-  `Caller.isSales` (tests/server/sales-role.test.ts holds the list). In the
+  uses the tracker as an admin does and, while `NEXT_PUBLIC_CONTENT_BOARD` is
+  on, the content board (docs/architecture-content-board.md), and nothing else.
+  `requireSalesOrAdmin` (`lib/server/auth.ts`) guards only `/api/admin/sales/*`;
+  the content board's `/api/admin/content/*` has its own guard
+  (`requireContentAccess`, `lib/server/handlers/content-board.ts`), which also
+  shows the role tracking-link figures only for events whose organiser an admin
+  has linked to someone here; every other admin route keeps `requireAdmin` (403
+  for it), and nothing else reads `Caller.isSales`
+  (tests/server/sales-role.test.ts holds the list). In the
   browser `AdminShell` frames `/admin/sales` and the pages under it for the
-  role, with Sales as the only place, and refuses every other admin page as
+  role (and `/admin/content` while the board is on), with Sales (and Content)
+  its only places, and refuses every other admin page as
   it does a member's. What it can't do there: search organisers to link an
   account, open one, or link one by id (403: a linked account shows its
   ticket sales; an admin links them, and it can unlink), give a new email

@@ -438,7 +438,11 @@ people should still join. Deleting the account has the same effect.
 The sales role opens the sales tracker (`/admin/sales`: Today, Pipeline,
 List, Numbers, follow-ups, Open in Gmail, linking their own mailbox) and no
 other admin page or API: no takedowns, refunds, event edits, organisers,
-banners, invites or emails (docs/architecture.md, "Sales tracker"). It's
+banners, invites or emails (docs/architecture.md, "Sales tracker"). While
+`NEXT_PUBLIC_CONTENT_BOARD` is on it also opens the content board
+(`/admin/content`), where it sees a post's tracking-link views and tickets
+sold only for organisers an admin has linked to someone in the sales tracker
+(docs/architecture-content-board.md). It's
 `app_metadata.role = "sales"`, which only the service role can write, so the
 person can't give it to themselves.
 
