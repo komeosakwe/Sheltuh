@@ -16,8 +16,8 @@ import {
 import { clearUnpaidOrderDetails } from "./unpaid-details";
 
 /**
- * Payments nobody comes back to by themselves (docs/architecture.md, "Payment
- * checks and alerts"), looked for after each checkout sweep
+ * Payments nobody comes back to by themselves
+ * (docs/architecture/payment-checks-and-alerts.md), looked for after each checkout sweep
  * (./checkout-expiry.ts). Everything goes through the webhook's own paths and
  * Stripe idempotency keys, so running beside a webhook, or twice, settles or
  * refunds an order once.

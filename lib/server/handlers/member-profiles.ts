@@ -18,7 +18,7 @@ import type { ProfileContentField } from "../types";
 import { fail } from "../validation";
 
 /**
- * Member profiles (docs/architecture.md, "Member profiles"): another member's
+ * Member profiles (docs/architecture/member-profiles.md): another member's
  * opt-in profile and photo. Who may see one is decided in one place,
  * private.member_profile_visible: the viewer has a profile; neither is
  * suspended; neither blocks the other; and the profile is visible (or the

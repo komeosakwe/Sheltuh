@@ -47,7 +47,7 @@ export async function unsetGoing(eventId: string, getToken: GetToken) {
   return apiFetch<MyGoingStatus>(`${base(eventId)}/me`, { method: "DELETE", token });
 }
 
-// Count-only "going" for external-ticket events (docs/architecture.md, "External ticketing").
+// Count-only "going" for external-ticket events (docs/architecture/external-ticketing.md).
 const externalBase = (eventId: string) => `/events/${encodeURIComponent(eventId)}/external-going`;
 
 /** Public count; `countHidden` below three, `closed` if the event isn't external or has ended. */
@@ -72,7 +72,7 @@ export async function unsetExternalGoing(eventId: string, getToken: GetToken) {
   return apiFetch<MyExternalGoing>(`${externalBase(eventId)}/me`, { method: "DELETE", token });
 }
 
-// Ticketless "I'm going" on Sheltüh-ticketed events (docs/architecture.md, "Interested (going without a ticket)").
+// Ticketless "I'm going" on Sheltüh-ticketed events (docs/architecture/whos-going.md, "Interested (going without a ticket)").
 // Count only: the total is getGoingSummary's `interestedCount`.
 const interestBase = (eventId: string) => `/events/${encodeURIComponent(eventId)}/interested/me`;
 

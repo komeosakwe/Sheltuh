@@ -649,7 +649,7 @@ export async function adminRemoveProfileContent(profileId: string, input: Remove
 }
 
 // ---------------------------------------------------------------------------
-// Account invites (docs/architecture.md, "Account invites")
+// Account invites (docs/architecture/account-invites.md)
 // ---------------------------------------------------------------------------
 
 /** Invites in one status (default `pending`), newest first. `expired` includes pending invites whose link has run out. */
@@ -696,7 +696,7 @@ export async function adminRevokeInvite(inviteId: string, getToken: GetToken) {
 }
 
 // ---------------------------------------------------------------------------
-// Organiser links (docs/architecture.md, "Organiser links")
+// Organiser links (docs/architecture/account-invites.md, "Organiser links")
 // ---------------------------------------------------------------------------
 
 /** Every organiser link, newest first, with its state and the organiser it made. Never a token. */

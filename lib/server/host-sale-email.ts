@@ -22,8 +22,8 @@ import { emailSummaryCard } from "./ticket-email";
 import type { EventRecord } from "./types";
 
 /**
- * The email to a host when tickets to their event sell (docs/architecture.md,
- * "Sale emails"): what sold, their share after fees, how many have sold so
+ * The email to a host when tickets to their event sell
+ * (docs/architecture/sale-emails.md): what sold, their share after fees, how many have sold so
  * far, and a link to the event's Orders tab. One email can cover several
  * orders. It never says anything about a buyer: the builder isn't given a
  * name, an address or an order id, so it can't.

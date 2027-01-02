@@ -2621,7 +2621,7 @@ textarea:not([class*="aria-invalid:border-"])[aria-invalid="true"] {
   }
 }
 
-/* The printable QR sign (components/dashboard/EventQrSign.tsx; docs/architecture.md, "Event QR codes"): a
+/* The printable QR sign (components/dashboard/EventQrSign.tsx; docs/architecture/event-qr-codes.md): a
    portrait A4 or A5 sheet in black ink on white paper whatever the theme, with no full-bleed ink, so it prints
    the same on any printer. Its type and the code are sized in container units (1cqw is 1% of the sheet's
    width: 2.1mm on A4, 1.48mm on A5, which is A4 at 1/√2), so the preview on screen is the printed page at any

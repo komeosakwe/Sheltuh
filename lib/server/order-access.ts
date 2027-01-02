@@ -4,7 +4,7 @@ import { keyedHash } from "./client-key";
 import type { Deps } from "./deps";
 
 /**
- * The order access token (docs/architecture.md, "Buyer email checks"): proof
+ * The order access token (docs/architecture/buyer-email-checks.md): proof
  * that a request comes from the browser that started a paid checkout, which
  * the order id alone isn't (the ticket email's "View your ticket(s)" link
  * carries the id, so whoever got the email has it too).

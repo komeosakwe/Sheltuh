@@ -184,7 +184,7 @@ describe("getOrderPayment", () => {
   });
 });
 
-// The Idempotency-Key (lib/api/checkout-attempt.ts; docs/architecture.md, "Checkout idempotency").
+// The Idempotency-Key (lib/api/checkout-attempt.ts; docs/architecture/checkout-idempotency.md).
 describe("checkout attempts", () => {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   const GA = [{ ticketTypeId: "ga", quantity: 2 }];

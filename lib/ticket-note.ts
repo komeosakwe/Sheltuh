@@ -12,7 +12,7 @@ import {
  * under the event's name on the buyer's ticket ("Be here. Be now. Phones stay
  * in the pouch."). Only ticket holders see it: the ticket page
  * (CustomerOrder), a ticket offer and a received ticket, never the public
- * event (docs/architecture.md, "Ticket note and last entry"). Shared by the
+ * event (docs/architecture/ticket-note-and-last-entry.md). Shared by the
  * API (lib/server/event-input.ts parseTicketNote, the source of truth) and
  * the editor, so the limit and the cleaning can't drift. The database holds
  * the same rules (events_ticket_note_check: private.before_you_go_text_ok

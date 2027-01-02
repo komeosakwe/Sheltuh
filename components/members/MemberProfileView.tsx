@@ -28,8 +28,8 @@ const BLOCK_RATE_LIMITED = "You’ve blocked a lot of people today. Try again to
 type Focus = "compose-open" | "sent" | "block-cancel" | "block-open" | "reported" | "heading";
 
 /**
- * A member's profile as other members see it (docs/architecture.md, "Member
- * profiles"): their photo (or initials), name, bio, Instagram, the upcoming
+ * A member's profile as other members see it
+ * (docs/architecture/member-profiles.md): their photo (or initials), name, bio, Instagram, the upcoming
  * events they've added themselves to, and Message, Block and Report. Your
  * own profile says it's how others see you, with a link to edit it, and has
  * no actions. Everything is the member's own text, shown as text (a bio's

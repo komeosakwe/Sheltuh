@@ -293,7 +293,7 @@ describe("organiser profile addresses", () => {
       `mailto:support@sheltuh.com.au?subject=${encodeURIComponent("Report: Static Collective (/organisers/static-collective)")}`,
     );
   });
-  it("uses the organiser's slug over their id when they have one (docs/architecture.md, \"Organiser addresses\")", () => {
+  it("uses the organiser's slug over their id when they have one (docs/architecture/organiser-addresses.md)", () => {
     const id = "0b6f4a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b";
     expect(organiserProfilePath(id, "mkay-presents")).toBe("/organisers/mkay-presents");
     expect(organiserProfilePath(id, undefined)).toBe(`/organisers/${id}`);

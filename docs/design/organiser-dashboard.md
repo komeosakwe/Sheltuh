@@ -3,7 +3,7 @@
 The owner's compact, mobile-first layout for `/dashboard` and `/dashboard/events` (27 Dec 2026). It replaces the card,
 stat and spacing rules of Latte's FINAL frames (807:11407, 807:11451, 807:11772) on these two pages; their colours,
 statuses and words stay. Tokens only: `border-surface-border` for the 1px card edges, `rounded-card` (16px) and
-`rounded-control` (8px). What the numbers mean is in `docs/architecture.md`, "Organiser dashboard summaries".
+`rounded-control` (8px). What the numbers mean is in `docs/architecture/organiser-dashboard-summaries.md`.
 
 ## The frame on a phone (every organiser page)
 

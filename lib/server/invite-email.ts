@@ -5,7 +5,7 @@ import { kitButtons, kitFooter, kitFooterText, kitHelpText, kitIntro, kitIntroTe
 import { ticketWordmarkImage } from "./email-ticket-layout";
 
 /**
- * The account invite email (docs/architecture.md, "Account invites"): an
+ * The account invite email (docs/architecture/account-invites.md): an
  * admin set up an invite for someone who asked to join Sheltüh, as an
  * organiser or a member. Transactional, sent once per admin action (no
  * automatic reminders): why they're getting it, the one link, how long it

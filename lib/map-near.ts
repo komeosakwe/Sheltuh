@@ -1,7 +1,7 @@
 /**
  * "Near me" on /map: which events are nearest the visitor, in what order to list them, and what the
  * map should frame. Pure, and browser-only like everything that touches the visitor's position
- * (docs/architecture.md, "Location (near you)"): nothing here stores or sends a coordinate.
+ * (docs/architecture/location-near-you.md): nothing here stores or sends a coordinate.
  * Distances are great-circle, from the visitor (or their saved suburb's centre) to the event's pin,
  * or to its suburb's centre when it has no pin of its own: approximate, like /search's.
  */

@@ -8,7 +8,7 @@ import type { Handler } from "../route";
 import { findOrganiserByOwner } from "./organiser-guard";
 
 /**
- * Organiser logos (docs/architecture.md, "Organiser profiles";
+ * Organiser logos (docs/architecture/organiser-profiles.md;
  * supabase/migrations/20261105000000_organiser_logos.sql). The organiser is
  * always the caller's own, from the token. Writes go through the private.*
  * functions, which lock the organiser row and log the change.

@@ -17,7 +17,7 @@ import { CRON_SECRET, SITE_URL, TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent, giveOrganiserLogo, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// Onboarding emails: docs/architecture.md, "Onboarding emails";
+// Onboarding emails: docs/architecture/onboarding-emails.md;
 // supabase/migrations/20261111000700_onboarding_emails.sql;
 // lib/server/email-outbox.ts (deliverOnboardingEmail).
 

@@ -4,7 +4,7 @@ import { HttpError } from "./http";
 /**
  * The event listing fields on a database without their migration
  * (supabase/migrations/20270105000000_event_listing_fields.sql;
- * docs/architecture.md, "Event listing fields"), which may be applied after
+ * docs/architecture/event-listing-fields.md), which may be applied after
  * the app deploys.
  *
  * - Reads never fail: the columns are read as the row's JSON

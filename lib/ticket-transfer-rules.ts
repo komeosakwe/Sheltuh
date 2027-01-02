@@ -1,6 +1,6 @@
 /**
- * The owner's rules for sending a ticket to someone (docs/architecture.md,
- * "Ticket transfers"), one constant each. The server passes every value to
+ * The owner's rules for sending a ticket to someone
+ * (docs/architecture/ticket-transfers.md), one constant each. The server passes every value to
  * the database functions as a parameter (the database enforces them), so
  * changing a rule is a one-line change here, with no migration. The UI reads
  * them for its copy. The two durations are Postgres intervals (and

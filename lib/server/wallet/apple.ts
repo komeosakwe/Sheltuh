@@ -29,7 +29,7 @@ import {
  * PNGs already are, and pass.json is small).
  *
  * No web service in v1: no webServiceURL or authenticationToken, so a saved
- * pass never updates (docs/architecture.md, "Wallet passes").
+ * pass never updates (docs/architecture/wallet-passes.md).
  */
 
 const DOS_DATE_1980_01_01 = (0 << 9) | (1 << 5) | 1;

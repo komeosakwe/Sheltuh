@@ -29,7 +29,7 @@ import { application, approvedOrganiser, draftEvent, giveOrganiserLogo, publishe
 import { CAMERA_MAKE, GPS_SECONDS, jpegWithGps, webpChunks } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
-// Organiser logos: docs/architecture.md, "Organiser profiles";
+// Organiser logos: docs/architecture/organiser-profiles.md;
 // supabase/migrations/20261105000000_organiser_logos.sql.
 
 let api: TestApi;

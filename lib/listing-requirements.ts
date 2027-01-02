@@ -3,7 +3,7 @@ import { plainText } from "@/lib/formatted-text";
 
 /**
  * What an organiser's event needs before it's published or sent for review
- * (docs/architecture.md, "Listing requirements"): a one-line summary, access
+ * (docs/architecture/event-listing-fields.md, "Listing requirements"): a one-line summary, access
  * details, an About (the description) of at least ABOUT_MIN_WORDS words, and
  * an age limit. Shared by the API (lib/server/listing-refusal.ts, the source
  * of truth, in the organiser's publish and submit handlers) and the editor

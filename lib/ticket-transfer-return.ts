@@ -2,7 +2,7 @@ import { LINK_TOKEN_PATTERN } from "@/lib/link-token";
 
 /*
  * What a tab keeps for itself across a sign-in round trip when sending or
- * accepting a ticket (docs/architecture.md, "Ticket transfers"). Only this
+ * accepting a ticket (docs/architecture/ticket-transfers.md). Only this
  * tab's sessionStorage: never a cookie, a query string or localStorage, and
  * never in a sign-in `next` (OAuth puts `next` in Supabase's redirect URL,
  * so it would reach Supabase Auth's logs). Storage that's blocked is simply

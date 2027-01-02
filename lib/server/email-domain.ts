@@ -4,8 +4,8 @@ import type { Deps } from "./deps";
 import { HttpError } from "./http";
 
 /**
- * Buyer email checks beyond the format (docs/architecture.md, "Buyer email
- * checks"), for every checkout email (paid and free, general admission and
+ * Buyer email checks beyond the format
+ * (docs/architecture/buyer-email-checks.md), for every checkout email (paid and free, general admission and
  * seated) and every new address of an email change. In order, after the
  * format (isPlainEmailAddress) has passed:
  * 1. a special-use domain (isSpecialUseDomain: .test, .local, .onion …)

@@ -14,7 +14,7 @@ import { TestApi } from "./helpers/api";
 import { signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-/** The sales tracker (docs/architecture.md, "Sales tracker"): admins only, shared between them, and it emails nobody. */
+/** The sales tracker (docs/architecture/sales-tracker.md): admins only, shared between them, and it emails nobody. */
 
 let api: TestApi;
 let reset: () => Promise<void>;

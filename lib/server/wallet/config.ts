@@ -1,7 +1,7 @@
 import { createPrivateKey, X509Certificate, type KeyObject } from "node:crypto";
 
 /**
- * Wallet pass configuration (docs/architecture.md, "Wallet passes";
+ * Wallet pass configuration (docs/architecture/wallet-passes.md;
  * docs/wallet-setup.md). Each provider is on only when every one of its
  * server-only variables is set and valid; otherwise it's off, and the API
  * neither offers its button (CustomerOrder.wallet) nor serves its passes

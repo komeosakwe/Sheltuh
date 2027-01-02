@@ -922,7 +922,7 @@ describe("Who's Going — signed in", () => {
   });
 });
 
-// The ticketless "I'm going" (docs/architecture.md, "Interested (going without a ticket)"): the external event's
+// The ticketless "I'm going" (docs/architecture/whos-going.md, "Interested (going without a ticket)"): the external event's
 // toggle, for a signed-in member whose email holds no ticket. Count only: never a name on the list.
 describe("Who's Going — I'm going without a ticket", () => {
   const OPEN = { interested: false, open: true };

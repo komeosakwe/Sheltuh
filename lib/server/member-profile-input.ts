@@ -5,7 +5,7 @@ import { containsLink, hasInvisibleOrControl, parseDisplayName } from "./profile
 import { fail } from "./validation";
 
 /**
- * A member's profile edits (docs/architecture.md, "Member profiles"): what
+ * A member's profile edits (docs/architecture/member-profiles.md): what
  * other verified members see once the profile is visible.
  */
 

@@ -11,7 +11,7 @@ import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
 // The per-client seat-hold limit (supabase/migrations/20261103000000_seat_hold_client_limits.sql,
-// lib/server/client-key.ts; docs/architecture.md, "Reserved seating").
+// lib/server/client-key.ts; docs/architecture/reserved-seating.md).
 
 const IP = "203.0.113.7";
 const OTHER_IP = "198.51.100.20";

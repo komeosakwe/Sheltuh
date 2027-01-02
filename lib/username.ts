@@ -1,7 +1,7 @@
 import { CLAIM_WORDS, makesAClaim, skeleton } from "@/lib/lookalikes";
 
 /**
- * Member usernames (docs/architecture.md, "Usernames"): the rules, shared by
+ * Member usernames (docs/architecture/usernames.md): the rules, shared by
  * the API (lib/server/username-input.ts adds the web-address check) and the
  * settings form. Plain string functions, safe in the browser.
  *

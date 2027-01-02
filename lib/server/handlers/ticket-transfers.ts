@@ -40,8 +40,8 @@ import { optionalCaller } from "./free-orders";
 import { lookupCustomerOrder, ORDER_NOT_FOUND, ticketPageOrder } from "./orders";
 
 /**
- * Ticket transfers' routes ("Send ticket to a friend"; docs/architecture.md,
- * "Ticket transfers"; supabase/migrations/20261203000000_ticket_transfers.sql).
+ * Ticket transfers' routes ("Send ticket to a friend";
+ * docs/architecture/ticket-transfers.md; supabase/migrations/20261203000000_ticket_transfers.sql).
  *
  * Every answer is `private, no-store`. Bodies are read with a 2 KB cap.
  * Tokens, addresses and names are never logged: an order is named by its

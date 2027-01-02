@@ -31,8 +31,8 @@ import type { EventRecord } from "./types";
 
 /**
  * The reminder sent to a ticket holder the day before an event, or the
- * morning of it (private.queue_event_reminders, docs/architecture.md, "Event
- * reminders"). One email per person per event, on the shared layout
+ * morning of it (private.queue_event_reminders,
+ * docs/architecture/event-reminders.md). One email per person per event, on the shared layout
  * (lib/server/email-kit.ts). It is service information about
  * a purchase the person made, so it has no unsubscribe link and no marketing;
  * its footer says why they got it. Sent as an automatic message (`Auto-Submitted`), so

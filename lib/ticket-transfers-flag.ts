@@ -1,5 +1,5 @@
 /**
- * Sending tickets to someone (docs/architecture.md, "Ticket transfers") is
+ * Sending tickets to someone (docs/architecture/ticket-transfers.md) is
  * dark-launched behind NEXT_PUBLIC_TICKET_TRANSFERS (.env.example): "1" lets
  * a ticket's buyer send it (the ticket page's "Send ticket", and the API's
  * send route). Anything else hides sending, and the send route is a 404.

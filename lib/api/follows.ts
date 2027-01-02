@@ -3,7 +3,7 @@ import type { PublicEvent } from "./public-events";
 import type { FollowedOrganiser, FollowingIds, FollowInput, FollowStatus, Paginated, UnsubscribeFollowResult } from "./types";
 
 /**
- * Following organisers (docs/architecture.md, "Following organisers").
+ * Following organisers (docs/architecture/following-organisers.md).
  * Following needs a verified email (ApiError 403); reading your own follows
  * and unfollowing need only a sign-in.
  */

@@ -21,7 +21,7 @@ function failure(err: unknown): string {
 /**
  * Settings' Notifications card (Latte's 434:7610): "Sale emails", whether the
  * organiser is emailed when tickets to their events sell (GET and PUT
- * /organisers/me/sale-emails; docs/architecture.md, "Sale emails"). It saves
+ * /organisers/me/sale-emails; docs/architecture/sale-emails.md). It saves
  * at once, on screen first and back if it's refused, saying why. Nothing is
  * shown until it's known, nor where the server can't send them yet. Opened
  * from the email's link, it takes the page (and focus) to the card.

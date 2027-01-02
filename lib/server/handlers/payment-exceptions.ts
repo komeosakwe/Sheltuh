@@ -8,7 +8,7 @@ import type { Handler } from "../route";
 import { fail } from "../validation";
 
 /**
- * Payment exceptions (docs/architecture.md, "Refunds made in Stripe"):
+ * Payment exceptions (docs/architecture/refunds-made-in-stripe.md):
  * refunds that didn't complete, partial refunds and refunds that couldn't be
  * requested, for an admin to act on in the Stripe dashboard and then resolve
  * with a note. Nothing here changes an order, restores a ticket or calls

@@ -1,7 +1,7 @@
 /**
  * "Support Sheltüh": an optional amount a buyer adds to a paid checkout,
- * which goes entirely to Sheltüh, the platform (docs/architecture.md,
- * "Support Sheltüh"; supabase/migrations/20261110000100_order_support.sql).
+ * which goes entirely to Sheltüh, the platform
+ * (docs/architecture/support-sheltuh.md; supabase/migrations/20261110000100_order_support.sql).
  * Plain data and copy, safe on the client and the server, so the checkout
  * UI, the API's validation, Stripe's line item and the ticket email all say
  * and allow the same thing.

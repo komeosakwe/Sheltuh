@@ -1,6 +1,6 @@
 /**
- * Checkout attempts on a client (docs/architecture.md, "Checkout
- * idempotency"), for the web (lib/api/checkout-attempt.ts) and the native
+ * Checkout attempts on a client
+ * (docs/architecture/checkout-idempotency.md), for the web (lib/api/checkout-attempt.ts) and the native
  * app (mobile/src/api/checkout.ts): no imports that run but the pay window,
  * so both can take it. Each passes its own uuid generator (the browser's
  * `crypto.randomUUID`, the app's expo-crypto: Hermes has none) and its own

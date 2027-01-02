@@ -136,8 +136,8 @@ email, rather than click a link. Supabase sends links by default, so:
 
 Cloudflare Turnstile, a CAPTCHA that is usually invisible, on the email
 forms: sign in (`/login` and the "signed out, sign in again" box), sign up,
-"Send reset code" and "Resend code" (design in `docs/architecture.md`,
-"Human check"). The site gets a token from Cloudflare and passes it to
+"Send reset code" and "Resend code" (design in
+`docs/architecture/human-check.md`). The site gets a token from Cloudflare and passes it to
 Supabase, and **Supabase** checks it with Cloudflare. The secret key goes
 only into Supabase, never into Vercel or `.env*`. Google and Apple sign-in
 aren't affected. Turnstile's free plan covers this.
@@ -205,7 +205,7 @@ protection first, then remove the variable and redeploy.
 ### Sign in with Google and Apple (optional)
 
 "Continue with Google" and "Continue with Apple" on `/login` and `/signup`
-(design in `docs/architecture.md`, "Sign in with Google and Apple"). They
+(design in `docs/architecture/sign-in-with-google-and-apple.md`). They
 stay hidden until both providers are set up here **and**
 `NEXT_PUBLIC_AUTH_PROVIDERS` lists them, so do this first and set the flag
 last. You can do just Google; Apple costs US$99 a year. Decide first which
@@ -290,7 +290,7 @@ checked.
 1. **URL Configuration:** Site URL `https://sheltuh.com.au`, exactly
    the origin people use. **Redirect URLs: none for production**: Supabase
    accepts any return path on the Site URL's host (whether it also checks
-   the scheme and port is unverified: `architecture.md`, "`next`: no open
+   the scheme and port is unverified: `architecture/sign-in-with-google-and-apple.md`, "`next`: no open
    redirect"). Only for an HTTPS host you own
    and control add an exact entry, e.g.
    `https://staging.sheltuh.com.au/auth/callback**`. **Never add a
@@ -318,7 +318,7 @@ checked.
 ### Sign in with Google and Apple in the app (optional)
 
 "Continue with Apple" and "Continue with Google" in the native app (design
-in `docs/architecture.md`, "In the app (native ID tokens)"). They stay
+in `docs/architecture/sign-in-with-google-and-apple.md`, "In the app (native ID tokens)"). They stay
 hidden until the app's EAS flag lists them (`DEPLOYMENT.md`), so do this
 first. Do the website's setup above first too: the app adds client IDs to
 the same providers. Work on the **test** Supabase project with a
@@ -377,7 +377,7 @@ Google tokens that production's Supabase accepts.
    can't send a nonce and Google's iOS SDK puts its own in the token, so
    without this Supabase refuses the app's Google tokens. Only the ID-token
    sign-in reads it, so the website's flow doesn't change (the risk:
-   `architecture.md`, "Accepted risks in the app").
+   `architecture/sign-in-with-google-and-apple.md`, "Accepted risks in the app").
 10. **Apple → Client IDs:** production `au.com.sheltuh.web,au.com.sheltuh.app`
     (the Services ID first); test `au.com.sheltuh.app.dev`. "Skip nonce
     check" stays **off**: the app sends a nonce and Supabase checks it.
@@ -438,7 +438,7 @@ people should still join. Deleting the account has the same effect.
 The sales role opens the sales tracker (`/admin/sales`: Today, Pipeline,
 List, Numbers, follow-ups, Open in Gmail, linking their own mailbox) and no
 other admin page or API: no takedowns, refunds, event edits, organisers,
-banners, invites or emails (docs/architecture.md, "Sales tracker"). It's
+banners, invites or emails (docs/architecture/sales-tracker.md). It's
 `app_metadata.role = "sales"`, which only the service role can write, so the
 person can't give it to themselves.
 
@@ -480,7 +480,7 @@ returning id, email;
 
 The API refuses them from their next request, and from the next Gmail run
 nothing in a mailbox they linked is read, nor anyone they added in any
-mailbox (docs/architecture.md, "Sales tracker: Gmail"); the same goes for an
+mailbox (docs/architecture/sales-tracker.md, "Sales tracker: Gmail"); the same goes for an
 account that's banned or deleted. Still disconnect their mailbox on the sales
 page (as an admin) if they linked one: that deletes its token and takes back
 Google's permission, and until then the page shows it as not read for over
@@ -778,7 +778,7 @@ by the event's organiser, signed in on the door device. Events of
 platform-managed organisers (no owner account) are checked in by an admin,
 signed in as themselves on the same door page (`/dashboard/{event id}/check-in`);
 admins can't check in for organisers' own events
-(`20261023000100_review_hardening.sql`; docs/architecture.md, "Check-in").
+(`20261023000100_review_hardening.sql`; docs/architecture/check-in.md).
 An event's check-ins (no buyer data), with who scanned:
 
 ```sql
@@ -794,8 +794,8 @@ SQL: an `update tickets set checked_in_at = null` would leave no record.
 
 `20261122000000_order_buyer_details.sql` adds `orders.buyer_name` and
 `details_notice_at`, the audit tables `private.order_detail_exports` and
-`private.order_detail_views` and the functions behind the organiser's Orders view (docs/architecture.md,
-"Organiser orders"). It's additive (no existing row changes, nothing is
+`private.order_detail_views` and the functions behind the organiser's Orders view
+(docs/architecture/organiser-orders.md). It's additive (no existing row changes, nothing is
 backfilled: orders made before it are never shared) and replaces the order
 functions with versions that take a trailing, optional `p_buyer_name`.
 Deploy the migration before the app that sends names.
@@ -854,8 +854,8 @@ by the order's own address.
 
 ### Buyer email changes
 
-`20261130000000_order_email_changes.sql` (docs/architecture.md, "Buyer
-email checks") logs every change of a paid order's email, both addresses
+`20261130000000_order_email_changes.sql`
+(docs/architecture/buyer-email-checks.md) logs every change of a paid order's email, both addresses
 masked. Support changes an order's email from `/admin/emails` (find it by the
 order's reference, then "Change email", with a reason), never in SQL: an
 `update orders set buyer_email = …` would leave no record and wouldn't send
@@ -892,7 +892,7 @@ further change is support's.
 The admin search finds an order through its ticket email, and sent emails
 are purged after 90 days (see "Free-ticket and email outbox retention"):
 an order whose ticket email was sent more than 90 days ago can't be found
-or changed from `/admin/emails` (docs/architecture.md, "Not built yet").
+or changed from `/admin/emails` (docs/architecture/not-built-yet.md).
 
 An order's changes (no full addresses in this table), by the full order id
 from the verified Stripe payment's metadata `orderId` (`ord_` and 32
@@ -906,8 +906,8 @@ where c.order_id = '<the payment metadata orderId>' order by c.created_at, c.id;
 
 ### Ticket transfers (sending a ticket to someone)
 
-`20261203000000_ticket_transfers.sql` (docs/architecture.md, "Ticket
-transfers"; docs/DEPLOYMENT.md, migration 62) adds the offers
+`20261203000000_ticket_transfers.sql`
+(docs/architecture/ticket-transfers.md; docs/DEPLOYMENT.md, migration 62) adds the offers
 (`private.ticket_transfers`), their link tokens (hashed only) and the
 functions behind them, the door's `transferred` result and `scanned_last4`.
 Apply it in the SQL editor before deploying the app that reads it; sending
@@ -1008,8 +1008,8 @@ migration again.
 
 ### Reserved seating
 
-Seat maps, holds and sales are described in `docs/architecture.md`
-("Reserved seating"). Run these in the Supabase SQL editor. Each takes the
+Seat maps, holds and sales are described in
+`docs/architecture/reserved-seating.md`. Run these in the Supabase SQL editor. Each takes the
 event's seat lock first, as the app does, so it can't interleave with a
 checkout, a payment or a refund. Replace the `<…>` values; event ids are
 uuids, seat ids are the map's (e.g. `A12`), order ids `ord_…`.
@@ -1106,7 +1106,7 @@ order, so it shows the new seat), and tell the buyer.
 
 ### Group tickets (incident runbook)
 
-Design: docs/architecture.md, "Group tickets"; the migration is
+Design: docs/architecture/group-tickets.md; the migration is
 `20261120000000_group_tickets.sql`.
 
 **The flag only gates authoring.** `NEXT_PUBLIC_GROUP_TICKETS` unset stops new
@@ -1197,7 +1197,7 @@ have recorded.
 
 Since November 2026 every event photo is re-encoded on upload, which strips
 the GPS location, camera make, model and serial number, and other metadata
-(`docs/architecture.md`, `event_images`). Photos uploaded before that may
+(`docs/architecture/tables.md`, `event_images`). Photos uploaded before that may
 still carry it. `scripts/backfill-event-image-metadata.ts` re-encodes those
 photos the same way an upload is re-encoded today. Run it once, from your own
 computer, after the re-encoding release is deployed.
@@ -1322,8 +1322,8 @@ because the string may now be in your shell history.
 
 Every event photo is now also stored as WebP copies 320, 640, 1280 and
 1920 px wide, and cards, the feed, the event page and the app download the
-copy their box needs instead of the photo as stored (`docs/architecture.md`,
-"Event photo sizes"). Uploads make the copies themselves. Photos uploaded
+copy their box needs instead of the photo as stored
+(`docs/architecture/event-photo-sizes.md`). Uploads make the copies themselves. Photos uploaded
 before then need the one-off backfill below; until a photo has its copies,
 the photo as stored is served in their place, so nothing breaks in the
 meantime and the order of the backfill and the deploy doesn't matter.
@@ -1450,7 +1450,7 @@ select day, reason, refusals from private.free_order_refusals order by day desc,
 Any `platform_hourly_limit` or `platform_daily_limit` rows mean guest free
 bookings were refused for everyone for a while (the platform-wide caps on
 confirmation emails). A few are fine; a steady stream suggests someone is
-flooding the free path (docs/architecture.md, "Accepted risks (free
+flooding the free path (docs/architecture/free-tickets.md, "Accepted risks (free
 tickets)"). Each count stops at 10,000 a day.
 
 **Malformed addresses from before stricter checking.** Buyer and organiser
@@ -1518,7 +1518,7 @@ removed, either way.
 ### Account invites (optional)
 
 Admins invite people who asked to join, as an organiser or a member, from
-`/admin/invites` (`docs/architecture.md`, "Account invites"; migration
+`/admin/invites` (`docs/architecture/account-invites.md`; migration
 `20261108000000_account_invites.sql`). The invite email is ours, sent through
 the SMTP settings (§3), so there's **no Supabase template, Site URL or
 Redirect URL change**. Don't use the dashboard's **Invite user** button: its
@@ -1571,7 +1571,7 @@ behaviours aren't covered by the automated tests):
    the code Supabase emails, sign in with the new password, and accept. The
    account should show as confirmed in Authentication → Users, and the first
    password shouldn't sign in. If no code arrives, or the account stays
-   unconfirmed, the fallback doesn't work (`docs/architecture.md`,
+   unconfirmed, the fallback doesn't work (`docs/architecture/account-invites.md`,
    "Unverified Supabase behaviour").
 7. Invite a fresh address and open the link in two tabs; press Create
    account in both. Authentication → Users shows one account for the
@@ -1580,7 +1580,7 @@ behaviours aren't covered by the automated tests):
    there again works.
 8. Note whether Supabase answers "already exists" for a confirmed address,
    reuses an unconfirmed one, and whether the account shows as confirmed
-   after the token is verified (`docs/architecture.md`, "Accepted risks
+   after the token is verified (`docs/architecture/account-invites.md`, "Accepted risks
    (account invites)"). Delete any unconfirmed accounts an abandoned test
    left in Authentication → Users.
 
@@ -1613,7 +1613,7 @@ behaviours aren't covered by the automated tests):
      bank disputes a payment, with the date to answer by. Set that variable
      first: without it a dispute is only logged.
    - The two `payment_intent.*` events are how the native app's checkouts
-     (Stripe's PaymentSheet; `architecture.md`, "App checkout") are
+     (Stripe's PaymentSheet; `architecture/app-checkout.md`) are
      fulfilled: without them an app payment is taken but no tickets are
      issued (the checkout sweeper logs `stale_complete`). Add them in test
      **and** live mode, after the server that handles them is deployed and
@@ -1696,7 +1696,7 @@ behaviours aren't covered by the automated tests):
      `/.well-known/apple-developer-merchantid-domain-association` file (if
      its error message does, it goes in `public/.well-known/`); that Connect
      destination charges use the platform's settings here. Check in test
-     mode on real devices over HTTPS: `docs/architecture.md`, "Owner sandbox
+     mode on real devices over HTTPS: `docs/architecture/payment-flow.md`, "Owner sandbox
      checklist", items 11–13.
 6. Repeat steps 2–5 in live mode when you're ready to take real money.
    Live mode uses different keys and a different webhook secret, and the
@@ -1810,7 +1810,7 @@ from orders where stripe_payment_intent_id = 'pi_…';
      Don't change the order in SQL by hand: voiding also has to give the
      stock back and free the seats, which only the refund path does
      consistently. A supported void action is on the backlog
-     (docs/architecture.md, "Not built yet").
+     (docs/architecture/not-built-yet.md).
 - **Lost dispute (chargeback)**: Stripe takes the disputed amount (and its
   dispute fee) from Sheltüh's balance, and nothing is automatic (the order
   stays `paid`). To recover the organiser's share, reverse their transfer by
@@ -1832,7 +1832,7 @@ exception). A refund made before the order's payment webhook was processed
 until the payment arrives and judged by the same rule: in full, the order
 becomes `refunded` with no tickets ever issued; in part, the tickets are
 issued and the exception opened, exactly as if it had come after. Disputes are emailed to you, never
-handled automatically (docs/architecture.md, "Payment checks and alerts"). Partly refunded orders:
+handled automatically (docs/architecture/payment-checks-and-alerts.md). Partly refunded orders:
 
 ```sql
 select id, total_cents, application_fee_cents, support_cents, amount_refunded_cents, created_at
@@ -1935,7 +1935,7 @@ where id = '<order id>' and status = 'oversold_refund_required';
 
 ### Delayed payouts (organisers paid 2 days after the event)
 
-Optional, switched by `DELAYED_PAYOUTS=1` in Vercel (server-only; docs/DEPLOYMENT.md, Stripe step 7; design in docs/architecture.md, "Delayed payouts"). With it, a new paid checkout is a plain charge on the platform's Stripe account, and the job `GET /api/cron/payouts` (daily, 21:30 UTC) sends each organiser their share as a Stripe **transfer** once their event ended 48 hours ago. Orders made before the switch, or while it is off, are paid out with the payment, as before.
+Optional, switched by `DELAYED_PAYOUTS=1` in Vercel (server-only; docs/DEPLOYMENT.md, Stripe step 7; design in docs/architecture/delayed-payouts.md). With it, a new paid checkout is a plain charge on the platform's Stripe account, and the job `GET /api/cron/payouts` (daily, 21:30 UTC) sends each organiser their share as a Stripe **transfer** once their event ended 48 hours ago. Orders made before the switch, or while it is off, are paid out with the payment, as before.
 
 **1. Set the platform's Stripe payouts to manual, before turning the switch on.** The platform's money is Stripe balance until it is transferred. With Stripe's default automatic payouts, Stripe pays the platform's whole available balance, the organisers' unsent shares included, to Sheltüh's bank account every day, and a transfer would then fail with `balance_insufficient` (or worse, succeed from a balance the owner has since spent). So, in **test mode first, then live** (they are separate): Stripe dashboard → Settings → Business → Payouts → **Payout schedule → Manual** (the Dashboard path may be worded differently: it is the platform's own payout schedule, not a connected account's). Then pay out Sheltüh's own money by hand: Balances → Pay out, taking only what Sheltüh has earned.
 
@@ -2206,8 +2206,8 @@ select * from private.cron_runs;
 
 **Trending.** The email outbox's run (`GET /api/cron/email-outbox`, daily at
 21:00 UTC on Hobby: 8:00 am AEDT, 7:00 am AEST) also rebuilds the home page's Trending list after it has
-sent its emails (`private.refresh_trending()`, docs/architecture.md,
-"Trending"), with the same `CRON_SECRET`. (It used to be its own Vercel cron,
+sent its emails (`private.refresh_trending()`,
+docs/architecture/trending.md), with the same `CRON_SECRET`. (It used to be its own Vercel cron,
 `GET /api/cron/trending`; the payouts job took that slot because Hobby allows
 two crons. The route still works when called, with the secret.) Daily is a
 Hobby-plan limit, not a design choice: on Pro the 5-minute email run
@@ -2283,7 +2283,7 @@ and Apple").
      Stripe's webhook arrives, usually within seconds. The fuller test-mode
      run (declines, 3D Secure, duplicate webhooks, sold out, seat expiry) is
      the "Owner sandbox checklist (embedded checkout)" in
-     `docs/architecture.md`.
+     `docs/architecture/payment-flow.md`.
 6. In Stripe, check that the payment shows the application fee, with the
    rest transferred to the organiser's connected account.
 

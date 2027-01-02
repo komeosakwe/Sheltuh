@@ -1,6 +1,6 @@
 /**
- * Supabase Auth's admin API, for account invites only (docs/architecture.md,
- * "Account invites"): when an invitee presses "Create account" on our
+ * Supabase Auth's admin API, for account invites only
+ * (docs/architecture/account-invites.md): when an invitee presses "Create account" on our
  * `/invite` page, the server asks Supabase Auth for a sign-up token for the
  * invite's address, just in time, and hands its hash to that browser, which
  * verifies it (`verifyOtp`, type `invite`) and sets a password. Supabase
@@ -23,7 +23,7 @@
  * with `apikey` and `Authorization: Bearer` set to the key (what supabase-js
  * sends for the auth admin API) and `X-Supabase-Api-Version: 2024-01-01`, so
  * an error's machine-readable code is in `code`. No `data`: we never write
- * user_metadata (never used for authorisation, docs/architecture.md).
+ * user_metadata (never used for authorisation, docs/architecture/sign-in-with-google-and-apple.md).
  * Redirects are refused (`redirect: "error"`): the headers carry the key.
  * In production the project URL must be https, or there's no client.
  */

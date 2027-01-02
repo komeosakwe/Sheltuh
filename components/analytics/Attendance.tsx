@@ -25,8 +25,8 @@ export function attendanceShown(
 }
 
 /**
- * Door check-ins against tickets sold, all-time (docs/architecture.md,
- * "Organiser analytics" → What the report says about the door). Unscanned
+ * Door check-ins against tickets sold, all-time
+ * (docs/architecture/organiser-analytics.md → What the report says about the door). Unscanned
  * tickets are never called no-shows. `attendance` is null until a ticket
  * sells, and absent from older responses (then nothing shows). Until the
  * event's day, with nothing scanned, there's nothing to say: it doesn't show

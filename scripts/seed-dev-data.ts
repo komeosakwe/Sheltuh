@@ -4,7 +4,7 @@
  * before any real organiser has been through review. Each sample organiser
  * becomes a platform-managed organiser (no account). Platform-managed
  * organisers can't sell paid Sheltüh tickets (the database refuses them:
- * docs/architecture.md, "Admin authoring"), so sample events with a paid
+ * docs/architecture/admin-authoring.md), so sample events with a paid
  * ticket type are skipped. Safe to re-run: events whose slug already exists
  * are skipped.
  *

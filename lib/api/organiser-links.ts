@@ -2,7 +2,7 @@ import { apiFetch, type GetToken } from "./client";
 import type { OrganiserLinkJoinInput, OrganiserLinkJoinResult, OrganiserLinkView } from "./types";
 
 /**
- * The joining side of organiser links (docs/architecture.md, "Organiser
+ * The joining side of organiser links (docs/architecture/account-invites.md, "Organiser
  * links"). The link is `/organisers/join#token=…`; the token (from the
  * fragment) is the credential. Joining needs the person signed in with a
  * verified email (any address).

@@ -799,7 +799,7 @@ export const adminGetTicketHolds: Handler<{ eventId: string }> = async (req, { e
 
 /**
  * POST /api/admin/events/[eventId]/release-holds — body {reason?, release,
- * stopMinutes} (docs/architecture.md, "General admission holds"). In one
+ * stopMinutes} (docs/architecture/general-admission-holds.md). In one
  * step (private.admin_release_ticket_holds):
  * - `release` (required, so an empty or cut-off request changes nothing):
  *   true: every general admission hold of the event ends.

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import MapStyles from "@/components/map/MapStyles";
 
 /*
- * Photo focus on the map (docs/architecture.md, "Photo focus"). leaflet.css gives every `img` in the
+ * Photo focus on the map (docs/architecture/photo-focus.md). leaflet.css gives every `img` in the
  * marker pane `width: auto`, which beats a utility class such as `w-full`: a pin's 3:2 photo then
  * kept its own proportions instead of filling its box, and `object-position` had nothing to move.
  * jsdom can't compute that cascade, so this pins the two selectors' specificity; the real geometry

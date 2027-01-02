@@ -9,8 +9,8 @@ import { emailSummaryCard } from "./ticket-email";
 
 /**
  * "New from {organiser}": the email a member chose (when following) to get
- * when an organiser they follow publishes new events (docs/architecture.md,
- * "Following organisers"). At most one a day per organiser per member; it
+ * when an organiser they follow publishes new events
+ * (docs/architecture/following-organisers.md). At most one a day per organiser per member; it
  * lists every event announced since the last one. The brand look is shared
  * with every email (lib/server/email-kit.ts). Every email carries its own
  * unsubscribe link (a page that POSTs the fragment's token), in the body and

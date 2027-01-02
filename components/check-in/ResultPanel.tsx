@@ -94,7 +94,7 @@ function reasonAndDetails(result: DoorResult, now: Date, timeZone: string): { re
         ),
       };
     case "transferred":
-      // The buyer's code after they sent the ticket on (docs/architecture.md, "Ticket transfers"): nothing to undo.
+      // The buyer's code after they sent the ticket on (docs/architecture/ticket-transfers.md): nothing to undo.
       return {
         reason: "Sent to someone else",
         details: (

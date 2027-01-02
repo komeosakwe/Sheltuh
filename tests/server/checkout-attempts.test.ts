@@ -22,7 +22,7 @@ import { createTestDb } from "./helpers/test-db";
 
 // Paid checkout idempotency and abuse controls
 // (supabase/migrations/20261109000400_checkout_attempts.sql, lib/server/checkout-attempts.ts;
-// docs/architecture.md, "Checkout idempotency").
+// docs/architecture/checkout-idempotency.md).
 
 const KEY = "6f0d7a52-3b1c-4e8f-9a2d-1c5b7e9f0a11";
 const OTHER_KEY = "0b9e4c3a-8d7f-4a6b-b5c4-d3e2f1a0b9c8";

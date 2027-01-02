@@ -7,7 +7,7 @@ import { TestApi } from "./helpers/api";
 import { approvedOrganiser, insertOrder, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-/** The sales pipeline's API (docs/architecture.md, "Sales tracker"): the board, one person's record, moving, closing and who did what. */
+/** The sales pipeline's API (docs/architecture/sales-tracker.md): the board, one person's record, moving, closing and who did what. */
 
 let api: TestApi;
 let reset: () => Promise<void>;

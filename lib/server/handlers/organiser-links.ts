@@ -20,7 +20,7 @@ import { EVENT_CATEGORIES } from "../types";
 import { fail, requireCategories, requireString } from "../validation";
 
 /**
- * Organiser links (docs/architecture.md, "Organiser links";
+ * Organiser links (docs/architecture/account-invites.md, "Organiser links";
  * supabase/migrations/20261111000500_organiser_invite_links.sql). An admin
  * makes a link with no email or details and sends it however they like;
  * whoever opens it signs up or signs in as usual (any address, verified),

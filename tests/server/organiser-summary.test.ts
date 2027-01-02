@@ -29,7 +29,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * GET /organisers/me/overview and GET /organisers/me/events/summary
- * (docs/architecture.md, "Organiser dashboard summaries").
+ * (docs/architecture/organiser-dashboard-summaries.md).
  */
 
 let api: TestApi;

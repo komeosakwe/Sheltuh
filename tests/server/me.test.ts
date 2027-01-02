@@ -9,7 +9,7 @@ import { approvedOrganiser, draftEvent, insertOrder, publishedEvent, signUpAdmin
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * GET /api/me (lib/server/handlers/me.ts; docs/architecture.md, "API"): a
+ * GET /api/me (lib/server/handlers/me.ts; docs/architecture/api/README.md): a
  * verified member's own account summary. `upcomingCount` counts the
  * published, not yet started events the caller has a paid order for under
  * their verified email (ignoring case), each event once.
@@ -220,7 +220,7 @@ describe("GET /api/me", () => {
     expect(index?.indexdef).toMatch(/ON public\.orders USING btree \(lower\(buyer_email\), event_id\) WHERE \(status = 'paid'::(public\.)?order_status\)/);
   });
 
-  describe("username fields (docs/architecture.md, \"Usernames\")", () => {
+  describe("username fields (docs/architecture/usernames.md)", () => {
     const setUsername = (token: string, username: string) =>
       api.call(putMyUsername, { token, method: "PUT", body: { username } });
 

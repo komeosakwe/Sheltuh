@@ -8,7 +8,7 @@
  * deadline.
  *
  * The native app's payment sheet (checkout `paymentUi: "payment_sheet"`,
- * docs/architecture.md, "App checkout") is dark-launched behind
+ * docs/architecture/app-checkout.md) is dark-launched behind
  * APP_PAYMENT_SHEET (.env.example): "1" lets a checkout ask for one. Anything
  * else (the default) and such a checkout is a 503 (parsePaymentUi, in
  * ./order-input.ts), before any order, hold or Stripe object is made. A

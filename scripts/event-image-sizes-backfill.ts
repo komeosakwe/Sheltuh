@@ -1,7 +1,7 @@
 /**
  * The logic behind scripts/backfill-event-image-sizes.ts: an owner-run,
  * repeatable backfill of event photos' sized copies (private.event_image_sizes;
- * docs/architecture.md, "Event photo sizes") for photos stored before uploads
+ * docs/architecture/event-photo-sizes.md) for photos stored before uploads
  * made them, or whose copies are missing or out of date (made for a photo
  * since replaced). Runbook: docs/supabase-setup.md, "Event photo sizes".
  *

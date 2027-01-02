@@ -20,7 +20,7 @@ import {
 } from "@/lib/api/types";
 
 /**
- * The ticket-email outbox's routes (docs/architecture.md, "Payment flow"):
+ * The ticket-email outbox's routes (docs/architecture/payment-flow.md):
  * the cron that retries due jobs, and the admin list, health and manual resend.
  */
 

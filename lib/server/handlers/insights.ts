@@ -29,7 +29,7 @@ import { findEventById } from "./event-queries";
 import { requireApprovedOrganiser } from "./organiser-guard";
 
 /**
- * Pro's reports (docs/architecture.md, "Pro plan"): sales pace, when tickets
+ * Pro's reports (docs/architecture/pro-plan.md): sales pace, when tickets
  * sell, arrivals and ticket release timing for one event, and events side by
  * side. Only an approved organiser with Pro (requirePro), and only their own
  * events: anyone else's is a 404, as if it didn't exist. Counts and times

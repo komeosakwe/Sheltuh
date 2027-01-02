@@ -8,8 +8,8 @@ import { SessionExpiredError } from "@/lib/auth/session-token";
 import { formatDayTime } from "@/lib/format";
 
 /**
- * Ticket holds… in a published event's admin Details (docs/architecture.md,
- * "General admission holds"): what's held, stopping new holds for a while with
+ * Ticket holds… in a published event's admin Details
+ * (docs/architecture/general-admission-holds.md): what's held, stopping new holds for a while with
  * or without releasing the ones there are, and starting them again.
  */
 

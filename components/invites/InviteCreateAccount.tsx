@@ -44,8 +44,8 @@ export function verifyErrorText(err: unknown): string {
 }
 
 /**
- * An invite's "Create account" with a password (docs/architecture.md,
- * "Account invites"): POST /api/invites/account-link for a sign-up token
+ * An invite's "Create account" with a password
+ * (docs/architecture/account-invites.md): POST /api/invites/account-link for a sign-up token
  * hash, verifyInvite (which confirms the address and signs in), then
  * setNewPassword (which signs out any other session). Then the invite for
  * the address: a member invite is accepted straight away; an organiser

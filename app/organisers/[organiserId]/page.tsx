@@ -13,7 +13,7 @@ import { liveOrganiserMetadata } from "@/lib/server/share-metadata";
 import { ORGANISER_NOT_FOUND_METADATA, organiserMetadata, siteOrigin } from "@/lib/share-metadata";
 
 // The segment is the organiser's address (their slug, /organisers/mkay-presents) or, as it always was, their
-// id: docs/architecture.md, "Organiser addresses".
+// id: docs/architecture/organiser-addresses.md.
 //
 // Live: the metadata is read server-side (lib/server/share-metadata.ts, an
 // approved organiser only), so a shared link has the organiser's name, bio and

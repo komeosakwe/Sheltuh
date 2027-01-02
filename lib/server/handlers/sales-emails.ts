@@ -13,7 +13,7 @@ import { NOT_FOUND, salesCard } from "./sales-board";
 import { DO_NOT_CONTACT, EMAIL_TAKEN, mayGiveAddress } from "./sales";
 
 /**
- * Someone's other addresses (docs/architecture.md, "Sales tracker", "More than
+ * Someone's other addresses (docs/architecture/sales-tracker.md, "More than
  * one address"): each with a short name for who it reaches and where it was
  * found. Their main one stays `sales_people.email`, changed with the rest of
  * them (./sales.ts). Admins and the sales role; a new address on someone is an

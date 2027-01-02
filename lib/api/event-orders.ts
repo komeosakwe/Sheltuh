@@ -3,7 +3,7 @@ import { fetchCsv } from "./analytics";
 import type { EventOrders } from "./types";
 
 /**
- * Organiser orders (docs/architecture.md, "Organiser orders"): who bought, for
+ * Organiser orders (docs/architecture/organiser-orders.md): who bought, for
  * one of the caller's own events. Needs an approved organiser (ApiError 403);
  * anyone else's event is a 404. Names and emails come with the notice shown
  * at checkout and only for 12 months after the event (lib/buyer-details.ts).

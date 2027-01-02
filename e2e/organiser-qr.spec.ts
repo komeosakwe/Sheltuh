@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 /**
  * An event's QR code (/dashboard/events/[id]/qr) and its printable sign
- * (…/qr/sign; docs/architecture.md, "Event QR codes"): reached from the
+ * (…/qr/sign; docs/architecture/event-qr-codes.md): reached from the
  * Events tab's card menu, the "QR code" tracking link made on the first
  * visit, the PNG and SVG downloads, the sign on A4 and A5 and how it prints,
  * phones, and the Dark theme. Live mode, signed in with a stored test

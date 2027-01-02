@@ -160,7 +160,7 @@ export const GROUP_NEEDS_PRICE = "A group ticket needs a price.";
 /** The quantity is people, so a group ticket's must be a whole number of groups. */
 export const GROUP_NEEDS_WHOLE_GROUPS = "A group ticket needs whole groups. Enter a whole number of groups.";
 
-/** Why a ticket's "People per ticket" can't be changed (group tickets, docs/architecture.md), or null when it can. */
+/** Why a ticket's "People per ticket" can't be changed (docs/architecture/group-tickets.md), or null when it can. */
 export const GROUP_REASON_SEATED = "Not available with reserved seating.";
 export const GROUP_REASON_SOLD = "Can\u2019t change once tickets are sold.";
 export const GROUP_REASON_FREE = "Group tickets are paid. Set a price first.";

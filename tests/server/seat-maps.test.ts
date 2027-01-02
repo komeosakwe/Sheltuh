@@ -21,7 +21,7 @@ import { approvedOrganiser, draftEvent, eventInput, insertOrder, publishedEvent,
 import { DEFAULT_ROWS, gridTemplate, SEATED_TIERS, seatedEvent, tierCounts } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
-// Seat maps (docs/architecture.md, "Reserved seating";
+// Seat maps (docs/architecture/reserved-seating.md;
 // supabase/migrations/20261101000000_reserved_seating.sql).
 
 let api: TestApi;

@@ -31,7 +31,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * What an organiser's publish or submit needs (lib/listing-requirements.ts, lib/server/listing-refusal.ts;
- * docs/architecture.md, "Listing requirements"): a summary, access details, About of at least 50 words and an age
+ * docs/architecture/event-listing-fields.md, "Listing requirements"): a summary, access details, About of at least 50 words and an age
  * limit. Otherwise a 400 with `code: "listing_incomplete"` and fieldErrors on each missing field, nothing written.
  * Admins are never stopped, and nothing already live is touched.
  */

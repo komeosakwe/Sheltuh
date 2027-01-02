@@ -10,7 +10,7 @@ import { goingMember, member, suspend } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * A ticketless "I'm going" on Sheltüh-ticketed events (docs/architecture.md,
+ * A ticketless "I'm going" on Sheltüh-ticketed events (docs/architecture/whos-going.md,
  * "Interested (going without a ticket)";
  * supabase/migrations/20261231000000_event_interest.sql): count only, as GET
  * /events/{id}/going's `interestedCount`.

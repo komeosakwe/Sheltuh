@@ -18,7 +18,7 @@ import { findEventById } from "./event-queries";
 import { optionalCaller } from "./free-orders";
 
 /**
- * The waitlist for sold-out events (docs/architecture.md, "Waitlist";
+ * The waitlist for sold-out events (docs/architecture/waitlist.md;
  * supabase/migrations/20261024000000_waitlist.sql). A signed-in member
  * joining with their own verified email is on the list at once; anyone else
  * confirms by an emailed link first, as for guest free tickets, under the
@@ -33,7 +33,7 @@ export const WAITLIST_LIMITS = {
   /**
    * Confirmation emails, platform-wide. They share the Workspace SMTP quota
    * (about 2,000 a day) with ticket emails and guest free-ticket links
-   * (docs/architecture.md, "Accepted risks (waitlist)").
+   * (docs/architecture/waitlist.md, "Accepted risks (waitlist)").
    */
   platformHourly: { hits: 30, window: "1 hour" },
   platformDaily: { hits: 200, window: "24 hours" },

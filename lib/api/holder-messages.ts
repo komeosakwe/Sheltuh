@@ -10,8 +10,8 @@ import type {
 } from "./types";
 
 /**
- * Messages to ticket holders (docs/architecture.md, "Messages to ticket
- * holders"): an approved organiser sends one short plain-text email about
+ * Messages to ticket holders
+ * (docs/architecture/messages-to-ticket-holders.md): an approved organiser sends one short plain-text email about
  * their event to everyone holding a ticket for it. Sheltüh sends it, and
  * the organiser's Orders view (a different feature) is where they see buyers'
  * names and emails. Live mode only.

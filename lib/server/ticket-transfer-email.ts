@@ -41,8 +41,8 @@ import { transferReference } from "./transfer-reference";
 import type { EventRecord, TicketGroup, TicketSeat } from "./types";
 
 /**
- * The five ticket transfer emails (docs/architecture.md, "Ticket
- * transfers"), on the shared layout (./email-kit.ts). The full ticket is the
+ * The five ticket transfer emails
+ * (docs/architecture/ticket-transfers.md), on the shared layout (./email-kit.ts). The full ticket is the
  * ticket email's own (ticketCard): locked (a placeholder that doesn't
  * decode, never any code) in the offer, live with the recipient's issued code
  * in theirs. Transactional, about one ticket (Spam Act): no promotion, no

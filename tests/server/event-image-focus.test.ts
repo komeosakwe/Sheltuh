@@ -10,7 +10,7 @@ import { approvedOrganiser, draftEvent, publishedEvent, setUpPayouts, signUpAdmi
 import { testPng } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
-/** Photo focus (docs/architecture.md, "Photo focus"; supabase/migrations/20261115000000_event_image_focus.sql). */
+/** Photo focus (docs/architecture/photo-focus.md; supabase/migrations/20261115000000_event_image_focus.sql). */
 
 const PNG = testPng();
 

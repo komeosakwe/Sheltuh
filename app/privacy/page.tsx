@@ -294,7 +294,7 @@ export default function PrivacyPage() {
       </ContentSection>
       <ContentSection title="Google Analytics and Google Ads" id="google">
         {/* Keep this true to lib/google-tag.ts (where the tag loads, what the sale carries) and to the
-            tags set up in the Google Tag Manager container (docs/architecture.md, "Google Tag Manager"). */}
+            tags set up in the Google Tag Manager container (docs/architecture/google-tag-manager.md). */}
         <p>
           On our public pages, such as the home page, event pages and search, we use Google Tag
           Manager, Google Analytics and Google Ads to measure visits and to see which of our ads led to
@@ -343,7 +343,7 @@ export default function PrivacyPage() {
         </p>
       </ContentSection>
       <ContentSection title="Sales contacts" id="sales-contacts">
-        {/* Keep this true to lib/server/sales-sync.ts and sales-claude.ts (docs/architecture.md, "Sales tracker: Gmail"). */}
+        {/* Keep this true to lib/server/sales-sync.ts and sales-claude.ts (docs/architecture/sales-tracker.md, "Sales tracker: Gmail"). */}
         <p>
           If we contact you about hosting, events at your venue, sponsoring or funding, we keep your
           name, business, contact details, our notes (such as the kind of events you run and what

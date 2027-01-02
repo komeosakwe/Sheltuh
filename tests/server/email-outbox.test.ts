@@ -332,7 +332,7 @@ describe("queueing", () => {
     });
   });
 
-  it("the email's plain text says the event's refund policy, as stored on the event (docs/architecture.md, Refund policy)", async () => {
+  it("the email's plain text says the event's refund policy, as stored on the event (docs/architecture/refund-policy.md)", async () => {
     await paidOrder("fan@example.com", { runDeferred: true });
     expect(api.sendEmail.mock.calls[0][0].text).toContain(`No refunds for change of mind. ${TICKET_EMAIL_ACL_STATEMENT}`);
     await api.db.query(`update public.events set refund_policy = 'days_before', refund_days = 10 where id = $1`, [eventId]);

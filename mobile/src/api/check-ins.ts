@@ -3,7 +3,7 @@ import { ApiError, type ApiClient } from "./client";
 import { isUuid } from "./ids";
 
 /**
- * Door check-in (docs/architecture.md, "Check-in"): the approved organiser who owns the event, or an admin for
+ * Door check-in (docs/architecture/check-in.md): the approved organiser who owns the event, or an admin for
  * a platform-managed organiser's event. ApiError 404 for anyone else's event, 403 without an approved organiser,
  * 409 for an event whose tickets are sold elsewhere, 401 signed out.
  */

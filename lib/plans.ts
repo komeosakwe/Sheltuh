@@ -2,7 +2,7 @@ import { formatAud } from "./format";
 
 /**
  * The host plans shown on /pricing. Pro and Enterprise are announced there as not available yet: Pro's reports exist
- * behind the plan check (lib/server/host-plan.ts; docs/architecture.md, "Pro plan"), but it isn't on sale until
+ * behind the plan check (lib/server/host-plan.ts; docs/architecture/pro-plan.md), but it isn't on sale until
  * PRO_BILLING is on. The ticket fee isn't here: it's lib/fees.ts, the same on every plan.
  */
 

@@ -1,7 +1,7 @@
 import { MAX_MEMBER_PHOTO_DESCRIPTION_LENGTH } from "@/lib/member-photo-rules";
 
 /**
- * Extra event photos (docs/architecture.md, "Extra event photos"): the
+ * Extra event photos (docs/architecture/admin-authoring.md, "Extra event photos"): the
  * photos an admin adds beside an event's main photo. Shared by the API and
  * the browser: no server-only imports.
  */

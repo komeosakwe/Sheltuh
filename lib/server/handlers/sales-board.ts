@@ -26,7 +26,7 @@ import { salesEventsMissing, withSalesPipeline } from "../sales-pipeline";
 import { salesMailStatus } from "./sales-mail";
 
 /**
- * What the sales views read (docs/architecture.md, "Sales tracker"): everyone
+ * What the sales views read (docs/architecture/sales-tracker.md): everyone
  * as a card, and one person with their history. Admins and the sales role only. Someone's account
  * on Sheltüh is totals from `organisers`, `events` and `ticket_types`, and the
  * days of their next and last published events: orders and buyers are never

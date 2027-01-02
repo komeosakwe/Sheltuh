@@ -31,8 +31,8 @@ import {
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Paid events need payouts (docs/architecture.md, "Payouts before paid
- * events"; supabase/migrations/20261109000000_paid_events_need_payouts.sql).
+ * Paid events need payouts
+ * (docs/architecture/payouts-before-paid-events.md; supabase/migrations/20261109000000_paid_events_need_payouts.sql).
  */
 
 const PAID = [{ id: "ga", name: "General admission", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 }];

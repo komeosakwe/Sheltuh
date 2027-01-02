@@ -7,7 +7,7 @@ import { focusWithoutScrollLikeIOS, pressFocusLikeWebKit } from "./webkit-focus"
 
 /**
  * The event page in a real browser (docs/design/brand-direction-one.md §6.10,
- * docs/architecture.md "External ticketing"). The e2e server runs in live
+ * docs/architecture/external-ticketing.md). The e2e server runs in live
  * mode with every /api/* request intercepted here, so the events are the demo
  * samples served as the live API would: the Humanitix sample (paid, external),
  * Footscray Open Studios (free, the organiser's own site) and Neon Static
@@ -201,7 +201,7 @@ test.describe("Sheltüh-ticketed event at 390×844", () => {
   });
 });
 
-// Last entry (docs/architecture.md, "Ticket note and last entry"): a line in ink under the times, above the zone line
+// Last entry (docs/architecture/ticket-note-and-last-entry.md): a line in ink under the times, above the zone line
 // that names both, then Add to calendar, whose 44px target still clears the venue link below.
 for (const vp of [
   { width: 320, height: 640 },
@@ -884,7 +884,7 @@ const TINY_PNG = Buffer.from(
 );
 const LOGO_THUMB = "/api/organisers/org-demo/logo?size=thumb&v=1730000000000";
 
-// docs/architecture.md, "Organiser profiles" → Logo: the thumbnail beside "Organised by", or initials.
+// docs/architecture/organiser-profiles.md → Logo: the thumbnail beside "Organised by", or initials.
 test.describe("organiser logo at 375px", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
@@ -1049,7 +1049,7 @@ for (const vp of [
   });
 }
 
-// docs/architecture.md, "Photo focus": the page's photo is cropped on the organiser's focus point.
+// docs/architecture/photo-focus.md: the page's photo is cropped on the organiser's focus point.
 test.describe("event photo focus", () => {
   test("the event page's photo is cropped on the focus point", async ({ page }) => {
     await page.route("**/api/**", (route) => {
@@ -1067,7 +1067,7 @@ test.describe("event photo focus", () => {
   });
 });
 
-// docs/architecture.md, "Sequential ticket releases": a tier that opens when the one above sells out is shown, not buyable.
+// docs/architecture/sequential-ticket-releases.md: a tier that opens when the one above sells out is shown, not buyable.
 for (const vp of [
   { name: "desktop", width: 1280, height: 800 },
   { name: "375px", width: 375, height: 740 },

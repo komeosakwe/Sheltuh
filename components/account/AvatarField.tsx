@@ -12,7 +12,7 @@ import type { ProfileRecord } from "@/lib/api/types";
 import { SessionExpiredError } from "@/lib/auth/AuthContext";
 import type { ProfileChange } from "@/lib/auth/useProfile";
 
-/** What the API takes (docs/architecture.md, "Member profiles": sniffed from the bytes, at most 5 MB). */
+/** What the API takes (docs/architecture/member-profiles.md: sniffed from the bytes, at most 5 MB). */
 export const AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 

@@ -10,7 +10,7 @@ import { placeName } from "@/lib/place";
 import type { EventGroupDate, SheltuhEvent } from "@/lib/types";
 
 /**
- * "Choose a date" on the page of an event with several (docs/architecture.md, "Dates of the same event"): one card
+ * "Choose a date" on the page of an event with several (docs/architecture/dates-of-the-same-event.md): one card
  * with the date on screen, which opens the others under it, soonest first, each a link to its own event page, since
  * each date has its own tickets. Choosing another opens that page afresh, so no ticket choice comes with it
  * (app/events/[slug]/page.tsx keys the page by its slug). Nothing for an event with one date.

@@ -10,8 +10,8 @@ import {
 } from "./types";
 
 /**
- * Ticket transfers ("Send ticket to a friend"; docs/architecture.md, "Ticket
- * transfers"). The offer link's token only ever goes in a request body,
+ * Ticket transfers ("Send ticket to a friend";
+ * docs/architecture/ticket-transfers.md). The offer link's token only ever goes in a request body,
  * never a URL. Errors are ApiError: read `err.body.code`
  * (TicketTransferErrorCode / TicketOfferErrorCode).
  */

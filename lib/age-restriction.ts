@@ -1,6 +1,6 @@
 /**
- * An event's age restriction (docs/architecture.md, "Age restriction and
- * sections"): one of a short list, or none. Shared by the API
+ * An event's age restriction
+ * (docs/architecture/age-restriction-and-sections.md): one of a short list, or none. Shared by the API
  * (lib/server/event-input.ts parseAgeRestriction), the editor, the event page
  * (lib/live/adapt.ts turns the code into the label the page shows) and the
  * native app, so it imports nothing. The database holds the same list

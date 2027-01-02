@@ -1,6 +1,6 @@
 /**
- * Messages to ticket holders (docs/architecture.md, "Messages to ticket
- * holders"; supabase/migrations/20261118000100_ticket_holder_messages.sql):
+ * Messages to ticket holders
+ * (docs/architecture/messages-to-ticket-holders.md; supabase/migrations/20261118000100_ticket_holder_messages.sql):
  * an approved organiser sends one short plain-text email about their own
  * event to everyone holding a ticket for it, without ever seeing an address.
  * Sheltüh sends it. Everything is rechecked, under locks, in

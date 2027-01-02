@@ -1,5 +1,5 @@
 /**
- * Reserved seating's API client (docs/architecture.md, "Reserved seating").
+ * Reserved seating's API client (docs/architecture/reserved-seating.md).
  * The map's shape and validator: lib/seating/template.ts; the availability
  * bitmap: lib/seating/availability.ts; seat wording: lib/seating/format.ts.
  */

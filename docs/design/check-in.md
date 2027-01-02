@@ -6,7 +6,7 @@ Status: built (components/check-in/, components/tickets/); this spec tracks the 
 plus tablet.
 
 **Code read:** `app/globals.css`, `app/layout.tsx`, `docs/design-system.md`, `docs/design/*.md`, `docs/pwa.md`,
-`docs/architecture.md` ("Check-in"), `lib/api/check-ins.ts`,
+`docs/architecture/check-in.md`, `lib/api/check-ins.ts`,
 `lib/api/types.ts` (check-in types), `lib/ticket-code.ts`, `lib/format.ts`, `lib/pwa/theme.ts`, `next.config.ts`,
 `components/tickets/{TicketStub,LinearBarcode,UBarcode}.tsx`, `tests/TicketStub.test.tsx`,
 `components/CheckoutConfirmation.tsx`, `app/checkout/success/page.tsx`, `app/dashboard/[eventId]/page.tsx`,

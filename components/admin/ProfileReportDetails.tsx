@@ -30,8 +30,8 @@ function listFields(fields: readonly ProfileContentField[]): string {
 }
 
 /**
- * A profile report's evidence and moderation (docs/architecture.md, "Member
- * profiles"): the copies taken when it was reported (photo, fetched with the
+ * A profile report's evidence and moderation
+ * (docs/architecture/member-profiles.md): the copies taken when it was reported (photo, fetched with the
  * admin's token from the report's own copy; username; bio; Instagram handle),
  * the member's current profile (username included) and its moderation log on
  * request, and removing their photo, bio, Instagram or username with a reason

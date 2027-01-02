@@ -1,5 +1,5 @@
 /**
- * The event editor's venue search (docs/architecture.md, "Venue location"):
+ * The event editor's venue search (docs/architecture/venue-location.md):
  * Google Places through our own routes, POST /api/places/autocomplete and
  * POST /api/places/details (approved organisers and admins). Show Google Maps
  * attribution beside the suggestions.

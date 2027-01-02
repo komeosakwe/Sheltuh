@@ -27,7 +27,7 @@ import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from ".
 import { seatedEvent, seatStates } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
-// Support Sheltüh (docs/architecture.md, "Support Sheltüh";
+// Support Sheltüh (docs/architecture/support-sheltuh.md;
 // supabase/migrations/20261110000100_order_support.sql): an optional amount a
 // buyer adds to a paid checkout, all of it the platform's.
 

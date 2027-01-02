@@ -177,7 +177,7 @@ export function parsePersonName(
 /**
  * A checkout request's optional `buyerName` (CheckoutBuyerDetails): the name
  * the buyer typed, shown with their email to the event's organiser
- * (docs/architecture.md, "Organiser orders"). Omitted, null or "" is none
+ * (docs/architecture/organiser-orders.md). Omitted, null or "" is none
  * (null: the order is made without details; the API takes the name as
  * optional for one release). Otherwise cleaned and checked as any person's
  * name (checkPersonName), else 400 `fieldErrors.buyerName`. A

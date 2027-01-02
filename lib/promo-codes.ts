@@ -1,7 +1,7 @@
 import { MIN_PAID_TICKET_CENTS } from "./fees";
 
 /**
- * Promo codes (docs/architecture.md, "Promo codes"): a code's text and what
+ * Promo codes (docs/architecture/promo-codes.md): a code's text and what
  * it does to a ticket's price. The one place for both: the server prices
  * orders with it, and the host's form previews with it. No React, Next or
  * server imports.

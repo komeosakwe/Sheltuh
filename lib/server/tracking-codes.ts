@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 
 /**
- * Tracking-link codes (docs/architecture.md, "Organiser analytics"). Made by
+ * Tracking-link codes (docs/architecture/organiser-analytics.md). Made by
  * the server only, from an alphabet without 0/1/i/l/o so they survive being
  * read aloud or retyped. Mirrors the check constraints in
  * supabase/migrations/20261006000000_event_analytics.sql.

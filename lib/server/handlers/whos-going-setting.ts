@@ -1,6 +1,6 @@
 /**
- * The organiser's "Show Who's Going" setting (docs/architecture.md, "Who's
- * Going", "The organiser's setting";
+ * The organiser's "Show Who's Going" setting
+ * (docs/architecture/whos-going.md, "The organiser's setting";
  * supabase/migrations/20261219000200_event_whos_going_setting.sql): an
  * organiser turns their own event's Who's Going off, or on again unless an
  * admin switched it off. Everything is rechecked, under locks, in

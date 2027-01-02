@@ -15,7 +15,7 @@ import { jpegWithGps, testPng } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Extra event photos (docs/architecture.md, "Extra event photos";
+ * Extra event photos (docs/architecture/admin-authoring.md, "Extra event photos";
  * supabase/migrations/20261224000000_event_extra_photos.sql): an admin adds
  * and removes photos beside the main one, on a live event above all.
  */

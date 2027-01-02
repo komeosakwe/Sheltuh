@@ -5,7 +5,7 @@ import { encodeEventImageSizesOnDemand, type EventImageSize } from "./event-imag
 
 /**
  * Writes an event photo's sized copies (private.event_image_sizes;
- * docs/architecture.md, "Event photo sizes") for the photo whose stored bytes
+ * docs/architecture/event-photo-sizes.md) for the photo whose stored bytes
  * are `source`, in one statement. Used after every photo write (the
  * organiser's and the admin's) and by the owner's backfill.
  *

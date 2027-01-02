@@ -14,7 +14,7 @@ import { siteOrigin } from "@/lib/share-metadata";
 
 /**
  * One event's QR code, as the QR page and the printable sign need it
- * (docs/architecture.md, "Event QR codes"): the organiser's event, and for a
+ * (docs/architecture/event-qr-codes.md): the organiser's event, and for a
  * published one the URL its code opens and the code's modules.
  *
  * - `ready`, `tracked`: the URL is the event's "QR code" tracking link

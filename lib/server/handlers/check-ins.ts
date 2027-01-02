@@ -23,7 +23,7 @@ import { requireOwnEvent } from "./event-queries";
 import { requireEventOperator } from "./organiser-guard";
 
 /**
- * Ticket check-in at the door (docs/architecture.md, "Check-in";
+ * Ticket check-in at the door (docs/architecture/check-in.md;
  * supabase/migrations/20261021000000_ticket_check_in.sql,
  * 20261021130000_check_in_followups.sql and 20261023000100_review_hardening.sql).
  *

@@ -126,7 +126,7 @@ const PIN = (
  * from it; All of Australia forgets it. A typed suburb is remembered when the search is sent.
  * Nothing submits by itself (WCAG 3.2.2): the visitor presses Search.
  *
- * Privacy (docs/architecture.md, "Location"): the browser's position is asked for only when "Use
+ * Privacy (docs/architecture/location-near-you.md): the browser's position is asked for only when "Use
  * my location" is pressed, never on load; it's turned into the suburb it's in (anywhere in
  * Australia, from the ABS table in lib/localities.ts) here and dropped. Only the suburb's name
  * (and its state) is kept (localStorage, `{suburb, state}`) and the name submitted

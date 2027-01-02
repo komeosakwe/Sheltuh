@@ -10,8 +10,8 @@ import { signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Someone who asked us to stop stays that way (docs/architecture.md, "Sales
- * tracker"): however their address or number is written, whoever saves what at
+ * Someone who asked us to stop stays that way
+ * (docs/architecture/sales-tracker.md): however their address or number is written, whoever saves what at
  * the same moment, and with a record of who marked them.
  */
 

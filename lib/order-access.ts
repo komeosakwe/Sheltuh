@@ -3,7 +3,7 @@ import type { CheckoutResult, OrderEmailChange, OrderEmailChangeBlock } from "@/
 
 /**
  * The order access tokens this browser was given by its paid checkouts
- * (CheckoutResult.orderAccess; docs/architecture.md, "Buyer email checks").
+ * (CheckoutResult.orderAccess; docs/architecture/buyer-email-checks.md).
  * A token is what tells the paying browser from anyone else holding the
  * order's link: with it, the confirmation page shows the full email and
  * offers the one change of it.
@@ -137,7 +137,7 @@ const FINAL_EMAIL_CHANGE_BLOCKS: readonly OrderEmailChangeBlock[] = ["event_ende
  * unpaid order) leaves the token.
  *
  * `neededForTickets`: the token still lets this browser send the order's
- * tickets or cancel an offer (docs/architecture.md, "Ticket transfers": it's
+ * tickets or cancel an offer (docs/architecture/ticket-transfers.md: it's
  * the paying browser's proof of control). A scanned ticket then doesn't end
  * it, so the buyer can still send the order's other tickets; the event
  * ending or support changing the email still does (the server stops

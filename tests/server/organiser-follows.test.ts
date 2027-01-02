@@ -23,7 +23,7 @@ import { approvedOrganiser, draftEvent, publishedEvent, setUpPayouts, signUpAdmi
 import { createTestDb } from "./helpers/test-db";
 
 // Following organisers, "events hosted" and new-event emails:
-// docs/architecture.md, "Following organisers";
+// docs/architecture/following-organisers.md;
 // supabase/migrations/20261024000200_organiser_follows.sql.
 
 let api: TestApi;

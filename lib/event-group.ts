@@ -4,7 +4,7 @@ import type { StateCode } from "./time-zones";
 import type { SheltuhEvent } from "./types";
 
 /**
- * One card for the same event (docs/architecture.md, "Dates of the same event"): the pure rules every list shares.
+ * One card for the same event (docs/architecture/dates-of-the-same-event.md): the pure rules every list shares.
  * Each date stays its own event with its own page and tickets; a list only shows one of them.
  */
 

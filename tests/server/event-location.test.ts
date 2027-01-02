@@ -27,7 +27,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * An event's venue location (supabase/migrations/20261111000100_event_venue_location.sql;
- * docs/architecture.md, "Venue location"): a Google place id and the
+ * docs/architecture/venue-location.md): a Google place id and the
  * organiser's own pin, never Google's coordinates; a confirmed pin needed to
  * publish or submit (owner decisions A-D1 and A-D3).
  */

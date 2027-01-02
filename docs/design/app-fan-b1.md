@@ -1147,7 +1147,7 @@ Nothing loops, pulses or shimmers. No parallax on the event image.
 - **Blocker to check with the owner: the human check.** If Supabase's CAPTCHA protection (Cloudflare Turnstile) is
   switched on, `signInWithPassword`, `signUp`, `resend` and `resetPasswordForEmail` fail from the app, which can't
   run the Turnstile widget (the door's sign-in already has this exposure). Keep it off, or plan an app-capable check
-  before turning it on (`docs/architecture.md`, "Human check"). Apple and Google sign-in aren't affected: the
+  before turning it on (`docs/architecture/human-check.md`). Apple and Google sign-in aren't affected: the
   id_token exchange skips CAPTCHA.
 - **Copy:** fan screens say "host". Shared strings that say "organiser" (`externalProviderLabel`'s fallback, the
   application's error copy) are replaced in the app, never shown.

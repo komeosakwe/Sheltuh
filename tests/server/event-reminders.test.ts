@@ -9,7 +9,7 @@ import { ticketPageLink } from "@/lib/server/ticket-email";
 import { approvedOrganiser, insertOrder, publishedEvent, selfPublishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// Event reminders: docs/architecture.md, "Event reminders";
+// Event reminders: docs/architecture/event-reminders.md;
 // supabase/migrations/20261118000000_event_reminders.sql;
 // lib/server/email-outbox.ts (deliverEventReminder);
 // lib/server/handlers/email-outbox.ts (queueEventReminders).

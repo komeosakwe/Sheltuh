@@ -3,8 +3,8 @@ import { stripDirectionControls } from "./text-direction";
 import type { StateCode } from "./time-zones";
 
 /**
- * Which events are dates of the same event, worked out from what they already say (docs/architecture.md, "Dates of
- * the same event"): the same organiser, and the same title once case, spaces and trailing punctuation are ignored, or
+ * Which events are dates of the same event, worked out from what they already say
+ * (docs/architecture/dates-of-the-same-event.md): the same organiser, and the same title once case, spaces and trailing punctuation are ignored, or
  * once a place at the end that really is that event's own is left off ("Fashion Thrift Society Perth" in WA and
  * "Fashion Thrift Society Canberra" in the ACT). Exact matches only, never "similar" ones: "Night 1" and "Night 2"
  * are two events. Pure; the server applies it (lib/server/event-groups.ts).

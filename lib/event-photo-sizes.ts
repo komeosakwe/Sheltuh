@@ -1,5 +1,5 @@
 /**
- * Event photos at fixed widths (docs/architecture.md, "Event photo sizes"). Every organiser photo is also stored
+ * Event photos at fixed widths (docs/architecture/event-photo-sizes.md). Every organiser photo is also stored
  * as WebP copies EVENT_PHOTO_WIDTHS wide (never wider than the photo itself), made on the server when it's
  * uploaded (lib/server/event-image.ts), and served from the photo's own URL with `&w=<width>`:
  *

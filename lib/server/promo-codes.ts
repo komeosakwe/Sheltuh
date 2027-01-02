@@ -11,7 +11,7 @@ import type { EventRecord, OrderLineItem } from "./types";
 import { fail } from "./validation";
 
 /**
- * Promo codes on the buyer's side (docs/architecture.md, "Promo codes"): the
+ * Promo codes on the buyer's side (docs/architecture/promo-codes.md): the
  * checkout's (./handlers/orders.ts) and the lookup's (./handlers/promo-codes.ts)
  * shared parts. The price maths is lib/promo-codes.ts. A code is never logged.
  */

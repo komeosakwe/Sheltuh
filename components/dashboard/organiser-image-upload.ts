@@ -9,7 +9,7 @@ import { ImageError } from "@/lib/image";
  * is sent, and the plain words for each of the API's answers.
  */
 
-/** What the API takes (docs/architecture.md, "Organiser profiles" → Logo: sniffed from the bytes). */
+/** What the API takes (docs/architecture/organiser-profiles.md → Logo: sniffed from the bytes). */
 export const LOGO_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 
 const TOO_LARGE = "That image is over 2 MB, even after shrinking it. Choose a smaller one.";

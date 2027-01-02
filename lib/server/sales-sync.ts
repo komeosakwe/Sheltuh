@@ -9,7 +9,7 @@ import { salesPipelineMissing } from "./sales-pipeline";
 import { salesPrivacyMissing } from "./sales-privacy";
 
 /**
- * Reading the linked mailboxes into the sales tracker (docs/architecture.md,
+ * Reading the linked mailboxes into the sales tracker (docs/architecture/sales-tracker.md,
  * "Sales tracker: Gmail"). A run takes each mailbox in turn: logs emails to
  * and from people in the tracker, has Claude sort new replies, and looks
  * through sent mail for sales emails to people who aren't in it. Safe to run

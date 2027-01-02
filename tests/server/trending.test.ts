@@ -12,7 +12,7 @@ import { CRON_SECRET, SITE_URL, TestApi } from "./helpers/api";
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Trending (docs/architecture.md, "Trending"; migration 20261023000000).
+ * Trending (docs/architecture/trending.md; migration 20261023000000).
  * Most tests build the data straight in SQL and refresh as of a fixed instant
  * (`pNow`: noon today, Melbourne time), so day boundaries are deterministic.
  */

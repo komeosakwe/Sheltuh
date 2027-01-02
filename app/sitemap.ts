@@ -38,7 +38,7 @@ async function sampleEntries(): Promise<SitemapEntries> {
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const origin = siteOrigin();
   // A category page's read that fails keeps it listed (it is indexed then too); a city page's leaves it out
-  // (docs/architecture.md, "Listing pages: the read and indexing"). Neither throws.
+  // (docs/architecture/event-categories.md, "Listing pages: the read and indexing"). Neither throws.
   if (!isApiConfigured) {
     const [listings, cities, entries] = await Promise.all([indexableListingPaths(), indexableCityPaths(), sampleEntries()]);
     return buildSitemap(origin, entries, listings, cities);

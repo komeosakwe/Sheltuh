@@ -38,7 +38,7 @@ function locked(names: string[], forms: Record<string, number> = {}): FunctionLo
 }
 
 /**
- * docs/architecture.md: the browser never talks to the database. Supabase's
+ * docs/architecture/design-principles.md: the browser never talks to the database. Supabase's
  * Data API is shut out by RLS *and* by having no grants for the anon and
  * authenticated roles. Supabase grants new tables to those roles by default
  * (mirrored in supabase/test/supabase-stubs.sql), so every table must revoke —

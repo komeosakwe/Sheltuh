@@ -1,6 +1,6 @@
 /**
  * Buyer email typo checks, shared by the checkout panel (a "Did you mean …?"
- * hint) and the API (docs/architecture.md, "Buyer email checks"). No
+ * hint) and the API (docs/architecture/buyer-email-checks.md). No
  * dependency and no network: a hand-picked list of mistyped domains, a list of
  * mail providers known to be right, and a one-edit match against popular
  * providers for the hint.

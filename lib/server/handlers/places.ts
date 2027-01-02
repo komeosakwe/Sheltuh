@@ -1,6 +1,6 @@
 /**
  * The venue search's proxy to Google Places API (New) (lib/server/places.ts;
- * docs/architecture.md, "Venue location"), and the check of a Google place an
+ * docs/architecture/venue-location.md), and the check of a Google place an
  * event is saved with.
  *
  * Both routes are POST (what's typed stays out of URLs and access logs),

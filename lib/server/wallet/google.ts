@@ -31,7 +31,7 @@ import {
  *
  * Google inserts the class and object the first time a JWT is saved and
  * keeps its copy after that (no updates in v1: the REST API would be needed;
- * docs/architecture.md, "Wallet passes"). So a change to the class here (its
+ * docs/architecture/wallet-passes.md). So a change to the class here (its
  * images or card rows) reaches only events nobody has saved a pass for yet;
  * an event whose class Google already holds keeps the old one.
  *

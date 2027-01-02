@@ -33,7 +33,7 @@ import { application, approvedOrganiser, signUpAdmin } from "./helpers/fixtures"
 import { CAMERA_MAKE, GPS_SECONDS, jpegWithGps, webpChunks } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
-// Organiser covers: docs/architecture.md, "Organiser profiles";
+// Organiser covers: docs/architecture/organiser-profiles.md;
 // supabase/migrations/20261128000000_organiser_covers.sql.
 
 let api: TestApi;
@@ -250,7 +250,7 @@ describe("PUT /organisers/me/cover: re-encoding", () => {
     expect(await coverWebp(pixels, size, encodes[encodes.length - 1].length - 1)).toBeNull();
   });
 
-  it("even pure noise at full size fits both bounds by quality 70 (docs/architecture.md)", { timeout: 60_000 }, async () => {
+  it("even pure noise at full size fits both bounds by quality 70 (docs/architecture/organiser-profiles.md)", { timeout: 60_000 }, async () => {
     const { width, height } = COVER_SIZE;
     const pixels: RawPixels = { data: noise(width * height * 3), width, height, channels: 3 };
     for (const [size, max] of [

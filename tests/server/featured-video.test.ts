@@ -12,8 +12,8 @@ import { TestApi } from "./helpers/api";
 import { application, approvedOrganiser, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// The organiser's featured video: lib/api/featured-video.ts, docs/architecture.md
-// ("Organiser profiles"), supabase/migrations/20261024000200_organiser_follows.sql.
+// The organiser's featured video: lib/api/featured-video.ts,
+// docs/architecture/organiser-profiles.md, supabase/migrations/20261024000200_organiser_follows.sql.
 
 const YT = "dQw4w9WgXcQ";
 

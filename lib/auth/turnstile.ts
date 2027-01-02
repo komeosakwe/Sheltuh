@@ -1,6 +1,6 @@
 /**
  * Cloudflare Turnstile, the CAPTCHA on the email sign-in, sign-up, password
- * reset and "Resend code" forms (docs/architecture.md, "Human check"). The
+ * reset and "Resend code" forms (docs/architecture/human-check.md). The
  * browser gets a single-use token from Cloudflare's widget and hands it to
  * Supabase Auth with the request (`captchaToken`); Supabase checks it with
  * Cloudflare, using the secret key set in its dashboard. This app has no

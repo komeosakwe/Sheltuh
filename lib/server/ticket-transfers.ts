@@ -9,7 +9,7 @@ import { optionalCaller } from "./handlers/free-orders";
 
 /**
  * Shared server helpers for ticket transfers ("Send ticket to a friend";
- * docs/architecture.md, "Ticket transfers"). The database functions are in
+ * docs/architecture/ticket-transfers.md). The database functions are in
  * supabase/migrations/20261203000000_ticket_transfers.sql, the routes in
  * ./handlers/ticket-transfers.ts.
  */

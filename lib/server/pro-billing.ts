@@ -9,7 +9,7 @@ import { raiseOpsNotice } from "./ops-notice";
 import type { OrganiserRecord } from "./types";
 
 /**
- * Pro's billing in Stripe (docs/architecture.md, "Pro plan"): a subscription
+ * Pro's billing in Stripe (docs/architecture/pro-plan.md): a subscription
  * on the platform's own account, never a host's connected one, bought on
  * Stripe's Checkout page and managed on its customer portal. What's kept here
  * is a copy of the host's subscription, always read from Stripe

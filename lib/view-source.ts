@@ -2,7 +2,7 @@ import type { ViewSource } from "@/lib/api/types";
 
 /**
  * Buckets where an event-page view came from, in the browser, so only the
- * bucket is ever sent (docs/architecture.md, "Organiser analytics"): never
+ * bucket is ever sent (docs/architecture/organiser-analytics.md): never
  * the referrer URL, its path or its query.
  *
  * Order of precedence: `utm_source` / `utm_medium` on the page URL (the

@@ -1,6 +1,6 @@
 /**
- * Sequential ticket releases (docs/architecture.md, "Sequential ticket
- * releases"; supabase/migrations/20261117000000_ticket_release_lock.sql): an
+ * Sequential ticket releases
+ * (docs/architecture/sequential-ticket-releases.md; supabase/migrations/20261117000000_ticket_release_lock.sql): an
  * organiser makes one general admission ticket type of their own published
  * event wait for the one above it to sell out, or stops it waiting. Allowed
  * when the tier already has sales (it only affects new orders). Everything is

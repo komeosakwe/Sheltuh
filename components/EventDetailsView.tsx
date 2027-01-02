@@ -233,8 +233,8 @@ function BookingInfo({ event, now }: { event: SheltuhEvent; now: number }) {
  * there's no bar (nothing's for sale, and the tickets section says so).
  *
  * An external event (tickets sold on another site) has a "Buy tickets" link (never naming the site)
- * instead of the ticket selector, and no price or Who's Going of ours (docs/architecture.md, "External
- * ticketing"). In the demo, the page's sample-data disclosure is the banner at the top (DemoBanner); the
+ * instead of the ticket selector, and no price or Who's Going of ours
+ * (docs/architecture/external-ticketing.md). In the demo, the page's sample-data disclosure is the banner at the top (DemoBanner); the
  * ticket section says nothing can be booked.
  */
 export default function EventDetailsView({

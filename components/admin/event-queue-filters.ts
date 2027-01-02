@@ -27,7 +27,7 @@ export const EVENT_QUEUE_PATH = "/admin/events";
 
 /**
  * The published Sheltüh-run view, where admins find the events whose door
- * they run (docs/architecture.md, "Check-in"): the hub's Door check-in card,
+ * they run (docs/architecture/check-in.md): the hub's Door check-in card,
  * and the way back from an admin's door check-in.
  */
 export const DOOR_EVENTS_HREF = `${EVENT_QUEUE_PATH}?status=published&view=door`;

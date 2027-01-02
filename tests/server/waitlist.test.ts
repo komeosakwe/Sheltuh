@@ -35,7 +35,7 @@ import {
 } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// The waitlist for sold-out events: docs/architecture.md, "Waitlist";
+// The waitlist for sold-out events: docs/architecture/waitlist.md;
 // supabase/migrations/20261024000000_waitlist.sql.
 
 let api: TestApi;

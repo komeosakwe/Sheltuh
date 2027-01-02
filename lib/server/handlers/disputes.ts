@@ -8,7 +8,7 @@ import { isHostPlanPayment } from "../pro-billing";
 import { emailWeekdayTime } from "../ticket-email";
 
 /**
- * Card disputes (docs/architecture.md, "Payment checks and alerts"): a buyer
+ * Card disputes (docs/architecture/payment-checks-and-alerts.md): a buyer
  * asked their bank for the money back. They're answered in Stripe's
  * dashboard, by a date the bank sets, so the admins are emailed when one
  * opens and when it's decided, and it's listed with the payment exceptions

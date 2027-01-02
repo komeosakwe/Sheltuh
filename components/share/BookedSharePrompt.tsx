@@ -19,7 +19,7 @@ export const YOURE_IN_MS = 1_800;
 export const SETTLE_MS = 400;
 
 /**
- * What a buyer sees the moment their order is confirmed, over their ticket page, on black (docs/architecture.md, "The
+ * What a buyer sees the moment their order is confirmed, over their ticket page, on black (docs/architecture/story-card.md, "The
  * share prompt after buying"), in two moments:
  *
  * 1. "You’re in.": the event, its date and where the tickets were sent. It moves on by itself after YOURE_IN_MS, or

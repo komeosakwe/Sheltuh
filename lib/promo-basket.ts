@@ -1,5 +1,5 @@
 /**
- * A promo code in the buyer's basket (docs/architecture.md, "Promo codes"):
+ * A promo code in the buyer's basket (docs/architecture/promo-codes.md):
  * the server's prices for it put on the event's ticket types, so every figure
  * worked out from them (fees, totals, limits) follows. The prices are always
  * the lookup's, never worked out here. No React, Next or server imports.

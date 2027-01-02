@@ -1,6 +1,6 @@
 /**
  * Draws public/email/ticket/qr-locked.png: the ticket-offer email's QR
- * placeholder (docs/architecture.md, "Ticket transfers"; Latte's "Ticket
+ * placeholder (docs/architecture/ticket-transfers.md; Latte's "Ticket
  * received" frame), shown at 200 x 200 and drawn at 2x (400 x 400).
  *
  *   node --import tsx scripts/render-ticket-qr-locked.ts

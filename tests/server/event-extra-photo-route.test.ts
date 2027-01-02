@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-// docs/architecture.md, "Events: state and time zone": the suburb table (about 290 kB) loads only with the routes
+// docs/architecture/events-state-and-time-zone.md: the suburb table (about 290 kB) loads only with the routes
 // listed there. The public photo route isn't one, so it mustn't load the admin's handlers, which import it.
 const loaded = vi.hoisted(() => [] as string[]);
 vi.mock("@/lib/location", async (importOriginal) => {

@@ -51,7 +51,7 @@ The items added since the steps below were written (B1 to B4, check-in,
 refunds, the brand redesign, waitlist, member profiles, follows, reserved
 seating). Tick each one on the test setup first, then on
 live. Details are in [`supabase-setup.md`](supabase-setup.md) and
-[`architecture.md`](architecture.md).
+[`architecture/`](architecture/README.md).
 
 - [ ] **Migrations, in order, up to the newest.**
       **First check what the project has**; don't assume (see Status).
@@ -230,7 +230,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           the same 409, so the previous app's `/submit` works whatever is
           applied. Needs file 34. No table, column or data change)
       38. `20261111000500_organiser_invite_links.sql` (organiser links,
-          docs/architecture.md "Organiser links": table
+          docs/architecture/account-invites.md "Organiser links": table
           `private.organiser_invite_links` (RLS on, no grants),
           `private.create_organiser_invite_link`,
           `private.join_with_organiser_invite_link`, the outbox kind
@@ -261,7 +261,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           bodies already name everything by schema. Safe to apply at any
           time, before or after any deploy)
       40. `20261111000700_onboarding_emails.sql` (the welcome emails,
-          docs/architecture.md "Onboarding emails": table
+          docs/architecture/onboarding-emails.md: table
           `private.onboarding_emails` (RLS on, no grants), the outbox column
           `onboarding_id` and kind `onboarding` (`private.email_outbox`'s two
           kind checks redefined from file 38 with it),
@@ -288,7 +288,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `private.onboarding_emails` (that forgets who was welcomed)
       41. `20261113000000_release_tickets.sql` (organisers raising a
           general admission ticket type's total on their own published
-          event, docs/architecture.md "Releasing more tickets": one new
+          event, docs/architecture/releasing-more-tickets.md: one new
           function, `private.release_tickets`, not security definer, search_path
           pinned, execute revoked from clients. No table, column, trigger or
           grant changes: the waitlist's existing triggers notify, and the
@@ -303,7 +303,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           Reversible: drop the function (the `edited` entries and the raised
           quantities it wrote stay)
       42. `20261114000000_external_price.sql` (an external event's optional
-          "price from", docs/architecture.md "External ticketing": column
+          "price from", docs/architecture/external-ticketing.md: column
           `events.external_price_from_cents` with check
           `events_external_price_from`; `create_event_draft`,
           `edit_event_draft` and `admin_edit_event` redefined; a
@@ -319,7 +319,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `20261101000000_reserved_seating.sql`), then the constraint and
           the column, which loses every price entered.
       43. `20261115000000_event_image_focus.sql` (the photo focus point,
-          docs/architecture.md "Photo focus": nullable smallint
+          docs/architecture/photo-focus.md: nullable smallint
           `event_images.focus_x` / `focus_y` with check constraint
           `event_images_focus_check`, new `private.admin_set_event_image_focus`,
           and `private.admin_put_event_image` redefined with two trailing
@@ -334,7 +334,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           (`20261023000100_review_hardening.sql`), then drop the constraint
           and the two columns (focus points are lost)
       44. `20261116000000_external_going.sql` (count-only "going" for
-          external-ticket events, docs/architecture.md "Going on external
+          external-ticket events, docs/architecture/external-ticketing.md "Going on external
           events": table `private.external_event_going` with RLS and no
           grants; `set_external_going`, `unset_external_going` and
           `external_going_state`; `purge_social_data` redefined with the same
@@ -349,7 +349,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `20261102000100_social_hardening.sql`, drop the three functions,
           then the table, which loses every tap.
       45. `20261117000000_ticket_release_lock.sql` (sequential ticket
-          releases, docs/architecture.md "Sequential ticket releases":
+          releases, docs/architecture/sequential-ticket-releases.md:
           `ticket_types.opens_after_previous` and a sticky `sold_out_at`
           (existing sold-out tiers are backfilled with now()), the checks
           `ticket_types_lock_not_first` and `ticket_types_lock_ga_only`, the
@@ -370,7 +370,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `20261114000000_external_price.sql`, then drop the constraints and
           the two columns (the setting and the sold-out times are lost).
       46. `20261118000000_event_reminders.sql` (the day-before reminder to
-          ticket holders, docs/architecture.md "Event reminders": table
+          ticket holders, docs/architecture/event-reminders.md: table
           `private.event_reminders`, `email_outbox.reminder_id` with a unique
           index, the outbox's two kind checks redefined with the new kind
           `event_reminder`, and the functions `email_recipient_hash` and
@@ -387,8 +387,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `20261111000700_onboarding_emails.sql`, drop the two functions,
           the column and the table (that forgets whom was reminded).
       47. `20261118000100_ticket_holder_messages.sql` (organisers'
-          "Message ticket holders", docs/architecture.md "Messages to ticket
-          holders": tables `private.holder_messages` and
+          "Message ticket holders",
+          docs/architecture/messages-to-ticket-holders.md: tables `private.holder_messages` and
           `private.holder_message_recipients`, `email_outbox.message_recipient_id`
           with a unique index, the kind checks redefined with `holder_message`,
           the functions `holder_message_audience`, `send_holder_message` and
@@ -406,7 +406,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `purge_operational_data` from
           `20261111000500_organiser_invite_links.sql`.
       48. `20261119000000_delayed_payouts.sql` (organisers paid 2 days after
-          their event, docs/architecture.md "Delayed payouts":
+          their event, docs/architecture/delayed-payouts.md:
           `orders.payout_method` (default `destination`: every existing order
           stays one and is never transferred) with a trigger that freezes it
           once the order isn't pending, the table `private.order_transfers`
@@ -437,7 +437,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           After a `transfer` order has been paid the table is the record of
           what was sent: export it first, and reverse those orders by hand.
       49. `20261120000000_group_tickets.sql` (group tickets,
-          docs/architecture.md "Group tickets": `ticket_types.admits` with
+          docs/architecture/group-tickets.md: `ticket_types.admits` with
           the checks `ticket_types_admits_range`, `ticket_types_admits_multiple`,
           `ticket_types_group_paid` and `ticket_types_admits_ga_only`,
           `tickets.group_size`, the trigger `ticket_types_admits_frozen`, the
@@ -473,8 +473,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           never sends or reads the columns. Apply it before the app.
           Reversible: restore those two functions, then drop the columns.
       51. `20261122000000_order_buyer_details.sql` (the buyer's name on every
-          order and the organiser Orders view, docs/architecture.md "Organiser
-          orders": `orders.buyer_name` and `details_notice_at`, their checks and
+          order and the organiser Orders view,
+          docs/architecture/organiser-orders.md: `orders.buyer_name` and `details_notice_at`, their checks and
           triggers, `private.order_detail_exports` and `order_detail_views`,
           `take_order_detail_budget`, `record_order_export`, and the five order
           functions `hold_seats`, `place_free_order`, `place_free_seated_order`,
@@ -493,8 +493,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           sessions Stripe says don't exist: `finish_checkout_expiry` gains
           `p_max_missing`, and `checkout_expiry_checks` a `missing` outcome).
           Additive. Apply it with 52.
-      54. `20261125000000_profile_photos.sql` (member photos, docs/architecture.md
-          "Member photos": `private.profile_photos`, its cap trigger
+      54. `20261125000000_profile_photos.sql` (member photos,
+          docs/architecture/member-photos.md: `private.profile_photos`, its cap trigger
           `profile_photos_cap` and `private.add_profile_photo`). Additive. Apply it
           before any app that reads profiles: profile responses query
           `private.profile_photos` whether or not `NEXT_PUBLIC_MEMBER_PHOTOS` is `1`
@@ -502,7 +502,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           deploy an app version that does not read photos. Then drop the trigger,
           both functions and the table; this step loses data.
       55. `20261128000000_organiser_covers.sql` (an organiser's cover image on
-          their public profile, docs/architecture.md "Organiser profiles",
+          their public profile, docs/architecture/organiser-profiles.md,
           "Cover": table `private.organiser_covers`, RLS on and no grants, and
           `put_organiser_cover`, `delete_organiser_cover`,
           `admin_remove_organiser_cover`). Additive: no existing table,
@@ -520,7 +520,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           drop the functions and trigger, then the two columns (destructive:
           every organiser's chosen chips).
       57. `20261129000000_event_banner_fit.sql` (how the home page's featured
-          banner shows an event's photo, docs/architecture.md "Photo focus":
+          banner shows an event's photo, docs/architecture/photo-focus.md:
           `event_images.banner_fit`, text not null default `crop`, check
           constraint `event_images_banner_fit_check` (`crop` or `whole`), and
           the new `private.admin_set_event_image_display`). search_path
@@ -543,7 +543,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `20261129000000_event_banner_fit.sql` as pending before applying it
           again. Applied in the SQL editor only, there's no entry to repair.
       58. `20261201000000_member_upcoming_index.sql` (a member's upcoming
-          events count, docs/architecture.md "API", `GET /me`: index
+          events count, docs/architecture/api/README.md, `GET /me`: index
           `orders_paid_email_event_idx` on `orders (lower(buyer_email),
           event_id)` where `status = 'paid'`). Additive: no table, column,
           function or grant changes. Can be applied before the app; without
@@ -552,7 +552,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           wait) while it builds: immediate pre-launch, outside peak sales
           after. Reversible, not destructive: drop the index.
       59. `20261201000100_member_usernames.sql` (members' usernames,
-          docs/architecture.md "Usernames": tables
+          docs/architecture/usernames.md: tables
           `private.member_usernames` and `private.member_username_changes`,
           the claim, clear and state functions and two triggers;
           `admin_remove_profile_content` gains `username` (and locks the
@@ -594,7 +594,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `permission denied for table users`); raise it, as granting on
           Supabase's `auth` schema isn't ours to change lightly.
       60. `20261202000000_checkout_expiry_claim_retry.sql` (the checkout
-          sweeper's claim, docs/architecture.md "Checkout pay deadline":
+          sweeper's claim, docs/architecture/checkout-pay-deadline.md:
           `private.claim_overdue_checkouts` redefined with the same
           signature and columns; a claim that picked an order another
           claim had just leased and committed retries the pick, up to 5
@@ -605,7 +605,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           applied before or after the app. Not destructive. Reversible:
           re-run the function from `20261123000000_checkout_pay_deadline.sql`.
       61. `20261204000000_event_before_you_go.sql` (the organiser's "Before
-          you go" rows, docs/architecture.md "Before you go": nullable jsonb
+          you go" rows, docs/architecture/before-you-go.md: nullable jsonb
           `events.before_you_go`, an array of 1 to 5 `{label, value}`, with
           check constraint `events_before_you_go_check` over the new
           immutable helpers `private.before_you_go_ok` and
@@ -627,7 +627,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           rewritten in place from an earlier free-text version before it
           was applied anywhere.)
       62. `20261203000000_ticket_transfers.sql` (sending a ticket to
-          someone, docs/architecture.md "Ticket transfers": tables
+          someone, docs/architecture/ticket-transfers.md: tables
           `private.ticket_transfers` and `private.ticket_transfer_tokens`,
           their guard trigger and `tickets_code_not_reissued` on
           `public.tickets`; `ticket_check_ins` gains the result
@@ -669,7 +669,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
           `ticket_transfers` voids every recipient's code and revives the
           senders' (roll the app forward instead).
       63. `20261205000000_member_refunded_orders_index.sql` (My tickets,
-          docs/architecture.md "API", `GET /me/tickets`: index
+          docs/architecture/api/README.md, `GET /me/tickets`: index
           `orders_refunded_email_idx` on `orders (lower(buyer_email))` where
           `status in ('refunded', 'oversold_refund_required')`, for a
           member's refunded and oversold orders, listed under Past). Needs
@@ -779,7 +779,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       and abandoned checkouts' seats stay held until their hold lapses (20
       minutes) instead of being released at the 15-minute pay deadline.
 - [ ] **Checkout pay deadline** (`20261123000000_checkout_pay_deadline.sql`,
-      docs/architecture.md "Checkout pay deadline"). A card checkout can be
+      docs/architecture/checkout-pay-deadline.md). A card checkout can be
       paid for 15 minutes from when it starts; then the payment page closes
       it and `/api/cron/checkout-expiry` (every 2 minutes, in `vercel.json`)
       sweeps up the rest. **Needs Vercel Pro**: Hobby refuses a deploy with a
@@ -797,7 +797,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       with it (also additive: the sweeper's cap on sessions Stripe says don't
       exist).
 - [ ] **Buyer email checks** (`20261130000000_order_email_changes.sql`,
-      docs/architecture.md "Buyer email checks"). Apply the migration
+      docs/architecture/buyer-email-checks.md). Apply the migration
       **before** the code deploys: until it's there, email changes and
       `/admin/emails` fail (the confirmation page falls back to the masked
       email, with a warning logged once).
@@ -828,7 +828,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
 - [ ] **Event photo sizes** (`20261221000300_event_image_sizes.sql` and
       `20261221000400_admin_event_image_version.sql`, which makes an admin's
       photo replacement always move the version on by a second;
-      docs/architecture.md "Event photo sizes"). Apply both migrations
+      docs/architecture/event-photo-sizes.md). Apply both migrations
       **before** the code deploys: every photo read joins the new table.
       It's additive (one private table, RLS on, no grants, no function); to
       roll back, roll the code back and leave the table (the previous
@@ -840,8 +840,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       answers `content-type: image/webp` and
       `cache-control: public, max-age=86400, s-maxage=3600`,
       and a second request shows `x-vercel-cache: HIT`.
-- [ ] **Host plans** (`20261229000000_host_plans.sql`; docs/architecture.md
-      "Pro plan"). Additive: two private tables and two functions. It can be
+- [ ] **Host plans** (`20261229000000_host_plans.sql`;
+      docs/architecture/pro-plan.md). Additive: two private tables and two functions. It can be
       applied before or after the code: until it is, every host is on Free
       and an admin can't give free access (503). To roll back, roll the code
       back and leave the tables.
@@ -956,7 +956,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       was voided becomes a payment exception and an ops alert.
 - [ ] **Stripe webhook `payment_intent.succeeded` and
       `payment_intent.canceled`** on the endpoint, in test **and** live mode,
-      for the native app's checkout (`architecture.md`, "App checkout").
+      for the native app's checkout (`architecture/app-checkout.md`).
       Order matters: (1) deploy this server with `APP_PAYMENT_SHEET`
       unset (below), (2) add the two events, (3) put card-testing
       protection in place for the app path, (4) set `APP_PAYMENT_SHEET=1`,
@@ -1017,7 +1017,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       too (the order stays `paid`, its ticket codes still on its page: only
       a full refund voids, file 36), until the support is refunded as well,
       which makes it `refunded` (no ticket codes, stock back on sale). Also note what the organiser's Express dashboard shows
-      for the fee (docs/architecture.md, "Support Sheltüh": a known limit
+      for the fee (docs/architecture/support-sheltuh.md: a known limit
       until separate charges and transfers).
 - [ ] **`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`** (embedded checkout: the
       payment form is on our own page, `/checkout/pay`). In Vercel set it
@@ -1030,7 +1030,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
       `pk_live_…` at all (a secret `sk_…` key pasted in the wrong box, say)
       fails the build (`next.config.ts`), naming the variable but not the
       value, so it never reaches the browser bundle. Before going live, run the "Owner
-      sandbox checklist (embedded checkout)" in `architecture.md` in test
+      sandbox checklist (embedded checkout)" in `architecture/payment-flow.md` in test
       mode, switch on the payment methods and register the payment method
       domain(s) for Apple Pay, Google Pay and Link (`npm run payment-domains`),
       and set Stripe's branding (`supabase-setup.md` §2, steps 4–5).
@@ -1059,7 +1059,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
   is attached to each email inline (`cid:`), like the QR codes, so it shows
   even when a mail client blocks remote images.
 - [ ] **Privacy Policy wording** (owner to approve; drafts in
-      `architecture.md`, "Trending" and "Check-in"):
+      `architecture/trending.md` and `architecture/check-in.md`):
   - Trending and favourites: saved events, Who's Going and ticket orders are
     counted together with other members' activity to rank a public
     "Trending" list; it never shows who did what or how many people saved an
@@ -1077,13 +1077,13 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
     that don't pay) and collects device and fraud-prevention signals under
     Stripe's policy; drafted in `/privacy`'s Payments section. Still marked
     draft.
-  - Account invites (`architecture.md`, "Account invites"): when someone
+  - Account invites (`architecture/account-invites.md`): when someone
     asks, a Sheltüh admin can set up an invite (their email address and, for
     an organiser, the organiser details they gave) and email them a link; it
     is deleted 90 days after it was accepted, withdrawn or expired. Review
     the invite email's wording alongside the Privacy Policy and, once
     drafted, link the Organiser Agreement from it.
-  - Human check (Cloudflare Turnstile; `architecture.md`, "Human check"):
+  - Human check (Cloudflare Turnstile; `architecture/human-check.md`):
     once `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set, Cloudflare's script runs
     on the email sign-in, sign-up, password reset and verify pages (and the
     "signed out, sign in again" box) and collects browser and device signals
@@ -1093,14 +1093,14 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
     The forms already say "Protected by Cloudflare Turnstile" with that link.
 - [ ] **Human check on email sign-in** (optional; Cloudflare Turnstile; off
       until the key is set; `supabase-setup.md` §1, "Human check on email
-      sign-in", and `architecture.md`, "Human check"). **In this order**:
+      sign-in", and `architecture/human-check.md`). **In this order**:
       the Cloudflare widget, then the Vercel key and a redeploy, and only
       then Supabase's CAPTCHA setting. Turning Supabase's on first locks
       everyone out of email sign-in, sign-up, password reset and "Resend
       code".
 - [ ] **Google and Apple sign-in** (optional; off until the flag is set;
       `supabase-setup.md` §1, "Sign in with Google and Apple", and
-      `architecture.md`, same section). In order:
+      `architecture/sign-in-with-google-and-apple.md`). In order:
       - Decide which entity enrols with Apple (Apple's user IDs and relay
         addresses are per developer team; the owner's private notes).
       - Set up the Google client, and the Apple App ID, Services ID, key and
@@ -1125,7 +1125,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
         fails for everyone).
 - [ ] **Continue with Apple and Google in the app** (optional; off until
       the EAS flag is set; `supabase-setup.md` §1, "Sign in with Google and
-      Apple in the app", and `architecture.md`, "In the app (native ID
+      Apple in the app", and `architecture/sign-in-with-google-and-apple.md`, "In the app (native ID
       tokens)"). In order:
       - The owner decisions listed there (still pending).
       - The website's Google and Apple setup (the item above), then the
@@ -1165,8 +1165,8 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
         `APPLE_SIGN_IN_APP_CLIENT_SECRET` in Vercel). iOS waits for both.
         Android waits for the re-authentication, unless the owner accepts
         that Google-only accounts set a password before deleting.
-- [ ] **Google Places** (the event editor's venue search; `architecture.md`,
-      "Venue location"; `.env.example`). The browser never calls Google:
+- [ ] **Google Places** (the event editor's venue search;
+      `architecture/venue-location.md`; `.env.example`). The browser never calls Google:
       our server does, with a server-only key. Without the key the search
       answers 503 and organisers drop a pin on our map instead, so this can
       follow the deploy. In order:
@@ -1282,7 +1282,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
        host whatever the URL says (`lib/server/db.ts`): a missing,
        `disable`, `allow` or `prefer` `sslmode` still connects encrypted.
        Note the compute tier's pooler client limit (see
-       `docs/architecture.md`, "Hosting: region, database connection, CDN").
+       `docs/architecture/api/hosting.md`).
        **Needs verification:** that Enforce SSL also covers the transaction
        pooler (Supavisor, port 6543), not just direct connections. Check:
        `psql "postgresql://postgres.REF@aws-0-ap-southeast-2.pooler.supabase.com:6543/postgres?sslmode=disable"`
@@ -1333,7 +1333,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
        keys, then redeploy. Per-deployment `*.vercel.app` URLs show cards
        only.
 5. [ ] Run a full test purchase: paid ticket, free ticket, refund; then the
-       "Owner sandbox checklist (embedded checkout)" in `architecture.md`,
+       "Owner sandbox checklist (embedded checkout)" in `architecture/payment-flow.md`,
        including the wallet, Link and Adaptive Pricing items (11–13) on real
        devices. Unverified until then: wallets and Link with `no-referrer`,
        in Instagram's in-app browser and the installed iOS app, and whether
@@ -1345,7 +1345,7 @@ live. Details are in [`supabase-setup.md`](supabase-setup.md) and
        webhook endpoint, or point it only at a site with its own database:
        previews share the production one unless you've set up another.
 7. [ ] **Delayed payouts** (optional, owner decision: organisers paid 2 days
-       after their event; `architecture.md` "Delayed payouts",
+       after their event; `architecture/delayed-payouts.md`,
        `supabase-setup.md` "Delayed payouts"). In order, test mode first:
        apply `20261119000000_delayed_payouts.sql`; deploy with
        `DELAYED_PAYOUTS` unset; on the Preview deployment set
@@ -1405,12 +1405,12 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        payouts are set to manual (Stripe step 7). Unset = today's behaviour.
 
        Optional: `TICKET_HOLDS_OFF=1` (server-only): new checkouts hold no
-       general admission tickets, on any event (docs/architecture.md, "General
-       admission holds"). Leave it unset; for one event, use Admin.
+       general admission tickets, on any event
+       (docs/architecture/general-admission-holds.md). Leave it unset; for one event, use Admin.
        Optional: `EMAIL_DOMAIN_CHECKS=off` (server-only, never `NEXT_PUBLIC_`)
        turns every buyer email domain check off (the typo list, the
        special-use names such as `.test`, and the DNS lookup), leaving the
-       format as the only check (docs/architecture.md, "Buyer email checks").
+       format as the only check (docs/architecture/buyer-email-checks.md).
        Leave it unset (on); set it only for a typo-list false positive or a
        DNS problem on the host, then redeploy.
        Optional: `OPS_ALERT_EMAIL` (server-only), one address for ops alerts
@@ -1420,8 +1420,8 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        organiser to review" emails. Use an inbox only admins read, never a
        customer-facing one (`bookings@`, `support@`). When an admin leaves,
        remove their address from it as well as their admin role. Unset =
-       every admin account's confirmed email (see `docs/architecture.md`,
-       "Admin review emails"); with neither, those emails are skipped and
+       every admin account's confirmed email (see
+       `docs/architecture/admin-review-emails.md`); with neither, those emails are skipped and
        logged once. Needs `SMTP_*` like every email.
        **Never** add `SUPABASE_SECRET_KEY` or `STRIPE_DOMAINS_KEY` (local
        scripts only). The one
@@ -1454,8 +1454,8 @@ Git → Ignored Build Step. GitHub Actions CI is unaffected.
        order exists, roll forward only: never redeploy a build from before
        group tickets.
        Optional: `NEXT_PUBLIC_TICKET_TRANSFERS=1` lets a ticket's buyer
-       send it to someone by email (docs/architecture.md "Ticket
-       transfers"). Unset (the default) the ticket page offers no Send and
+       send it to someone by email
+       (docs/architecture/ticket-transfers.md). Unset (the default) the ticket page offers no Send and
        the send route is a 404; offers already made can still be accepted,
        declined or cancelled, and received tickets keep working, so turning
        it off strands no one. Turn it on only once file 62 is applied and
@@ -1628,8 +1628,8 @@ the function at all.
 ## Usage and marketing analytics (PostHog, Vercel)
 
 Everything here is optional and **off until you do these steps**; nothing is
-needed to launch. Design and privacy rules: `architecture.md`, "Usage analytics
-(PostHog)" and "Marketing analytics". Publish the updated Privacy Policy
+needed to launch. Design and privacy rules:
+`architecture/usage-analytics-posthog.md` and `architecture/marketing-analytics.md`. Publish the updated Privacy Policy
 (`/privacy#analytics`, already in the code) before or with switching it on.
 
 Environment variables (Vercel; `.env.example` has placeholders):
@@ -1639,7 +1639,7 @@ Environment variables (Vercel; `.env.example` has placeholders):
 | `NEXT_PUBLIC_POSTHOG_KEY` | PostHog project API key, `phc_…` | Unset = PostHog off. A different shape (a `phx_…` personal key) fails the build. **Production only** (previews share the production Supabase project). Redeploy: baked in at build time. |
 | `NEXT_PUBLIC_POSTHOG_HOST` | `https://eu.i.posthog.com` (default: the EU cloud, which the Privacy Policy names) or `https://us.i.posthog.com` | The region you created the project in; a project in the US needs the policy changed too (`app/privacy/page.tsx`). The site sends to its own `/ingest`, which is proxied here. |
 | `NEXT_PUBLIC_VERCEL_ANALYTICS` | `0` to turn Vercel Web Analytics and Speed Insights off | Otherwise they run on Vercel builds only. |
-| `NEXT_PUBLIC_GTM_ID` | Google Tag Manager container id, `GTM-…` | Unset (or another shape) = Google Tag Manager off. **Production only**; never loads on previews. Public pages only, plus the order page right after paying. Redeploy: baked in at build time. Container setup: `architecture.md`, "Google Tag Manager". |
+| `NEXT_PUBLIC_GTM_ID` | Google Tag Manager container id, `GTM-…` | Unset (or another shape) = Google Tag Manager off. **Production only**; never loads on previews. Public pages only, plus the order page right after paying. Redeploy: baked in at build time. Container setup: `architecture/google-tag-manager.md`. |
 
 Owner steps:
 
@@ -1716,7 +1716,7 @@ from an email.
 
 ## Smoke test on the deployed site (test mode)
 
-- [ ] **CDN headers** (`docs/architecture.md`, "CDN windows"). With
+- [ ] **CDN headers** (`docs/architecture/api/hosting.md`, "CDN windows"). With
       `SITE=https://preview.sheltuh.com.au` (or the production domain), a
       published event's slug, id and image version (the `v` in its
       `imageUrl`), run each of these **twice**, a few seconds apart:
@@ -1766,7 +1766,7 @@ from an email.
       `-H "if-none-match: \"$V\""` on `/api/events/$EVENT_ID/image?v=$V&x=$X`). If an empty body comes back,
       Vercel stored the 304: purge the CDN cache and report it, since every
       visitor would see a broken image for up to an hour.
-- [ ] **Story card** (`docs/architecture.md`, "Story card"). With `$SLUG` a
+- [ ] **Story card** (`docs/architecture/story-card.md`). With `$SLUG` a
       published event that hasn't ended. Every probe is a GET (a `curl -I`
       HEAD is a draw of its own and may be cached apart from the GET):
 
@@ -1887,7 +1887,7 @@ from an email.
         `http://<site host>/auth/callback`, then to
         `https://<site host>:8443/auth/callback`: note whether Supabase
         sends the code there or falls back to the Site URL, and record the
-        result in `architecture.md` ("`next`: no open redirect").
+        result in `architecture/sign-in-with-google-and-apple.md` ("`next`: no open redirect").
 
 - [ ] **Wallet passes** (once a wallet's variables are set and redeployed):
       the checks in `docs/wallet-setup.md` ("Test a pass"): add a ticket to
@@ -1903,7 +1903,7 @@ from an email.
   and the upcoming Children's Online Privacy Code.
 - **Evidence gap:** if a member deletes their profile before being reported,
   the other person loses the conversation and cannot report it (documented
-  as an accepted risk in `architecture.md`). Choose whether to keep deleted
+  as an accepted risk in `architecture/messages.md`). Choose whether to keep deleted
   members' conversations reportable for a short window.
 - **Real Postgres:** CI runs the server tests on Postgres 16; they have not run
   against Supabase itself.
@@ -1919,8 +1919,8 @@ its API answer 503. If the other hasn't been run, or two people in the tracker
 share one inbox written two ways, it changes nothing and says what to do first,
 with a query that finds them. The code live before it carries on once it's run
 (adding a second person at one inbox just fails until the deploy), and everyone
-in the tracker keeps their details and history (docs/architecture.md, "Sales
-tracker"). Once anyone is under venues, don't roll
+in the tracker keeps their details and history
+(docs/architecture/sales-tracker.md). Once anyone is under venues, don't roll
 back to a build from before venues: its sales page can't show them.
 
 ## Sales event timing
@@ -1938,7 +1938,7 @@ code that offers Fashion, Art, Music, Pop Ups and Third Spaces: it adds
 code goes first, choosing Third Spaces answers a 400 ("That category isn't
 available yet") and filtering by it finds nothing; everything else works.
 Workshop and theatre are no longer offered but stay in the enum: their
-events keep them (docs/architecture.md, "Event categories").
+events keep them (docs/architecture/event-categories.md).
 
 ## Sales tracker: more than one email
 
@@ -1948,7 +1948,7 @@ Run `20261231000060_sales_named_emails.sql` after
 `private.sales_people.email_label` and `private.sales_person_emails`, and
 replaces `stop_sales_address` and `delete_sales_person` with versions that know
 about the other addresses. Until it's run everyone has one unnamed address, and
-saving another or a name answers 503 (docs/architecture.md, "Sales tracker",
+saving another or a name answers 503 (docs/architecture/sales-tracker.md,
 "More than one address").
 
 ## Sales tracker: who added and deleted whom
@@ -1959,7 +1959,7 @@ it), before or after the deploy. It adds `private.sales_people_history` (RLS
 on, no grants), a trigger on `private.sales_people` that records each person
 added, `private.delete_sales_person(uuid, uuid)`, which records each deletion
 and who made it, and turns the one-argument `delete_sales_person` into a call
-of it with nobody known (docs/architecture.md, "Sales tracker", "Who added and
+of it with nobody known (docs/architecture/sales-tracker.md, "Who added and
 deleted whom"). Until it's run people are added and deleted as before and
 nothing is recorded. Reading it, in the SQL editor:
 
@@ -1989,7 +1989,7 @@ a host's own upload now clears `library_cover_id`). Until it's run,
 `/admin/banners` says banners aren't set up, hosts see no banner choice, and
 host uploads work as before. Then upload the supplied banner artwork at
 `/admin/banners` (each needs a name and alt text); nothing ships with the
-code (docs/architecture.md, "Banner library").
+code (docs/architecture/organiser-profiles.md, "Banner library").
 
 ## Organiser addresses
 
@@ -1998,7 +1998,7 @@ Run `20270104000000_organiser_slugs.sql` (after
 links organiser pages by their address. It adds `public.organisers.slug`, gives
 every approved organiser an address from their name (oldest application
 first: a second organiser of the same name gets `-2`), and from
-then on every approval gets one (docs/architecture.md, "Organiser addresses").
+then on every approval gets one (docs/architecture/organiser-addresses.md).
 Additive; `updated_at` isn't touched. If the code goes first, nothing breaks:
 pages, links and the sitemap stay on `/organisers/<id>` and a slug address is a
 404 until it's run (the logs say once that it's missing). Once it's run, old
@@ -2028,8 +2028,8 @@ the API read and send the new fields (the city filter, summary, access
 details, postcode). The app before that change never touches them, so it can
 go any time before. If the API change deploys first, it still works: the
 fields are absent, `?city=` lists nothing, and a save that sends one is a 503
-(`listing_fields_unavailable`) until the migration is in (docs/architecture.md,
-"Event listing fields"). It adds the generated `public.events.city` (the city a
+(`listing_fields_unavailable`) until the migration is in
+(docs/architecture/event-listing-fields.md). It adds the generated `public.events.city` (the city a
 venue pin is within 25 km of), `summary`, `access_details`, `postcode` with
 their checks, `private.event_city` and `events_city_starts_idx`, and replaces
 `create_event_draft`, `edit_event_draft`, `admin_edit_event` and
@@ -2060,11 +2060,11 @@ drop function private.event_city(double precision, double precision);
 ```
 
 Dropping the columns loses any summaries, access details and postcodes
-organisers have written (docs/architecture.md, "Event listing fields").
+organisers have written (docs/architecture/event-listing-fields.md).
 
 ## Sales tracker's Gmail link
 
-Optional (docs/architecture.md, "Sales tracker: Gmail"). Run
+Optional (docs/architecture/sales-tracker.md, "Sales tracker: Gmail"). Run
 `20261229000300_sales_mail.sql` and `20261229000400_sales_mail_privacy.sql`
 before the code that needs them is deployed. Without the second the
 link stays off, and the sales pipeline's migration above can't be run.

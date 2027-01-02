@@ -14,7 +14,7 @@ import { approvedOrganiser, draftEvent, enablePayouts, publishedEvent, signUpAdm
 import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
-// "Release more tickets": docs/architecture.md, "Releasing more tickets";
+// "Release more tickets": docs/architecture/releasing-more-tickets.md;
 // supabase/migrations/20261113000000_release_tickets.sql.
 
 let api: TestApi;

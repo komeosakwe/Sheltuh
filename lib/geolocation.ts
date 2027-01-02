@@ -3,7 +3,7 @@
  * "Use my location" and /map): coarse, at most 10 seconds, and a
  * reading up to 10 minutes old is fine. The position is for matching a
  * suburb (and centring the map); it's never stored, put in a URL or sent
- * (docs/architecture.md, "Location (near you)").
+ * (docs/architecture/location-near-you.md).
  */
 export const GEOLOCATION_OPTIONS: PositionOptions = { enableHighAccuracy: false, timeout: 10_000, maximumAge: 600_000 };
 

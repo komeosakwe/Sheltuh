@@ -19,7 +19,7 @@ import { CRON_SECRET, SITE_URL, TestApi } from "./helpers/api";
 import { approvedOrganiser, insertOrder, publishedEvent, selfPublishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// Messages to ticket holders: docs/architecture.md, "Messages to ticket holders";
+// Messages to ticket holders: docs/architecture/messages-to-ticket-holders.md;
 // supabase/migrations/20261118000100_ticket_holder_messages.sql;
 // lib/server/handlers/holder-messages.ts; lib/server/email-outbox.ts (deliverHolderMessage).
 
@@ -666,7 +666,7 @@ describe("sending", () => {
     expect(await recipients()).toEqual([{ sent: false, skip_reason: reason }]);
   });
 
-  describe("an order whose email was changed (docs/architecture.md, \"Buyer email checks\")", () => {
+  describe("an order whose email was changed (docs/architecture/buyer-email-checks.md)", () => {
     /** Makes `orderId` a card order (only those can change), then changes its email as the paying browser does. */
     async function changeEmail(orderId: string, email: string) {
       await api.db.query(`update public.orders set subtotal_cents = 3000, total_cents = 3000 where id = $1`, [orderId]);

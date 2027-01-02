@@ -10,7 +10,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * Text-direction (bidi) control characters in organiser-supplied event text
- * (lib/text-direction.ts; docs/architecture.md, "Formatted text"): removed as
+ * (lib/text-direction.ts; docs/architecture/formatted-text.md): removed as
  * the text is saved, by every write path, and as stored text is read, so text
  * saved before can't show in a misleading order either. Every such character
  * here is written as an escape.

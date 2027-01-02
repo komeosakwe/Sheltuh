@@ -19,7 +19,7 @@ import { approvedOrganiser } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * The sales role (app_metadata role `sales`; docs/architecture.md, "Sales tracker"): the sales tracker's API
+ * The sales role (app_metadata role `sales`; docs/architecture/sales-tracker.md): the sales tracker's API
  * as an admin has it, and every other admin route refused as it is for a member. The route files are read
  * with `route()` as the handler itself, so each is called as the site would call it, through TestApi.
  */

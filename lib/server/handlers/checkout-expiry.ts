@@ -11,8 +11,8 @@ import { closeStripeSession, isStripeNotFound, type StripeSessionClose } from ".
 import { runPaymentRecovery } from "./payment-recovery";
 
 /**
- * The checkout pay deadline's sweeper (docs/architecture.md, "Checkout pay
- * deadline"; supabase/migrations/20261123000000_checkout_pay_deadline.sql).
+ * The checkout pay deadline's sweeper
+ * (docs/architecture/checkout-pay-deadline.md; supabase/migrations/20261123000000_checkout_pay_deadline.sql).
  * A card checkout can be paid for CHECKOUT_PAY_MINUTES from when it started.
  * The payment page closes one the moment it's read past that; this closes
  * the rest (a tab closed or left in the background, or an app checkout
@@ -73,8 +73,8 @@ export const CHECKOUT_EXPIRY_STALE_COMPLETE = "60 minutes";
 export const PAID_HOLD_FOR = "2 hours";
 
 /**
- * When an event's ticket holds are worth an ops notice (docs/architecture.md,
- * "General admission holds"; the arguments of private.watch_ticket_holds, and
+ * When an event's ticket holds are worth an ops notice
+ * (docs/architecture/general-admission-holds.md; the arguments of private.watch_ticket_holds, and
  * at most one notice per event per `alertEvery`): at least `minPeople` and
  * more than `share` of a ticket type held on `readings` runs `within`, by more
  * than one connection; or on `allReadings`, by one connection, or, however few

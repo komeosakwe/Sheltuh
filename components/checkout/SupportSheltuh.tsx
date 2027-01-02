@@ -35,8 +35,8 @@ function keyOf(choice: SupportChoice): OptionKey | null {
 }
 
 /**
- * Support Sheltüh at checkout (lib/support.ts; docs/architecture.md, "Support
- * Sheltüh"): one-tap amounts (A$2, A$5, A$10) and Other, right above
+ * Support Sheltüh at checkout (lib/support.ts;
+ * docs/architecture/support-sheltuh.md): one-tap amounts (A$2, A$5, A$10) and Other, right above
  * Checkout, for paid orders only (the parent leaves it out otherwise).
  *
  * "(optional)" is in the legend, and who gets it (Sheltüh, not the

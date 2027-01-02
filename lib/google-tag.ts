@@ -8,7 +8,7 @@ import { orderFingerprint, orderIdInUrl, sha256Hex } from "@/lib/order-fingerpri
 
 /**
  * Google Tag Manager, for Google Analytics and Google Ads conversions
- * (docs/architecture.md, "Google Tag Manager"). The GA4 and Ads tags
+ * (docs/architecture/google-tag-manager.md). The GA4 and Ads tags
  * themselves are set up inside the GTM container, with built-in tag types
  * only: nothing here allows custom HTML tags (no 'unsafe-inline' anywhere).
  *

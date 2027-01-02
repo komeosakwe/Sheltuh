@@ -8,7 +8,7 @@ import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
 // The checkout's buyer email checks (lib/server/email-domain.ts) and the Stripe prefill / webhook rule
-// (docs/architecture.md, "Buyer email checks").
+// (docs/architecture/buyer-email-checks.md).
 
 let api: TestApi;
 let reset: () => Promise<void>;

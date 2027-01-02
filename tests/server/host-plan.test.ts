@@ -22,7 +22,7 @@ import { approvedOrganiser, insertOrder, publishedEvent, signUpAdmin } from "./h
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * The host's plan (docs/architecture.md, "Pro plan"): free access from an
+ * The host's plan (docs/architecture/pro-plan.md): free access from an
  * admin, Pro by subscription, and Stripe's events about one, in any order and
  * any number of times.
  */

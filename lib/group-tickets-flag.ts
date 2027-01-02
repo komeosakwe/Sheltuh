@@ -1,6 +1,6 @@
 /**
- * Group tickets (one ticket that admits several people; docs/architecture.md,
- * "Group tickets") are dark-launched behind NEXT_PUBLIC_GROUP_TICKETS
+ * Group tickets (one ticket that admits several people;
+ * docs/architecture/group-tickets.md) are dark-launched behind NEXT_PUBLIC_GROUP_TICKETS
  * (.env.example): "1" lets organisers and admins author them (the editor's
  * "Add a group ticket" and "People per ticket", and the API accepts
  * `admits` above 1). Anything else hides the authoring, and the API refuses

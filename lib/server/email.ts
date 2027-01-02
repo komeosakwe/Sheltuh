@@ -46,7 +46,7 @@ export function subjectLine(value: string): string {
 /**
  * Nodemailer's options for one message. Every email the site sends says it's
  * automatic: other people's out-of-office replies then leave it alone, and the
- * sales tracker never takes it for one the team wrote (docs/architecture.md,
+ * sales tracker never takes it for one the team wrote (docs/architecture/sales-tracker.md,
  * "Sales tracker: Gmail"). The recipient goes in as an address
  * object, which nodemailer uses as a single address: a string would be parsed
  * as an address list, so a stored value like "a@x.com, b@y.com" or

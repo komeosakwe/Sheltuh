@@ -12,7 +12,7 @@ import {
 } from "@/lib/username";
 
 // lib/username.ts: the username rules the API and the settings form share
-// (docs/architecture.md, "Usernames"). The API's own tests (web-address
+// (docs/architecture/usernames.md). The API's own tests (web-address
 // names, uniqueness, the database's floor) are tests/server/usernames.test.ts.
 
 describe("normaliseUsername", () => {

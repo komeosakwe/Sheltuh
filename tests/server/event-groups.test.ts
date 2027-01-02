@@ -10,7 +10,7 @@ import { TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-/** Dates of the same event (docs/architecture.md, "Dates of the same event"): `group` on the public reads. */
+/** Dates of the same event (docs/architecture/dates-of-the-same-event.md): `group` on the public reads. */
 
 let api: TestApi;
 let reset: () => Promise<void>;

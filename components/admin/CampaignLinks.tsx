@@ -212,7 +212,7 @@ function Field({
  * /admin/campaign-links: builds a page address with UTM parameters for a
  * post, bio link, newsletter or poster, with Copy and a QR code. All in the
  * browser: nothing is stored or sent. The link counts in usage analytics under
- * its source, medium and campaign (docs/architecture.md, "Marketing analytics").
+ * its source, medium and campaign (docs/architecture/marketing-analytics.md).
  */
 export default function CampaignLinks() {
   const auth = useAuth();

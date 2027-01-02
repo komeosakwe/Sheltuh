@@ -7,7 +7,7 @@ import { HttpError } from "./http";
 import { raiseOpsNotice } from "./ops-notice";
 
 /**
- * Whether an organiser has Pro (docs/architecture.md, "Pro plan"): by a
+ * Whether an organiser has Pro (docs/architecture/pro-plan.md): by a
  * subscription, as Stripe last had it (private.host_plans), or as free access
  * an admin gave (private.host_plan_comps). Read from the database only, so a
  * report never waits for Stripe; ./pro-billing.ts keeps the copy up to date.

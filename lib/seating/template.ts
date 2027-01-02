@@ -20,7 +20,7 @@
  * row label is drawn just outside); the validator fills both in when they're
  * left out, so a stored map always has them.
  *
- * See docs/architecture.md, "Reserved seating".
+ * See docs/architecture/reserved-seating.md.
  */
 
 export const SEAT_KINDS = ["standard", "wheelchair", "companion"] as const;

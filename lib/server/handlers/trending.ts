@@ -23,7 +23,7 @@ import {
 } from "@/lib/api/trending";
 
 /**
- * Trending (docs/architecture.md, "Trending"). The score is computed in the
+ * Trending (docs/architecture/trending.md). The score is computed in the
  * database (private.refresh_trending, supabase/migrations/20261023000000_trending.sql)
  * into a snapshot; these routes refresh it, serve it and let admins curate it.
  */

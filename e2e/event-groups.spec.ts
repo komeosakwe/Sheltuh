@@ -3,7 +3,7 @@ import type { PublicEvent } from "@/lib/api/public-events";
 import type { EventGroupDate } from "@/lib/types";
 
 /**
- * One card for the same event (docs/architecture.md, "Dates of the same event") in a real browser, on a phone and a
+ * One card for the same event (docs/architecture/dates-of-the-same-event.md) in a real browser, on a phone and a
  * desktop: the list shows one card for an event's dates, its page offers the others, and choosing one opens that
  * date's own page with no ticket choice carried over. Live mode, with every /api/* request answered here.
  */

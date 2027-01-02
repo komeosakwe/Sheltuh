@@ -1,6 +1,6 @@
 /**
- * Google Places API (New), server side only (docs/architecture.md, "Venue
- * location"): the organiser's venue search (Autocomplete), the picked place's
+ * Google Places API (New), server side only
+ * (docs/architecture/venue-location.md): the organiser's venue search (Autocomplete), the picked place's
  * address (Place Details), and the check of a place id an event is saved with.
  * The browser never calls Google: it calls our routes (app/api/places/*),
  * which call this with GOOGLE_MAPS_API_KEY in a header (never in a URL, so it

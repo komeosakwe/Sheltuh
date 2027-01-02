@@ -27,7 +27,7 @@ import { fail } from "../validation";
 import { EVENT_ENDED } from "./event-queries";
 
 /**
- * Free tickets (docs/architecture.md, "Free tickets"). A signed-in member
+ * Free tickets (docs/architecture/free-tickets.md). A signed-in member
  * booking with their own verified email gets them straight away; anyone
  * else confirms by an emailed link first. See
  * supabase/migrations/20261014000100_free_order_protection.sql.
@@ -40,7 +40,7 @@ export const FREE_LIMITS = {
   /**
    * Guest confirmation emails, platform-wide. They share the Workspace SMTP
    * quota (about 2,000 a day) with ticket emails, so these keep most of it for
-   * those (docs/architecture.md, "Accepted risks (free tickets)"). Change the
+   * those (docs/architecture/free-tickets.md, "Accepted risks (free tickets)"). Change the
    * daily one together with the delegating request_free_order in
    * supabase/migrations/20261017000000_free_order_caps.sql.
    */

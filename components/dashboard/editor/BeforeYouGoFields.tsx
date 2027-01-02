@@ -25,7 +25,7 @@ const VALUE_PLACEHOLDERS: readonly string[] = ["7:30 pm – 10:30 pm", "Step-fre
 const INPUT_CLASS = `${FORM_INPUT} min-h-12 sm:min-h-11`;
 
 /**
- * The editor's "Before you go" rows (docs/architecture.md, "Before you go"): a group headed
+ * The editor's "Before you go" rows (docs/architecture/before-you-go.md): a group headed
  * "Before you go (optional)" with its hint, then each row's Label and Value inputs (stacked on phones,
  * side by side from 640px) and its Remove button, then "Add a row" while there are fewer than
  * BEFORE_YOU_GO_MAX_ITEMS. Each input shows its own error (validateBeforeYouGo on the rows as typed, so

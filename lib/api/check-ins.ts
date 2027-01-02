@@ -2,7 +2,7 @@ import { apiFetch, type GetToken } from "./client";
 import type { CheckInInput, CheckInResult, CheckInSummary, UndoCheckInInput, UndoCheckInResult } from "./types";
 
 /**
- * Ticket check-in at the door (docs/architecture.md, "Check-in"). The
+ * Ticket check-in at the door (docs/architecture/check-in.md). The
  * approved organiser who owns the event, or an admin for a platform-managed
  * organiser's event: ApiError 404 for anyone else's event (admins included),
  * 403 without an approved organiser (non-admins), 401 signed out.

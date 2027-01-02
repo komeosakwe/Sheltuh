@@ -29,7 +29,7 @@ profitable, because Stripe's processing fee (roughly 1.7% + A$0.30 on
 Australian cards) comes out of the platform's share. Free tickets carry no
 fee, and paid tickets cost at least A$1.00. A fee change applies to new
 checkouts only: existing orders keep the fee recorded on them (see
-`docs/architecture.md`, "Changing the booking fee").
+`docs/architecture/booking-fee.md`, "Changing the booking fee").
 
 ## Organisers see buyers' names and emails
 
@@ -39,7 +39,7 @@ ends. Buyers are told at checkout; organisers may use the details only for
 the event, and need consent for marketing email (Spam Act). Orders from
 before the feature are never shared. No self-serve withdrawal yet: support
 clears a buyer's details on request (`docs/supabase-setup.md`). See
-`docs/architecture.md`, "Organiser orders".
+`docs/architecture/organiser-orders.md`.
 
 ## Production stack (live, with paying customers)
 
@@ -52,7 +52,7 @@ clears a buyer's details on request (`docs/supabase-setup.md`). See
 | Venue search | Google Places API (New) | Server-side only (our own proxy routes, server-only key `GOOGLE_MAPS_API_KEY`). Google's terms: we store only the place id and never use Google's coordinates; pins on our maps are the organiser's own. Quotas and a budget alert in `docs/DEPLOYMENT.md` |
 | Hosting     | Vercel                  | Pro plan needed once selling tickets (Hobby is non-commercial) |
 
-Go-live steps: `docs/supabase-setup.md`. Design: `docs/architecture.md`.
+Go-live steps: `docs/supabase-setup.md`. Design: `docs/architecture/README.md` (one file per topic).
 
 ## Current state (29 Dec 2026)
 

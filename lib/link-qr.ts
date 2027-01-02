@@ -1,5 +1,5 @@
 /**
- * The QR code for a link (docs/architecture.md, "Event QR codes"): an event's
+ * The QR code for a link (docs/architecture/event-qr-codes.md): an event's
  * poster code, which opens its public page. Pure, so the browser, the tests
  * and any later surface draw the same symbol.
  *

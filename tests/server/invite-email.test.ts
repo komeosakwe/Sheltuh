@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { buildInviteEmail, inviteLink, privacyLink } from "@/lib/server/invite-email";
 
-// The account invite email (lib/server/invite-email.ts; docs/architecture.md,
-// "Account invites"). Brand and subject cleaning are covered with every other
+// The account invite email (lib/server/invite-email.ts;
+// docs/architecture/account-invites.md). Brand and subject cleaning are covered with every other
 // email in email-brand.test.ts and email-subjects.test.ts.
 
 const site = "https://sheltuh.test";

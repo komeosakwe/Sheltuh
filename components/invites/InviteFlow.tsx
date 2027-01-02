@@ -58,7 +58,7 @@ function inviteIntro(view: InviteView, emailShown = false): string {
 
 /**
  * Where an emailed account invite lands (`/invite#token=…`;
- * docs/architecture.md, "Account invites"). Opening it only reads the
+ * docs/architecture/account-invites.md). Opening it only reads the
  * invite (a mail scanner changes nothing). Signed out, a new address
  * creates its account here with a password (or with Apple / Google, or the
  * ordinary sign-up when that's all there is), and an address with an

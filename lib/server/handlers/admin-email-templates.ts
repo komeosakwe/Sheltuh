@@ -8,7 +8,7 @@ import type { Handler } from "../route";
 
 /**
  * Emails an admin sends by hand to one address, from /admin/emails/send
- * (docs/architecture.md, "Hand-sent admin emails"): pick a template
+ * (docs/architecture/hand-sent-admin-emails.md): pick a template
  * (lib/server/admin-email-templates.ts), fill in its fields, preview, send.
  * Sent at once with deps.sendEmail, not through the outbox (as invites are),
  * so a failure is the admin's to retry. The recipient and the body are never

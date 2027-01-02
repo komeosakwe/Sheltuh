@@ -25,7 +25,7 @@ import { approvedOrganiser, draftEvent, enablePayouts, publishedEvent, signUpAdm
 import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
-// Promo codes (docs/architecture.md, "Promo codes"; lib/server/promo-codes.ts,
+// Promo codes (docs/architecture/promo-codes.md; lib/server/promo-codes.ts,
 // lib/server/handlers/promo-codes.ts, supabase/migrations/20261228000000_promo_codes.sql).
 
 const EMAIL = "fan@example.com";

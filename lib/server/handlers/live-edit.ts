@@ -1,5 +1,5 @@
 /**
- * Live edits (docs/architecture.md, "Live edits";
+ * Live edits (docs/architecture/live-edits.md;
  * supabase/migrations/20261219000300_event_live_edit.sql): an approved
  * organiser changes the description, category, Before you go rows, ticket
  * line, age restriction (only relaxed once it has orders), sections, summary

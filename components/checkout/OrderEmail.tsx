@@ -78,8 +78,8 @@ function OutcomeText({ outcome }: { outcome: Outcome }) {
 }
 
 /**
- * Where the confirmation page says the tickets went (docs/architecture.md,
- * "Buyer email checks"):
+ * Where the confirmation page says the tickets went
+ * (docs/architecture/buyer-email-checks.md):
  * - the paying browser (`access`, its order access token, and the server's
  *   `email`, sent until the event ends): the full address, so a typo can be
  *   spotted, and while `emailChange` allows it, "Wrong email? Change it": an

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { fixtures, mockMapNetwork } from "./map-network";
 
 /**
- * An organiser's photo focus point on /map (docs/architecture.md, "Photo focus"). The pins and
+ * An organiser's photo focus point on /map (docs/architecture/photo-focus.md). The pins and
  * cluster stacks sit inside Leaflet's marker pane, where leaflet.css gives every `img` `width: auto`
  * (more specific than a utility class), so a photo that isn't square stopped filling its box: it
  * kept its own proportions, was cut off at the left edge, and `object-position` had nothing to move.

@@ -1,7 +1,7 @@
 /**
  * The 409s for the database's payouts rule
  * (supabase/migrations/20261109000000_paid_events_need_payouts.sql;
- * docs/architecture.md, "Payouts before paid events"): an event with paid
+ * docs/architecture/payouts-before-paid-events.md): an event with paid
  * tickets needs its organiser's payouts first.
  *
  * Keep this module light: handlers/admin.ts and handlers/event-publish.ts
@@ -30,7 +30,7 @@ export const PAYOUTS_REQUIRED_TO_PUBLISH =
 export const ADMIN_PAYOUTS_REQUIRED =
   "This organiser hasn't set up payouts, so this event can't have paid tickets while it's submitted or published. Make its tickets free, or wait until they've connected Stripe.";
 
-/** A 409 with `code: "payouts_required"` (docs/architecture.md, "Payouts before paid events"). */
+/** A 409 with `code: "payouts_required"` (docs/architecture/payouts-before-paid-events.md). */
 export function payoutsRequired(message: string, fieldErrors?: Record<string, string>): HttpError {
   return new HttpError(409, message, fieldErrors, { code: PAYOUTS_REQUIRED_CODE });
 }

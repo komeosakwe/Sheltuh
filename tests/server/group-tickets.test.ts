@@ -20,7 +20,7 @@ import { gridTemplate } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 import { appleWalletEnv, readZip } from "./helpers/wallet";
 
-// Group tickets: docs/architecture.md, "Group tickets";
+// Group tickets: docs/architecture/group-tickets.md;
 // supabase/migrations/20261120000000_group_tickets.sql.
 
 let api: TestApi;

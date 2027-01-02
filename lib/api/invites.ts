@@ -2,8 +2,8 @@ import { apiFetch, type GetToken } from "./client";
 import type { AcceptInviteResult, InviteAccountLink, InviteView, MyInvite } from "./types";
 
 /**
- * The invitee's side of account invites (docs/architecture.md, "Account
- * invites"). The emailed link is `/invite#token=…`; the token (from the
+ * The invitee's side of account invites
+ * (docs/architecture/account-invites.md). The emailed link is `/invite#token=…`; the token (from the
  * fragment, lib/link-token.ts) is the credential for the first two calls.
  * Acceptance needs the invitee signed in with a verified email equal to the
  * invite's.

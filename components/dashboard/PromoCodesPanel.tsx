@@ -23,8 +23,8 @@ function whyNoNewCodes(event: EventRecord, paidTickets: number): string | null {
 }
 
 /**
- * The Manage event page's Promo codes panel (docs/architecture.md, "Promo
- * codes"): the event's codes, newest first, and a form for a new one. It makes
+ * The Manage event page's Promo codes panel
+ * (docs/architecture/promo-codes.md): the event's codes, newest first, and a form for a new one. It makes
  * its own requests and saves at once, so it sits outside the event's form. It
  * works whatever state the event is in, a live one included. `event` is the
  * event as saved: a ticket not saved yet can't have a code.

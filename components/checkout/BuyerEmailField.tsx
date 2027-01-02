@@ -19,7 +19,7 @@ const DOMAIN_WITH_DOT = /@[^@\s]*\.[^@\s]*$/;
 /**
  * "Email for your tickets": every checkout (paid and free, general admission
  * and seated) and the confirmation page's change of it. The server checks the
- * address (docs/architecture.md, "Buyer email checks"); this field only helps
+ * address (docs/architecture/buyer-email-checks.md); this field only helps
  * get it right first time:
  * - a domain that looks mistyped (lib/email-typos.ts suggestEmail) gets a
  *   "Did you mean …?" with Use this, worked out once typing pauses

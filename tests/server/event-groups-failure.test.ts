@@ -11,7 +11,7 @@ import { approvedOrganiser, publishedEvent, signUpAdmin } from "./helpers/fixtur
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Grouping dates of the same event is optional (docs/architecture.md, "Dates of the same event"): when its own query
+ * Grouping dates of the same event is optional (docs/architecture/dates-of-the-same-event.md): when its own query
  * fails or is slow, every public read still answers with its events, without `group`, and the failure is reported.
  */
 

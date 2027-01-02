@@ -16,7 +16,7 @@ import { sentryStarts } from "@/lib/sentry/started";
  *
  * Usage analytics does nothing unless NEXT_PUBLIC_POSTHOG_KEY is set, the site
  * is live (not the demo) and the visitor hasn't asked not to be tracked
- * (docs/architecture.md, "Usage analytics (PostHog)").
+ * (docs/architecture/usage-analytics-posthog.md).
  */
 const settled = whenPageSettled();
 

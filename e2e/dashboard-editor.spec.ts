@@ -1314,7 +1314,7 @@ for (const vp of [
   });
 }
 
-// docs/architecture.md, "Photo focus": the Photo card's Focus control, saved apart from the photo's bytes.
+// docs/architecture/photo-focus.md: the Photo card's Focus control, saved apart from the photo's bytes.
 test.describe("/dashboard/[eventId]: photo focus at 375px", () => {
   test.use({ viewport: { width: 375, height: 800 } });
 
@@ -1419,7 +1419,7 @@ test.describe("/dashboard/[eventId]: photo focus at 375px", () => {
   });
 });
 
-// docs/architecture.md, "Sequential ticket releases": the tick box is on tickets after the first only.
+// docs/architecture/sequential-ticket-releases.md: the tick box is on tickets after the first only.
 for (const vp of [
   { width: 375, height: 740 },
   { width: 1440, height: 900 },

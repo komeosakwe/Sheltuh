@@ -19,7 +19,7 @@ type State =
   | { status: "error"; message: string }
   | { status: "ready"; event: EventRecord; map: SeatMapRecord | null };
 
-/** The editor's status badge and whether the organiser can still change the map (docs/architecture.md, "Reserved seating"). */
+/** The editor's status badge and whether the organiser can still change the map (docs/architecture/reserved-seating.md). */
 export function seatMapAccess(event: Pick<EventRecord, "status" | "ticketingLocked">): { status: SeatMapStatus; locked: boolean; message: string } {
   if (event.ticketingLocked || event.status === "published") {
     return { status: "Approved · locked", locked: true, message: "This seat map is locked because the event is approved. To change it, contact Sheltüh." };

@@ -12,7 +12,7 @@ import { COVER_CACHE, COVER_UNVERSIONED_CACHE } from "./organiser-covers";
 import { findOrganiserByOwner } from "./organiser-guard";
 
 /**
- * The banner library (docs/architecture.md, "Banner library";
+ * The banner library (docs/architecture/organiser-profiles.md, "Banner library";
  * supabase/migrations/20270103000000_cover_library.sql): default cover images
  * admins upload, for hosts to pick from. Each is re-encoded exactly as a
  * host's own cover (lib/server/organiser-cover.ts). Picking one copies it into

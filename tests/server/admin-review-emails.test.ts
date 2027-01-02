@@ -29,8 +29,8 @@ import { CRON_SECRET, SITE_URL, TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent, eventInput, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// The admins' "waiting for your review" emails: docs/architecture.md, "Admin
-// review emails"; supabase/migrations/20261107000000_admin_review_emails.sql.
+// The admins' "waiting for your review" emails:
+// docs/architecture/admin-review-emails.md; supabase/migrations/20261107000000_admin_review_emails.sql.
 
 let api: TestApi;
 let reset: () => Promise<void>;

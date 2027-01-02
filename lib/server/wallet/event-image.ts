@@ -15,7 +15,7 @@ import type { WalletTicket } from "./pass-content";
  * no photo or its photo can't be used. A pass is never refused for its picture.
  *
  * The photo is the event's row in public.event_images, the one
- * GET /api/events/{id}/image serves (docs/architecture.md, "event_images").
+ * GET /api/events/{id}/image serves (docs/architecture/tables.md, "event_images").
  * Only the event's own path counts ("/api/events/{its id}/image?v={digits}",
  * as EVENT_COLUMNS and the wallet route build it): anything else, another
  * host, a protocol-relative or a non-https URL included, gets the stand-in.

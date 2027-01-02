@@ -136,7 +136,7 @@ function coverUrlsOf(row: Row): { coverUrl?: string; coverSmallUrl?: string } {
 
 /**
  * An organiser's page address (organisers.slug, 20270104000000_organiser_slugs.sql;
- * docs/architecture.md, "Organiser addresses") as SQL over the organisers row
+ * docs/architecture/organiser-addresses.md) as SQL over the organisers row
  * `alias`. Read as the row's JSON so the same SQL runs on a database the
  * migration hasn't reached yet: null there, and every link is the uuid one.
  * Once every database has it, this can be plain `${alias}.slug`.
@@ -379,7 +379,7 @@ export function toPublicOrganiserProfile(
 
 /**
  * The event's listing fields (20270105000000_event_listing_fields.sql;
- * docs/architecture.md, "Event listing fields"): the generated `city` and
+ * docs/architecture/event-listing-fields.md): the generated `city` and
  * the organiser's `summary`, `access_details` and `postcode`, as one JSON
  * object (`listing`, listingOf maps it). Read through the row's JSON so the
  * same SQL runs on a database the migration hasn't reached yet (the keys are
@@ -1242,7 +1242,7 @@ const TICKET_SEAT_JSON = `(select json_build_object('section', s.section_label, 
 /**
  * The buyer's own accepted ticket transfer of a ticket (`t` is public.tickets):
  * the ticket was sent and the buyer no longer holds it, whatever happened to
- * it since (docs/architecture.md, "Ticket transfers"). At most one: the buyer
+ * it since (docs/architecture/ticket-transfers.md). At most one: the buyer
  * can't send a ticket someone holds. ticket_transfers_ticket_idx.
  */
 const BUYER_SENT_TRANSFER = `(select h.id, h.holder_name, h.decided_at, h.recipient_email, h.accepted_email
@@ -1330,7 +1330,7 @@ export function toOrder(row: Row): OrderRecord {
  * records one). Reads the event by primary key and the tickets by
  * tickets_order_idx.
  *
- * Ticket transfers (docs/architecture.md, "Ticket transfers"): every ticket
+ * Ticket transfers (docs/architecture/ticket-transfers.md): every ticket
  * has its number (`ticketNumber`, by type then code, as the email and the
  * wallet routes number them). A ticket the buyer sent and someone accepted
  * has `sent` and never a code (`ticketCode` is left out: the original code
@@ -1713,7 +1713,7 @@ export function toAdminInvite(row: Row): AdminInviteRecord {
 }
 
 /**
- * Organiser links as admins see them (docs/architecture.md, "Organiser
+ * Organiser links as admins see them (docs/architecture/account-invites.md, "Organiser
  * links"): never the token or its hash. The creator's email and the
  * organiser's current name come from one join each (by primary key).
  */

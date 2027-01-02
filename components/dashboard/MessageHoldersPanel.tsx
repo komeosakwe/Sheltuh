@@ -41,7 +41,7 @@ function numberFrom(value: unknown): number | null {
  * this tool never shows the organiser an address (buyers' names and emails are
  * in the Orders tab, for 12 months after the event). Live mode only, and not
  * for an event whose tickets are sold elsewhere (there are no holders).
- * Docs/architecture.md, "Messages to ticket holders". It sits in a panel
+ * Docs/architecture/messages-to-ticket-holders.md. It sits in a panel
  * whose own title names it (`titleId`): when a send leaves nothing to type
  * into, focus goes to that title.
  */

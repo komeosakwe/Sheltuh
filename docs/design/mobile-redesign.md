@@ -636,7 +636,7 @@ Action row (unchanged logic: demo disabled "Add yourself" + DemoNotice; signed-o
 
 - Kept: full-bleed `data-surface="signal"`, `id="find-your-people"`, `tabIndex={-1}`, `aria-labelledby="home-people"`. No orange button inside.
 - **Eyebrow:** `p.eyebrow` "Find your people" above the h2 (the band's name, and the `#find-your-people` target's visible label; it doesn't repeat the h2).
-- **What's actually visible (read from `lib/server/handlers/going.ts`, `WhosGoingProvider`, `WhosGoing`, `docs/architecture.md` "Who's Going"; owner, 22 Oct 2026):**
+- **What's actually visible (read from `lib/server/handlers/going.ts`, `WhosGoingProvider`, `WhosGoing`, `docs/architecture/whos-going.md`; owner, 22 Oct 2026):**
   - **Signed out:** the count only, and only from 3 opted-in people (`countHidden` below that). No names, no faces.
   - **Signed in, no profile or unverified email:** the same count; the panel says names need a Who's Going profile (or a verified email).
   - **Signed in, verified email, a profile (free, made on /account with no ticket needed, or on the event page while adding yourself):** the opted-in members' display names, faces (photo or initials), and profile links where the member made theirs visible. So "see who's going before you book" is true for members.

@@ -17,7 +17,7 @@ import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Pro's reports (docs/architecture.md, "Pro plan"). Orders, tickets and
+ * Pro's reports (docs/architecture/pro-plan.md). Orders, tickets and
  * check-ins are written straight into the database, so their times can be
  * chosen; who may read them, and that a report never holds a buyer, is here too.
  */

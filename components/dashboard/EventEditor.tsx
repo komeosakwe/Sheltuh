@@ -767,7 +767,7 @@ export default function EventEditor(props: Props) {
   const [seatingChoice, setSeatingChoice] = useState<SeatingChoice>(() => initialSeatingChoice(initial));
   // Only for Sheltüh-ticketed events: a seat map can't go with external ticketing.
   const reservedSeating = ticketingMode === "sheltuh" && seatingChoice === "reserved";
-  // The refund policy (Sheltüh-ticketed events only; docs/architecture.md, "Refund policy"). The days
+  // The refund policy (Sheltüh-ticketed events only; docs/architecture/refund-policy.md). The days
   // are kept as typed, and while the other option is chosen, so switching back doesn't lose them.
   const [refundPolicy, setRefundPolicy] = useState<RefundPolicy>(initial?.refundPolicy ?? DEFAULT_REFUND_POLICY);
   const [refundDays, setRefundDays] = useState(initial?.refundDays !== undefined ? String(initial.refundDays) : "");

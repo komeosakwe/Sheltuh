@@ -7,7 +7,7 @@ import type { MyEventInterest } from "../types";
 import { eventInterestReady } from "./going";
 
 /**
- * A ticketless "I'm going" on a Sheltüh-ticketed event (docs/architecture.md,
+ * A ticketless "I'm going" on a Sheltüh-ticketed event (docs/architecture/whos-going.md,
  * "Interested (going without a ticket)"): signed-in members with a verified
  * email tap it, and the public sees only how many, as GET
  * /events/{id}/going's `interestedCount` (handlers/going.ts, from

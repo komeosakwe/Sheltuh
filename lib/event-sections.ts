@@ -10,8 +10,8 @@ import {
 import { checkExternalTicketUrl, ticketProviderName, type TicketingMode } from "@/lib/ticketing";
 
 /**
- * An event's optional sections (docs/architecture.md, "Age restriction and
- * sections"): links, a lineup, a playlist and up to three sections of the
+ * An event's optional sections
+ * (docs/architecture/age-restriction-and-sections.md): links, a lineup, a playlist and up to three sections of the
  * organiser's own, in the order the organiser puts them, shown on the event
  * page under the description. Shared by the API (lib/server/event-input.ts
  * parseEventSections, the source of truth), the editor and the native app,

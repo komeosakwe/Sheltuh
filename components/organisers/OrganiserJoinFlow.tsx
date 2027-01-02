@@ -109,7 +109,7 @@ function apiCode(err: unknown): string | null {
 
 /**
  * Where an organiser link lands (`/organisers/join#token=…`;
- * docs/architecture.md, "Organiser links"). Opening it only checks the link
+ * docs/architecture/account-invites.md, "Organiser links"). Opening it only checks the link
  * (a chat app's preview changes nothing). Signed out: sign up or sign in,
  * then back here (`?next=/organisers/join`; the token waits in this tab's
  * sessionStorage). Signed in: the organiser name and categories, then Join,

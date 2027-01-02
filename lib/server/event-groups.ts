@@ -11,7 +11,7 @@ import { errorMessageForLog } from "./route";
 import type { PublicEvent } from "./types";
 
 /**
- * Dates of the same event (docs/architecture.md, "Dates of the same event"):
+ * Dates of the same event (docs/architecture/dates-of-the-same-event.md):
  * adds `group` to public events a handler has already read. Nothing is stored
  * and nobody links anything: the same organiser's published events are matched
  * by title (lib/auto-event-groups.ts), so a new date joins as soon as it's

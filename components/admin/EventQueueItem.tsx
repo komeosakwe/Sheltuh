@@ -69,7 +69,7 @@ export function clipReauthOwner(eventId: string) {
   return `clip:${eventId}`;
 }
 
-/** Admins run the door for a Sheltüh-run organiser's Sheltüh-ticketed event (docs/architecture.md, "Check-in"). */
+/** Admins run the door for a Sheltüh-run organiser's Sheltüh-ticketed event (docs/architecture/check-in.md). */
 export function hasAdminDoor(item: AdminEventRecord) {
   return item.organiserPlatformManaged && item.ticketingMode !== "external";
 }
@@ -903,7 +903,7 @@ function Actions({
 }
 
 /**
- * How the venue is located (docs/architecture.md, "Venue location"): linked
+ * How the venue is located (docs/architecture/venue-location.md): linked
  * to a Google Maps place (and whether the organiser checked its pin), a pin
  * alone, or the address only (an event from before venue locations, or none
  * added yet). With a link to check it on Google Maps.

@@ -7,7 +7,7 @@ import type { Handler } from "../route";
 import { queryWithTicketsLeft } from "../ticket-holds";
 
 /**
- * Favourites (docs/architecture.md, "Favourites"): a signed-in member's
+ * Favourites (docs/architecture/favourites.md): a signed-in member's
  * private list of events. No verified email needed (nothing here touches
  * anyone else). Only published events are listed or can be added; a
  * favourite of an event that's since been unpublished is kept but hidden.

@@ -103,7 +103,7 @@ export interface EventGroupDate {
 
 /**
  * An event that's one of several dates of the same event: the same organiser
- * and title (docs/architecture.md, "Dates of the same event"). Each date is its
+ * and title (docs/architecture/dates-of-the-same-event.md). Each date is its
  * own event, with its own page and tickets; events with the same `id` can
  * share one card.
  */

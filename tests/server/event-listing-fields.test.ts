@@ -14,7 +14,7 @@ import { createTestDb } from "./helpers/test-db";
  * Event listing fields: supabase/migrations/20270105000000_event_listing_fields.sql (the generated
  * public.events.city over private.event_city; summary, access_details and postcode, read by
  * create_event_draft, edit_event_draft, admin_edit_event and, but for postcode, organiser_edit_live_event);
- * lib/cities.ts cityAt, the same rule; docs/architecture.md, "Event listing fields".
+ * lib/cities.ts cityAt, the same rule; docs/architecture/event-listing-fields.md.
  */
 
 let api: TestApi;

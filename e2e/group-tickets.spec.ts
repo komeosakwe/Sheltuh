@@ -5,7 +5,7 @@ import { stubStripeJs } from "./stripe-stub";
 import { pressBuyBar } from "./press";
 
 /**
- * Group tickets as a buyer meets them (docs/architecture.md, "Group tickets"), in a real browser on `next dev`
+ * Group tickets as a buyer meets them (docs/architecture/group-tickets.md), in a real browser on `next dev`
  * with /api intercepted: the event page's "Group of 4" row, its quantity in groups, the checkout request
  * (quantity = groups), the payment summary's "Admits 4" and the order page's one ticket per person.
  * The buyer's side isn't behind NEXT_PUBLIC_GROUP_TICKETS (only authoring is), and the e2e server doesn't set

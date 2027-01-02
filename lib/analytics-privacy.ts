@@ -1,7 +1,7 @@
 /**
  * What usage analytics (PostHog, and Vercel Web Analytics / Speed Insights)
  * may see of an address, and when it may run at all
- * (docs/architecture.md, "Usage analytics (PostHog)").
+ * (docs/architecture/usage-analytics-posthog.md).
  *
  * One module for all the tools, with no browser or Node dependencies, so each
  * tool's last-chance hook (PostHog's before_send, Vercel's beforeSend) applies

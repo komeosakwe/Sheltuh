@@ -24,7 +24,7 @@ import { approvedOrganiser, enablePayouts, insertOrder, publishedEvent, signUpAd
 import { seatedEvent } from "./helpers/seating";
 import { createTestDb, setupSql } from "./helpers/test-db";
 
-// Sale emails for hosts: docs/architecture.md, "Sale emails";
+// Sale emails for hosts: docs/architecture/sale-emails.md;
 // supabase/migrations/20261227000000_host_sale_emails.sql and 20261227000100_host_sales.sql; lib/server/host-sales.ts;
 // lib/server/host-sale-email.ts; lib/server/email-outbox.ts (deliverHostSaleEmail, sendOrderEmailsSoon).
 

@@ -1,6 +1,6 @@
 /**
- * Checkout attempts in the browser (docs/architecture.md, "Checkout
- * idempotency"): the web's one set of lib/checkout-attempt-runner.ts's
+ * Checkout attempts in the browser
+ * (docs/architecture/checkout-idempotency.md): the web's one set of lib/checkout-attempt-runner.ts's
  * attempts, with the browser's `crypto.randomUUID` and the web's ApiError.
  * The rules (one Idempotency-Key per event and basket, shared in-flight
  * requests, retries, when a key is dropped) are documented there; the app

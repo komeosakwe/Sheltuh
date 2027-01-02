@@ -62,13 +62,13 @@ import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } fro
  *   For a paid order that couldn't be fulfilled, queueNotReservedEmail queues
  *   it instead, and it says so (./order-refund-email.ts).
  * - `waitlist_available`: private.notify_waitlist queues one per person told
- *   that tickets are available again (docs/architecture.md, "Waitlist").
+ *   that tickets are available again (docs/architecture/waitlist.md).
  * - `organiser_new_events`: private.notify_followers queues one per follower
  *   (with notifications on) when an organiser they follow publishes a new
- *   event, at most one a day each (docs/architecture.md, "Following organisers").
+ *   event, at most one a day each (docs/architecture/following-organisers.md).
  * - `event_review` / `organiser_review`: queued (by database triggers) when an
  *   event is submitted for review or an organiser application is made or
- *   resubmitted; one email to each admin (docs/architecture.md, "Admin review emails").
+ *   resubmitted; one email to each admin (docs/architecture/admin-review-emails.md).
  * - `event_published`: private.publish_event queues one when an approved
  *   organiser's event goes live without review; one email to each admin, the
  *   same way. Only leased when asked for by kind (a previous release, which
@@ -76,33 +76,33 @@ import { buildWaitlistAvailableEmail, waitlistEventLink, waitlistLeaveLink } fro
  * - `organiser_joined`: private.join_with_organiser_invite_link queues one
  *   when an organiser link makes (or approves) an organiser; one email to
  *   each admin, the same way, and likewise only leased by kind
- *   (docs/architecture.md, "Organiser links").
+ *   (docs/architecture/account-invites.md, "Organiser links").
  * - `onboarding`: a welcome to a new member, a welcome to a new organiser and
  *   an organiser's "next steps" after approval (queued by the cron route's
  *   private.queue_member_welcomes and by triggers on public.organisers); one
  *   email, to the account's own address, at most once per account and kind.
  *   Only leased when asked for by kind, and drained after the other
- *   original kinds (docs/architecture.md, "Onboarding emails").
+ *   original kinds (docs/architecture/onboarding-emails.md).
  * - `event_reminder`: the cron route's private.queue_event_reminders queues
  *   one per ticket holder per event, once the event is today or tomorrow in
  *   its own time zone; one email to the buyer's address, never twice for an
  *   event. Only leased when asked for by kind, and drained last, within a
  *   sub-budget shared with holder messages (BULK_SHARE_OF_DRAIN;
- *   docs/architecture.md, "Event reminders").
+ *   docs/architecture/event-reminders.md).
  * - `holder_message`: private.send_holder_message queues one per address
  *   when an organiser messages their event's ticket holders; one email each,
  *   sent by Sheltüh with no Reply-To. Leased by kind only, like the reminder
- *   (docs/architecture.md, "Messages to ticket holders").
+ *   (docs/architecture/messages-to-ticket-holders.md).
  * - `host_sale`: private.queue_host_sale_emails queues one per event whose
  *   sales the host hasn't been told about; one email to the host, covering
  *   every sale by then, sent after the buyers' emails. Leased by kind
- *   only (docs/architecture.md, "Sale emails").
+ *   only (docs/architecture/sale-emails.md).
  * - `ops_alert`: private.raise_payment_exception queues one when a payment
  *   exception is opened or reopened (at most 20 a day), and
  *   private.queue_checkout_surge_alert one when an event's paid checkouts
  *   cross the alert-only circuit breaker (at most one per event per window,
- *   10 a day), sent to OPS_ALERT_EMAIL (docs/architecture.md, "Refunds made
- *   in Stripe", "Checkout idempotency").
+ *   10 a day), sent to OPS_ALERT_EMAIL
+ *   (docs/architecture/refunds-made-in-stripe.md, docs/architecture/checkout-idempotency.md).
  * This module delivers them: once straight after the response (Deps.defer)
  * and then from the cron route until it's sent or has failed 6 times. The
  * cron route is called by Vercel Cron (daily on Hobby, every 5 minutes on
@@ -326,7 +326,7 @@ async function deliverTicketEmail(deps: Deps, job: ClaimedJob, orderId: string):
 
 const skip = (error: string): Outcome => ({ sent: false, error, permanent: true, skipped: true });
 
-/** The transfer kinds (private.email_outbox's transfer_* jobs: docs/architecture.md, "Ticket transfers"). */
+/** The transfer kinds (private.email_outbox's transfer_* jobs: docs/architecture/ticket-transfers.md). */
 export const TICKET_TRANSFER_EMAIL_KINDS = [
   "transfer_offer",
   "transfer_accepted",
@@ -1453,7 +1453,7 @@ async function deliverHolderMessage(deps: Deps, jobId: string): Promise<Outcome>
     if (row.event_status !== "published") return refuse("the event isn't published any more");
     if (row.organiser_status !== "approved") return refuse("the organiser isn't approved any more");
     if (!buyerEmail || !isPlainEmailAddress(buyerEmail)) return refuse("the order has no usable email address");
-    // The order's email was changed since the message was queued (docs/architecture.md, "Buyer email checks"):
+    // The order's email was changed since the message was queued (docs/architecture/buyer-email-checks.md):
     // the message was for the address it had then, so never the new one; the old one only if it still holds
     // another paid order for the event.
     if (row.order_status === "paid" && !row.same_recipient) {
@@ -1918,7 +1918,7 @@ export function sendTicketEmailSoon(deps: Deps, orderId: string): void {
 /**
  * After an order is paid or a free booking confirmed: the buyer's ticket
  * email, then, only once that has gone, that event's sale email to its host
- * if it's due (docs/architecture.md, "Sale emails"). All after the response,
+ * if it's due (docs/architecture/sale-emails.md). All after the response,
  * sharing one DRAIN_BUDGET_MS. A failure on the host's side is logged with
  * its SQLSTATE only and left to the cron route; before the migrations are
  * applied there's nothing to do, silently (the cron route warns once).

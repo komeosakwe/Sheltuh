@@ -14,8 +14,8 @@ import { ImGoingButton, ImGoingSignInLink } from "./whos-going/ImGoingButton";
 import { mutationErrorMessage } from "./whos-going/shared";
 
 /**
- * "Who's going" for an external-ticket event (docs/architecture.md, "External
- * ticketing"): Sheltüh can't verify tickets sold elsewhere, so this is a
+ * "Who's going" for an external-ticket event
+ * (docs/architecture/external-ticketing.md): Sheltüh can't verify tickets sold elsewhere, so this is a
  * count only. Signed-in members tap "I'm going" (tap again to undo); the
  * count shows from three people, the same rule as Who's Going. No names,
  * faces or messages. Nothing once the event has ended or if the load fails.

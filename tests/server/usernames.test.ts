@@ -20,7 +20,7 @@ import { goingMember, member, suspend, type Member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Member usernames: docs/architecture.md, "Usernames";
+ * Member usernames: docs/architecture/usernames.md;
  * lib/server/handlers/usernames.ts;
  * supabase/migrations/20261201000100_member_usernames.sql.
  */

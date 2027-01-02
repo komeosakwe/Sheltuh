@@ -6,7 +6,7 @@ import { MAX_EVENT_IMAGE_BYTES, type ImageType } from "./image-upload";
 import { slotLimiter } from "./slots";
 
 /**
- * Event photos (docs/architecture.md, "event_images"). Like member photos and
+ * Event photos (docs/architecture/tables.md, "event_images"). Like member photos and
  * organiser logos (avatar.ts), the upload is never stored as sent: it's
  * decoded once and re-encoded server-side, so the stored photo carries no
  * EXIF (camera, serial number, GPS location, capture time), ICC profile, XMP
@@ -107,7 +107,7 @@ async function encodeOriginal(input: Uint8Array): Promise<EncodedEventImage> {
 }
 
 // ---------------------------------------------------------------------------
-// Sizes (docs/architecture.md, "Event photo sizes")
+// Sizes (docs/architecture/event-photo-sizes.md)
 // ---------------------------------------------------------------------------
 
 /** WebP quality of the sized copies: a little under the stored photo's, as they're shown at or below their size. */
@@ -214,7 +214,7 @@ export function encodeEventImageUpload(input: Uint8Array): Promise<EncodedEventI
 }
 
 // ---------------------------------------------------------------------------
-// Sizes made on demand (docs/architecture.md, "Event photo sizes")
+// Sizes made on demand (docs/architecture/event-photo-sizes.md)
 // ---------------------------------------------------------------------------
 
 /**

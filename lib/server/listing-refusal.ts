@@ -1,6 +1,6 @@
 /**
  * The 400 for an organiser's event that isn't complete enough to list
- * (lib/listing-requirements.ts; docs/architecture.md, "Listing
+ * (lib/listing-requirements.ts; docs/architecture/event-listing-fields.md, "Listing
  * requirements"): from January 2027 an organiser's publish or submit of a
  * draft or rejected event needs a one-line summary, access details, an About
  * of at least 50 words and an age limit. Enforced here, in the organiser's

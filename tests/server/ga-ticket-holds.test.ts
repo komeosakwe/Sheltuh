@@ -25,7 +25,7 @@ import { approvedOrganiser, enablePayouts, eventInput, lapseTicketHolds, publish
 import { seatedEvent, seatStates } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
-// General admission holds (docs/architecture.md, "General admission holds";
+// General admission holds (docs/architecture/general-admission-holds.md;
 // supabase/migrations/20261230000000_ga_ticket_holds.sql): a paid checkout
 // holds its general admission tickets from the moment its order is made, for
 // 20 minutes or until the order leaves pending. Nobody else can be sold held

@@ -16,7 +16,7 @@ import { TestApi } from "./helpers/api";
 import { application, approvedOrganiser, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// Organiser profile categories: docs/architecture.md, "Organiser profiles";
+// Organiser profile categories: docs/architecture/organiser-profiles.md;
 // supabase/migrations/20261128000100_organiser_tags.sql; the rules in
 // lib/api/organiser-tags.ts (unit tests: tests/organiser-tags.test.ts).
 

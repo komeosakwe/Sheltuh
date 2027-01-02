@@ -3,7 +3,7 @@ import { HttpError } from "./http";
 import { MAX_EVENT_IMAGE_BYTES, readCappedBytes, sniffImageType } from "./image-upload";
 
 /**
- * Organiser logos (docs/architecture.md, "Organiser profiles"). Like member
+ * Organiser logos (docs/architecture/organiser-profiles.md). Like member
  * photos (avatar.ts), the upload is never stored as sent: it's decoded once
  * and re-encoded to a 512 px square WebP and a 96 px thumbnail with no
  * metadata, in the same decode slots (AVATAR_ENCODE_CONCURRENCY), with the

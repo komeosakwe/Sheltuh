@@ -2,7 +2,7 @@ import { apiFetch, type GetToken } from "./client";
 import type { PublicEvent } from "./public-events";
 
 /**
- * Trending (docs/architecture.md, "Trending"): the public list behind the
+ * Trending (docs/architecture/trending.md): the public list behind the
  * home page's Trending section, and the admin curation that feeds it.
  */
 

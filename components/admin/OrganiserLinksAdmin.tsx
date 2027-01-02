@@ -88,7 +88,7 @@ function headingId(link: AdminOrganiserLinkRecord) {
 }
 
 /**
- * /admin/invites' organiser links (docs/architecture.md, "Organiser links"):
+ * /admin/invites' organiser links (docs/architecture/account-invites.md, "Organiser links"):
  * Create organiser link makes a one-use link (7 days) that needs no email or
  * details, shown once with Copy and, where the device has one, Share (its
  * share sheet: WhatsApp, Messages, email). Below, every link, newest first,

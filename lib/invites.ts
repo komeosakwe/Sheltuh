@@ -1,6 +1,6 @@
 /**
  * Account invites and organiser links, as the browser says them
- * (docs/architecture.md, "Account invites" and "Organiser links").
+ * (docs/architecture/account-invites.md and "Organiser links").
  * Client-safe: nothing here imports lib/server (which reads the organiser
  * link constants from here, so the pages and the API agree).
  */

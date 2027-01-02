@@ -3,7 +3,7 @@ import { PG_UNDEFINED_FUNCTION, pgErrorCode } from "../db";
 
 /**
  * How long a card checkout nobody paid keeps the name and email typed into it
- * (docs/architecture.md, "Payment checks and alerts"). Card orders with any
+ * (docs/architecture/payment-checks-and-alerts.md). Card orders with any
  * sign of a payment are never touched (private.clear_unpaid_order_details).
  */
 export const UNPAID_DETAILS = { keepFor: "30 days", batch: 500, every: "1 hour" } as const;

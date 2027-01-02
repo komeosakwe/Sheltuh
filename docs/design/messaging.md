@@ -1,7 +1,7 @@
 # Messages: as built
 
 Status: built (Sept 2026). Consent and `/privacy` copy still need product/legal sign-off.
-Contract: `lib/api/messages.ts`, `lib/api/admin.ts`, `docs/architecture.md` ("Messages").
+Contract: `lib/api/messages.ts`, `lib/api/admin.ts`, `docs/architecture/messages.md`.
 Tokens, type and shapes are the existing ones (`docs/design-system.md`); nothing new was added.
 
 ## Where it lives

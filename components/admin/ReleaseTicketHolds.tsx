@@ -27,8 +27,8 @@ const heldNow = (state: TicketHoldsState) =>
   state.people === 0 ? "No tickets are held in checkouts right now." : `${tickets(state.people)} held in ${checkouts(state.orders)} right now.`;
 
 /**
- * Ticket holds… in a published event's Details (docs/architecture.md, "General
- * admission holds"): what's held now, and a way to stop holding tickets for a
+ * Ticket holds… in a published event's Details
+ * (docs/architecture/general-admission-holds.md): what's held now, and a way to stop holding tickets for a
  * while, with or without releasing the ones held now, or to start again. Says
  * what each does to people paying right now, and asks why (kept in the
  * event's log). Nothing here cancels or refunds anything.

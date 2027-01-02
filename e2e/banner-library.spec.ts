@@ -3,7 +3,7 @@ import type { AdminLibrary, AdminLibraryCover, LibraryCover } from "@/lib/api/co
 import type { AdminOrganiserRecord, OrganiserRecord } from "@/lib/api/types";
 
 /**
- * The banner library in a real browser (docs/architecture.md, "Banner library"): an admin adds a banner at
+ * The banner library in a real browser (docs/architecture/organiser-profiles.md, "Banner library"): an admin adds a banner at
  * /admin/banners (name and alt text required), hides and reorders it; a host picks one in their profile
  * editor; an admin changes a host's banner from the organiser queue. Live mode, signed in with a stored test
  * session (the Supabase URL is a local placeholder), every /api/* request answered here. The banner images

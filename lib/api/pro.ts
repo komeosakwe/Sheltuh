@@ -2,7 +2,7 @@ import { apiFetch, type GetToken } from "./client";
 import type { AdminHostPlan, EventComparison, EventInsights, GiveFreeProInput, HostPlan, ProBillingLink } from "./types";
 
 /**
- * The Pro plan (docs/architecture.md, "Pro plan"; the shapes: ./types.ts).
+ * The Pro plan (docs/architecture/pro-plan.md; the shapes: ./types.ts).
  * Show nothing about it unless getMyPlan says `pro`, `billing.available` or
  * `billing.canManage`.
  */

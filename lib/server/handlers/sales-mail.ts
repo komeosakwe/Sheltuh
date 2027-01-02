@@ -15,7 +15,7 @@ import { salesPrivacyMissing, STOPPED, stoppedField } from "../sales-privacy";
 import { fail } from "../validation";
 
 /**
- * Linking a Gmail mailbox to the sales tracker (docs/architecture.md, "Sales
+ * Linking a Gmail mailbox to the sales tracker (docs/architecture/sales-tracker.md, "Sales
  * tracker: Gmail"). Admins and the sales role; read-only; off (503) until
  * its settings exist. Addresses and tokens are never logged.
  */

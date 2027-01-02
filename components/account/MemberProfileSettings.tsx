@@ -87,8 +87,8 @@ function savedMessage(input: ProfilePatchInput, updated: ProfileRecord): string 
 }
 
 /**
- * The profile editor on /profile (docs/architecture.md,
- * "Member profiles"): the photo, then one form for the display name, a short bio,
+ * The profile editor on /profile
+ * (docs/architecture/member-profiles.md): the photo, then one form for the display name, a short bio,
  * your Instagram username and whether other members can open your profile
  * from Who's Going lists (off by default). One Save sends only what changed,
  * in one `PATCH /profiles/me` (it takes the name too), so the name and the

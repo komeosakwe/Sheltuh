@@ -36,8 +36,8 @@ type Load = { status: "loading" } | { status: "ready"; ticket: ReceivedTicketRec
 const titleClass = "heading-ticket break-words text-foreground";
 
 /**
- * A ticket someone sent the signed-in member, once accepted (`/tickets/received/{transferId}`; docs/architecture.md,
- * "Ticket transfers"; Latte's 1201 "Friend's received ticket", 769:12480 / 769:12533). "← My tickets", then the
+ * A ticket someone sent the signed-in member, once accepted (`/tickets/received/{transferId}`;
+ * docs/architecture/ticket-transfers.md; Latte's 1201 "Friend's received ticket", 769:12480 / 769:12533). "← My tickets", then the
  * ticket (360 wide from 1024; the full width on phones) with the member's own QR and their name, and beside it "From
  * Alex Chen · Accepted 3 Dec", the event as the h1 with its date and venue, Add to calendar, Getting there and
  * Ticket details (the ticket's type and the transfer's reference: never the order's, its amounts or its receipt,

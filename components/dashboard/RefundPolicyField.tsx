@@ -51,8 +51,8 @@ export function savedRefundTermsHint(saved: Partial<RefundTerms> | undefined): s
 
 /**
  * The event editor's "Refunds" field (Sheltüh-ticketed events only: an
- * external event's ticketing site has its own terms; docs/architecture.md,
- * "Refund policy"), as the New event frame draws it (807:12112): a select of
+ * external event's ticketing site has its own terms;
+ * docs/architecture/refund-policy.md), as the New event frame draws it (807:12112): a select of
  * two choices, only if the event is cancelled or moved (the default) or up to
  * a number of days before the event, whose days (1–30) are asked for under it
  * once chosen. Once the days are valid, a preview says what buyers will see.

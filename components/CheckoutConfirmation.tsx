@@ -134,7 +134,7 @@ export default function CheckoutConfirmation() {
   // `?going=1`: back from signing in to show they're going (BookedGoing.tsx).
   const goingAsked = searchParams.get("going") === "1";
   // Signed in, the order is read with the account's token too: signed in with the buying email, the page may
-  // send the order's tickets (docs/architecture.md, "Ticket transfers"). Outside an AuthProvider: signed out.
+  // send the order's tickets (docs/architecture/ticket-transfers.md). Outside an AuthProvider: signed out.
   const auth = useOptionalAuth();
   const signedIn = Boolean(auth?.configured && auth.status === "signed-in");
   const accountKey = signedIn ? (auth?.userId ?? "") : null;

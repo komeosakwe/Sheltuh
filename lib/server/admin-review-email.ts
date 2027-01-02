@@ -22,8 +22,8 @@ import { ticketWordmarkImage } from "./email-ticket-layout";
 import { emailDateLine, emailWeekdayTime, formatTicketDate, formatTicketTime, type EventZone } from "./ticket-email";
 
 /**
- * The admins' "waiting for your review" emails (docs/architecture.md, "Admin
- * review emails"): an event an organiser submitted (or resubmitted) for
+ * The admins' "waiting for your review" emails
+ * (docs/architecture/admin-review-emails.md): an event an organiser submitted (or resubmitted) for
  * review, and an organiser application (new or resubmitted); and the
  * "an organiser published an event" email (an approved organiser's event
  * that went live without review, for admins to check after the fact); and

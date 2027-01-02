@@ -2,8 +2,8 @@ import { apiFetch, type GetToken } from "./client";
 import type { AccountSummary, MyTicketsPage, UsernameCheck } from "./types";
 
 /**
- * The signed-in member's own account summary (GET /api/me; docs/architecture.md,
- * "API"): `upcomingCount`, the published events not started yet they hold a
+ * The signed-in member's own account summary (GET /api/me;
+ * docs/architecture/api/README.md): `upcomingCount`, the published events not started yet they hold a
  * ticket for, and their username, if any, with when it can next change.
  * ApiError 401 (signed out), 403 (email not verified); or the abort error if
  * `signal` aborted.
@@ -15,7 +15,7 @@ export async function getMe(getToken: GetToken, signal?: AbortSignal): Promise<A
 
 /**
  * One page of the signed-in member's My tickets (GET /api/me/tickets;
- * docs/architecture.md, "API"): their orders (by their verified email) and
+ * docs/architecture/api/README.md): their orders (by their verified email) and
  * the tickets sent to them, upcoming first, with `counts` for both lists.
  * Pass the previous page's `nextCursor` for the next. ApiError 400 (a bad
  * cursor), 401 (signed out), 403 (email not verified); or the abort error if
@@ -32,7 +32,7 @@ export async function listMyTickets(
 
 /**
  * Sets or changes the caller's username (PUT /api/me/username;
- * docs/architecture.md, "Usernames"); a leading "@" is dropped and it's
+ * docs/architecture/usernames.md); a leading "@" is dropped and it's
  * stored in lower case. Answers the new AccountSummary. ApiError 400
  * (fieldErrors.username), 401, 403 (email not verified, or suspended), 409
  * (`body.code` "username_taken": someone's, or released in the last 30 days),

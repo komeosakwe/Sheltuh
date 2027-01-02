@@ -35,7 +35,7 @@ export interface PublicTicketType extends TicketTypeInput {
   soldOut?: boolean;
   /**
    * Tickets a buyer can have right now (unsold, less those held in other
-   * people's checkouts: docs/architecture.md, "General admission holds"),
+   * people's checkouts: docs/architecture/general-admission-holds.md),
    * only when the unsold stock is REMAINING_SHOWN_AT_MOST or fewer (0 when
    * sold out); absent when more are unsold, except 0 when every unsold ticket
    * is held. In PEOPLE: for a group ticket the threshold is MAX_PEOPLE_PER_TYPE
@@ -82,7 +82,7 @@ export interface PublicEvent {
   organiserLogoThumbUrl?: string;
   /**
    * The organiser's page address, `/organisers/{organiserSlug}`
-   * (docs/architecture.md, "Organiser addresses"): only while the organiser is
+   * (docs/architecture/organiser-addresses.md): only while the organiser is
    * approved and has one (absent on a database without
    * 20270104000000_organiser_slugs.sql). Without it, link `/organisers/{organiserId}`,
    * which redirects to the address.

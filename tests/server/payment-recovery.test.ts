@@ -11,8 +11,8 @@ import { CRON_SECRET, embeddedSession, fakePaymentIntent, OPS_ALERT_EMAIL, sessi
 import { approvedOrganiser, enablePayouts, lapseTicketHolds, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// Payments nobody comes back to by themselves (docs/architecture.md, "Payment
-// checks and alerts"; lib/server/handlers/payment-recovery.ts).
+// Payments nobody comes back to by themselves
+// (docs/architecture/payment-checks-and-alerts.md; lib/server/handlers/payment-recovery.ts).
 
 let api: TestApi;
 let reset: () => Promise<void>;

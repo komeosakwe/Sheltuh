@@ -2,7 +2,7 @@ import { apiFetch, type GetToken } from "./client";
 import type { FavouriteEvent, FavouriteIds, FavouriteState, Paginated } from "./types";
 
 /**
- * Favourited events (docs/architecture.md, "Favourites"). Signed-in members
+ * Favourited events (docs/architecture/favourites.md). Signed-in members
  * only (ApiError 401 otherwise); a verified email isn't needed. Only the
  * caller ever sees their own favourites: there's no public count.
  */

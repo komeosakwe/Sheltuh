@@ -9,7 +9,7 @@ import OrganiserLinksAdmin from "./OrganiserLinksAdmin";
 import { AdminSectionHead, T } from "./admin-ui";
 
 /**
- * /admin/invites (docs/architecture.md, "Account invites"): organiser links
+ * /admin/invites (docs/architecture/account-invites.md): organiser links
  * (no email needed: "Organiser links"), the form to invite someone by email,
  * then the invites by status. A new invite reloads the list. After an
  * expired session, one sign-in form is shown (InlineReauth's fields have

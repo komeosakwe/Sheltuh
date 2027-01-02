@@ -16,7 +16,7 @@ import { useEventQr, type EventQrState } from "./useEventQr";
 
 /**
  * /dashboard/events/[id]/qr: a published event's QR code for posters and
- * flyers (docs/architecture.md, "Event QR codes"). It opens the event's page
+ * flyers (docs/architecture/event-qr-codes.md). It opens the event's page
  * through its "QR code" tracking link, so views from it are counted under
  * that link. Downloads as a PNG (about 2000 px) or an SVG, and as a printable
  * sign. Everything is drawn here in the browser; nothing new is stored but

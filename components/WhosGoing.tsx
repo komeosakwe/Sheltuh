@@ -115,7 +115,7 @@ function landOnFragment(section: HTMLDivElement | null) {
  * who's going", which opens the full list with its paging. No long lists, and
  * nothing beyond what the data holds: only people who opted in, and no
  * mutuals. A member without a ticket gets the count-only "I'm going"
- * (docs/architecture.md, "Interested (going without a ticket)"): never a
+ * (docs/architecture/whos-going.md, "Interested (going without a ticket)"): never a
  * name on the list, and its total ("N said they're going", from three) is
  * shown apart from Who's Going's count, never added to it.
  */

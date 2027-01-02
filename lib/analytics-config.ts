@@ -1,6 +1,6 @@
 /**
- * Usage analytics settings (PostHog; docs/architecture.md, "Usage analytics
- * (PostHog)"). Pure and free of browser and Node APIs, so next.config.ts (to
+ * Usage analytics settings (PostHog;
+ * docs/architecture/usage-analytics-posthog.md). Pure and free of browser and Node APIs, so next.config.ts (to
  * build the /ingest rewrites), the browser (lib/analytics.ts) and the tests
  * all read the settings the same way.
  *

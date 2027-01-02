@@ -1,5 +1,5 @@
 /**
- * Member photos' limits (docs/architecture.md, "Member photos"), shared by
+ * Member photos' limits (docs/architecture/member-photos.md), shared by
  * the API (lib/server/avatar.ts, lib/server/handlers/profile-photos.ts) and
  * the browser. No server-only imports: safe in client code.
  */

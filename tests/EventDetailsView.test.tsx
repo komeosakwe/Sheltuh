@@ -699,7 +699,7 @@ describe("EventDetailsView booking info beside the tickets", () => {
   });
 
   // A6 (accessibility review, 22 Oct 2026): one plain sentence, linking the existing pages; then the
-  // event's own refund policy before it (docs/architecture.md, Refund policy).
+  // event's own refund policy before it (docs/architecture/refund-policy.md).
   it("where a paid purchase is possible: the event's refund policy, the ACL line, the Purchase Terms, and how to ask for one", () => {
     const { container } = render(<EventDetailsView event={findEvent("neon-static")} demo />);
     const info = tickets(container).querySelector<HTMLElement>("[data-booking-info]");

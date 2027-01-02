@@ -20,7 +20,7 @@ import { createTestDb } from "./helpers/test-db";
 const reports = vi.hoisted(() => ({ reportOpsNotice: vi.fn() }));
 vi.mock("@/lib/server/monitoring", async (importActual) => ({ ...(await importActual<typeof import("@/lib/server/monitoring")>()), ...reports }));
 
-/** The sales tracker reading Gmail (docs/architecture.md, "Sales tracker: Gmail"), against a pretend Google and Claude. */
+/** The sales tracker reading Gmail (docs/architecture/sales-tracker.md, "Sales tracker: Gmail"), against a pretend Google and Claude. */
 
 const ENV = { SALES_GOOGLE_CLIENT_ID: "client", SALES_GOOGLE_CLIENT_SECRET: "client-secret", SALES_MAIL_KEY: randomBytes(32).toString("base64") };
 const US = "sales@sheltuh.test";

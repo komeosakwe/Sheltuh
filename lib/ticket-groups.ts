@@ -1,7 +1,7 @@
 /**
  * Group tickets: one ticket type that admits several people ("Group of 4").
  * Shared by the server (records, emails, passes) and the UI, so a group reads
- * the same everywhere (docs/architecture.md, "Group tickets").
+ * the same everywhere (docs/architecture/group-tickets.md).
  *
  * Capacity is counted in PEOPLE (`quantityAvailable`, `remaining`, door
  * counts); a booking's `quantity` counts groups. One ticket code is issued per

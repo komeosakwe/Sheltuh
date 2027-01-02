@@ -34,7 +34,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * "Before you go": the organiser's rows for people going, a label and a value
- * each (docs/architecture.md, "Before you go";
+ * each (docs/architecture/before-you-go.md;
  * supabase/migrations/20261204000000_event_before_you_go.sql;
  * lib/before-you-go.ts, lib/server/event-input.ts parseBeforeYouGo).
  */

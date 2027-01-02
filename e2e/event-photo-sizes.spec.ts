@@ -7,7 +7,7 @@ import { encodeEventImageUpload, type EncodedEventImageUpload } from "@/lib/serv
 import { sampleEvents } from "@/lib/sample-events";
 
 /**
- * Event photo sizes in a real browser (docs/architecture.md, "Event photo sizes"): the home's cards and the event
+ * Event photo sizes in a real browser (docs/architecture/event-photo-sizes.md): the home's cards and the event
  * page ask for an organiser photo's sized copies (`&w=`) at the width their box needs, never the photo as stored.
  * Live mode with every /api/* request answered here; each photo is a typical upload (a 1600 px JPEG with a
  * phone's grain, as the browser's prepareEventImage sends it) put through the server's own encoder, so the

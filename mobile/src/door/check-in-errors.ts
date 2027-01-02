@@ -11,7 +11,7 @@ export interface DoorProblem {
   action: "retry" | "recheck" | "back";
 }
 
-/** The check-in summary's failure, in words (docs/architecture.md, "Check-in", "Who" and "External events"). */
+/** The check-in summary's failure, in words (docs/architecture/check-in.md, "Who" and "External events"). */
 export function doorProblemOf(error: unknown): DoorProblem {
   if (error instanceof ApiError) {
     switch (error.status) {

@@ -7,7 +7,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * Who added and who deleted people in the sales tracker (20270106000000_sales_people_history.sql;
- * docs/architecture.md, "Sales tracker"): one row each, a hash of the address and never the address,
+ * docs/architecture/sales-tracker.md): one row each, a hash of the address and never the address,
  * never changed, and only the owner reads it.
  */
 const MIGRATION = "20270106000000_sales_people_history.sql";

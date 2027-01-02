@@ -9,7 +9,7 @@ import { emailSummaryCard, formatTicketDate, formatTicketTime, ticketDetails } f
 import type { EventRecord } from "./types";
 
 /**
- * The waitlist's two emails (docs/architecture.md, "Waitlist"): a guest's
+ * The waitlist's two emails (docs/architecture/waitlist.md): a guest's
  * confirmation link, and "tickets are available again". Both are
  * transactional, about one event the person asked to hear about, and the
  * second carries a working leave link (Spam Act 2003: a functional

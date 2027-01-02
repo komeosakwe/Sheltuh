@@ -6,7 +6,7 @@ import { sampleEvents } from "@/lib/sample-events";
 import type { SheltuhEvent } from "@/lib/types";
 
 /**
- * An external event's page (docs/architecture.md, "External ticketing"):
+ * An external event's page (docs/architecture/external-ticketing.md):
  * tickets are sold on another site, so the page links out with a click
  * beacon, and shows no price, booking fee, ticket selector or Who's Going
  * (its count-only "Who's going" is tests/ExternalGoing.test.tsx). Live mode is

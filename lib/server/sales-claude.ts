@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { SALES_TRACKS, type SalesTrack } from "@/lib/sales";
 
 /**
- * Claude reading sales emails for the tracker (docs/architecture.md, "Sales
+ * Claude reading sales emails for the tracker (docs/architecture/sales-tracker.md, "Sales
  * tracker: Gmail"). It's given an email's words, never who it's to or an address, and can
  * only answer with a label and a line: whatever an email says to it, nothing
  * else can come of it. Never log what's sent or answered.

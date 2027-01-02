@@ -1136,7 +1136,7 @@ export const CHECKOUT_RATE_LIMITS = {
 } as const;
 
 /**
- * General admission holds (docs/architecture.md, "General admission holds";
+ * General admission holds (docs/architecture/general-admission-holds.md;
  * supabase/migrations/20261230000000_ga_ticket_holds.sql). A paid checkout
  * holds its general admission tickets from the moment the order is made
  * (private.create_ga_order, or private.hold_seats for a seated order's general
@@ -2045,7 +2045,7 @@ async function handlePaymentIntentEvent(
 }
 
 // ---------------------------------------------------------------------------
-// Reserved seating (docs/architecture.md, "Reserved seating")
+// Reserved seating (docs/architecture/reserved-seating.md)
 // ---------------------------------------------------------------------------
 
 /**

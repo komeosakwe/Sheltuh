@@ -15,7 +15,7 @@ import type { Handler } from "../route";
 import type { ConversationSummary, MessagePage, UnreadCount } from "../types";
 
 /**
- * Direct messages between members (docs/architecture.md, "Messages"). A
+ * Direct messages between members (docs/architecture/messages.md). A
  * conversation is addressed only by its opaque id, and every query is keyed
  * on the caller's user id from the token: one they aren't in, or can't see
  * (blocked, the other member suspended, a request they declined), is a 404.

@@ -25,7 +25,7 @@ import { accept, mintToken, OFFER, paidOrder, send } from "./helpers/ticket-tran
 
 /**
  * The line on the ticket (`ticketNote`) and last entry (`lastEntry` in,
- * `lastEntryAt` out): docs/architecture.md, "Ticket note and last entry";
+ * `lastEntryAt` out): docs/architecture/ticket-note-and-last-entry.md;
  * supabase/migrations/20261208000000_ticket_note_last_entry.sql;
  * lib/ticket-note.ts, lib/last-entry.ts, lib/server/event-input.ts
  * parseTicketNote / parseLastEntry.

@@ -2,7 +2,7 @@ import { apiFetch, type GetToken } from "./client";
 import type { ConfirmWaitlistResult, JoinWaitlistResult, LeaveWaitlistResult, WaitlistStatus } from "./types";
 
 /**
- * The waitlist for sold-out events (docs/architecture.md, "Waitlist"). Only
+ * The waitlist for sold-out events (docs/architecture/waitlist.md). Only
  * an event whose `soldOut` is true (every ticket type sold out), ticketed on
  * Sheltüh and not ended, takes joins. Joining never reserves a ticket: when
  * tickets free up, people on the list are emailed in join order and it's

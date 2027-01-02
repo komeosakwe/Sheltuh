@@ -5,7 +5,7 @@ import { containsEmailAddress, containsWebAddress } from "@/lib/contact-detail";
  * a label and a value each ("Entry": "7:30 pm – 10:30 pm", "Age": "18+ · Photo
  * ID required"), shown on the event page and for the ticket email, the
  * reminder, the free-ticket confirmation and the buyer's ticket page
- * (docs/architecture.md, "Before you go"). Shared by the API
+ * (docs/architecture/before-you-go.md). Shared by the API
  * (lib/server/event-input.ts parseBeforeYouGo, the source of truth) and the
  * editor, so the limits and the cleaning can't drift. The database holds the
  * same limits (events_before_you_go_check, private.before_you_go_ok).

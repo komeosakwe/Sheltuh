@@ -8,7 +8,7 @@ import { FORM_INPUT } from "@/components/dashboard/editor/form-styles";
 /**
  * How an event's tickets are sold: general admission (quantities), or
  * reserved seating (buyers pick seats on the event's seat map;
- * docs/architecture.md, "Reserved seating"). Not a stored field: an existing
+ * docs/architecture/reserved-seating.md). Not a stored field: an existing
  * event is "reserved" when it has a seat map; for a new event it decides where
  * saving goes next (the seat-map page, to draw the map).
  */

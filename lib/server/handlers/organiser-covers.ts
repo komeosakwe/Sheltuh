@@ -8,7 +8,7 @@ import type { Handler } from "../route";
 import { findOrganiserByOwner } from "./organiser-guard";
 
 /**
- * Organiser cover images (docs/architecture.md, "Organiser profiles";
+ * Organiser cover images (docs/architecture/organiser-profiles.md;
  * supabase/migrations/20261128000000_organiser_covers.sql). As the logo
  * (organiser-logos.ts): the organiser is always the caller's own, from the
  * token, and writes go through the private.* functions, which lock the

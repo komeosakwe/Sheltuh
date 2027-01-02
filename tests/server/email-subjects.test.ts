@@ -258,7 +258,7 @@ describe("organiser-supplied names in the reminder and the holder message", () =
     expect(text.split("\n")[0]).toBe(`Message from ${CLEAN_NAME}`);
     expect(text.split("\n")[1]).toBe(`An update about ${CLEAN_TITLE}.`);
     expect(text).toContain(`Stop messages from ${CLEAN_NAME}: `);
-    // The host's page is the "About {host}" link (no Reply-To: docs/architecture.md; replies don't reach the host).
+    // The host's page is the "About {host}" link (no Reply-To: docs/architecture/messages-to-ticket-holders.md; replies don't reach the host).
     expect(text).toContain(`About ${CLEAN_NAME}: `);
   });
 

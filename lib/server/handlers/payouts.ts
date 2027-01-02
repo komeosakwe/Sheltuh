@@ -24,7 +24,7 @@ import {
 } from "@/lib/api/types";
 
 /**
- * Delayed payouts' routes (docs/architecture.md, "Delayed payouts"): the cron
+ * Delayed payouts' routes (docs/architecture/delayed-payouts.md): the cron
  * that sends the organisers' shares, the organiser's own payouts report, and
  * the admins' transfer queue. The transfers themselves are made by
  * lib/server/order-transfers.ts; every state change is a private.* function.

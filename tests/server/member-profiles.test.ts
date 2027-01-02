@@ -38,7 +38,7 @@ import { goingMember, member, optIn, suspend, type Member } from "./helpers/memb
 import { createTestDb } from "./helpers/test-db";
 import { CAMERA_MAKE, GPS_SECONDS, jpegWithGps, webpChunks } from "./helpers/images";
 
-// Member profiles and photos: docs/architecture.md, "Member profiles";
+// Member profiles and photos: docs/architecture/member-profiles.md;
 // supabase/migrations/20261024000100_member_profiles.sql.
 
 let api: TestApi;

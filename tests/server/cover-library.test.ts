@@ -22,7 +22,7 @@ import { SITE_URL, TestApi } from "./helpers/api";
 import { approvedOrganiser, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// The banner library: docs/architecture.md, "Banner library";
+// The banner library: docs/architecture/organiser-profiles.md, "Banner library";
 // supabase/migrations/20270103000000_cover_library.sql.
 
 let api: TestApi;

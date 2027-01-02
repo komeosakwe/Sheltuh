@@ -11,7 +11,7 @@ import { seatedEvent, seatStates, tierCounts } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
 // Payment reconciliation (supabase/migrations/20261109000200_payment_reconciliation.sql,
-// docs/architecture.md "Refunds made in Stripe"): charge.refunded before the
+// docs/architecture/refunds-made-in-stripe.md): charge.refunded before the
 // payment is recorded, refund status events and payment exceptions, ops
 // alerts, and the admin API. Owner decisions (pending confirmation): D1 an
 // early full refund leaves the order refunded with nothing issued; D2 an

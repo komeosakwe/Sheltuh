@@ -9,7 +9,7 @@ import type {
 } from "./types";
 
 /**
- * Organiser analytics (docs/architecture.md, "Organiser analytics"). Every
+ * Organiser analytics (docs/architecture/organiser-analytics.md). Every
  * organiser route needs an approved organiser (ApiError 403 otherwise) and
  * only ever covers the caller's own events: anyone else's is a 404, admins
  * included. Money is integer cents. Dates are Australia/Melbourne YYYY-MM-DD,
@@ -101,7 +101,7 @@ export async function createTrackingLink(eventId: string, input: CreateTrackingL
   return apiFetch<TrackingLink>(`${myEvent(eventId)}/tracking-links`, { method: "POST", body: input, token });
 }
 
-/** The label of the tracking link an event's QR code carries (docs/architecture.md, "Event QR codes"). */
+/** The label of the tracking link an event's QR code carries (docs/architecture/event-qr-codes.md). */
 export const QR_TRACKING_LABEL = "QR code";
 
 /** Whether a tracking link is the one the event's QR code counts its visits under. */

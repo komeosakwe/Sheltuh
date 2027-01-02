@@ -15,7 +15,7 @@
  * Pure and dependency-free: the browser, the server and the app may use it.
  * Fields with stricter rules refuse these and every other invisible character
  * instead (lib/server/message-input.ts, lib/before-you-go.ts,
- * lib/server/profile-input.ts); see docs/architecture.md, "Text direction in event text".
+ * lib/server/profile-input.ts); see docs/architecture/formatted-text.md, "Text direction in event text".
  */
 export const DIRECTION_CONTROL_CODE_POINTS: readonly number[] = [
   0x061c,

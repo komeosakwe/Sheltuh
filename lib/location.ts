@@ -1,6 +1,6 @@
 /**
- * The suburb table's lookups (docs/architecture.md, "Location" and "Events:
- * state and time zone"), for the browser and the server.
+ * The suburb table's lookups
+ * (docs/architecture/location-near-you.md and docs/architecture/events-state-and-time-zone.md), for the browser and the server.
  *
  * In the browser, "near you" search: a visitor's suburb (typed, or worked
  * out from the browser's position and then the position dropped) orders

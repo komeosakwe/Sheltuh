@@ -1,6 +1,6 @@
 /**
  * Bold, italic and underline in an organiser's event description and bio
- * (docs/architecture.md, "Formatted text"). The text is stored exactly as
+ * (docs/architecture/formatted-text.md). The text is stored exactly as
  * typed, with its markers; this module reads them. It's pure and safe in the
  * browser and on the server: it never builds HTML, only runs of plain text
  * that components/ui/FormattedText.tsx renders as React text nodes.

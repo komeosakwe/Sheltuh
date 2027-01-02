@@ -1,5 +1,5 @@
 /**
- * External ticketing (docs/architecture.md, "External ticketing"): an event
+ * External ticketing (docs/architecture/external-ticketing.md): an event
  * whose tickets are sold on another site, which Sheltüh lists and links to.
  *
  * Shared by the API (lib/server/event-input.ts, records.ts) and the browser
@@ -51,7 +51,7 @@ export const URL_DISALLOWED = /[\p{Cc}\p{Cf}\p{Z}\s\\]/u;
  * the reviewed URL wouldn't be where buyers go. Matched on the host and any
  * subdomain of it. Only a speed bump: any domain an organiser controls can be
  * re-pointed too, so admin review and unpublishing are the real control
- * (docs/architecture.md, "Accepted risks (external ticketing)"). The same
+ * (docs/architecture/external-ticketing.md, "Accepted risks (external ticketing)"). The same
  * list is in private.external_ticket_url_ok
  * (supabase/migrations/20261022000200_external_ticketing_hardening.sql).
  */
@@ -205,8 +205,8 @@ const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
  * no localhost or other non-public name (NON_PUBLIC_HOST_SUFFIXES), no
  * explicit port, a plain DNS host, and no link shortener. Any other host is
  * allowed: the link is reviewed by an admin before the event is published,
- * and after that only an admin can change it (docs/architecture.md,
- * "External ticketing").
+ * and after that only an admin can change it
+ * (docs/architecture/external-ticketing.md).
  *
  * Returns the parser's form of the URL, which is what should be stored: its
  * host is lower case and an international domain name is punycode

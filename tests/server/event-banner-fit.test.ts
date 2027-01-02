@@ -13,7 +13,7 @@ import { createTestDb } from "./helpers/test-db";
 import { testPng } from "./helpers/images";
 
 /**
- * The home banner's photo fit (docs/architecture.md, "Photo focus", its banner
+ * The home banner's photo fit (docs/architecture/photo-focus.md, its banner
  * fit; supabase/migrations/20261129000000_event_banner_fit.sql). The
  * focus-only behaviour of the same routes is tests/server/event-image-focus.test.ts.
  */

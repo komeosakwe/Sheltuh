@@ -27,8 +27,8 @@ export function emailChangeBlockReason(block: string): OrderEmailChangeBlock | n
 }
 
 /**
- * The order's email as `req` may see it (docs/architecture.md, "Buyer email
- * checks"), added to `order` (a settled order's CustomerOrder):
+ * The order's email as `req` may see it
+ * (docs/architecture/buyer-email-checks.md), added to `order` (a settled order's CustomerOrder):
  * - the paying browser (the order's token in `x-order-access`), for a card
  *   order, until its event ends: the full address (`email`) and whether it
  *   may change it now (`emailChange`, from private.order_email_change_block);

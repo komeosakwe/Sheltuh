@@ -412,7 +412,7 @@ describe("CheckoutPayment: open", () => {
     // Said once, above Stripe's form: who sees the name and email.
     const notice = screen.getByText("Your name and email are shared with the organiser of this event.");
     expect(screen.getAllByText(notice.textContent ?? "")).toHaveLength(1);
-    // The tickets are held as seats are (docs/architecture.md, "General admission holds"), and Back releases them.
+    // The tickets are held as seats are (docs/architecture/general-admission-holds.md), and Back releases them.
     expect(screen.getByText("Going back releases your tickets.")).toBeInTheDocument();
     expect(screen.queryByText(/your seats/)).toBeNull();
     // The deadline is said once: the countdown, never a clock time beside it.

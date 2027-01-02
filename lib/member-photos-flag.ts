@@ -5,7 +5,7 @@
  * merged, and (2) the Terms and Privacy wording is approved.
  *
  * Member photos (up to MAX_MEMBER_PHOTOS on a member profile, beside the
- * profile photo; docs/architecture.md, "Member photos") are dark-launched
+ * profile photo; docs/architecture/member-photos.md) are dark-launched
  * behind NEXT_PUBLIC_MEMBER_PHOTOS (.env.example): "1" lets members upload
  * them. Anything else (the default) and the API refuses new uploads (503
  * from POST /api/profiles/me/photos), so nothing can be added until the

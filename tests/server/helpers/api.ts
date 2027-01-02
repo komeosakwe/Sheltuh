@@ -498,7 +498,7 @@ export class FakeClipStorage implements ClipStorage {
 /**
  * A stand-in for Supabase Auth's admin API (lib/server/auth-admin.ts), on the
  * test database's auth.users and auth.identities, as Supabase Auth behaves
- * (docs/architecture.md, "Account invites"): `generateInviteLink` answers
+ * (docs/architecture/account-invites.md): `generateInviteLink` answers
  * "exists" for an address with a confirmed account (or one in `existing`,
  * lower-cased), reuses an unconfirmed account as it is, or creates an
  * unconfirmed one without a password (with an 'email' identity), sets the

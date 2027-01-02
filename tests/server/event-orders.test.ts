@@ -868,7 +868,7 @@ describe("the CSV", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Tickets sent on (docs/architecture.md, "Ticket transfers"; 20261203000000_ticket_transfers.sql)
+// Tickets sent on (docs/architecture/ticket-transfers.md; 20261203000000_ticket_transfers.sql)
 // ---------------------------------------------------------------------------
 
 interface NewHolding {

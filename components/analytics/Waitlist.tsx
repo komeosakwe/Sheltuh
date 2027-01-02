@@ -3,7 +3,7 @@ import { formatCount } from "@/lib/analytics-format";
 
 /**
  * How many people are on the event's waitlist now: a count, never who
- * (docs/architecture.md, "Waitlist"). Nothing shows while it's empty, or
+ * (docs/architecture/waitlist.md). Nothing shows while it's empty, or
  * when it's absent from older responses.
  */
 export function waitlistShown(count: number | undefined): count is number {

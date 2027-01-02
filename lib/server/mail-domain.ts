@@ -1,8 +1,8 @@
 import { Resolver } from "node:dns/promises";
 
 /**
- * Whether a domain can receive email, by DNS (docs/architecture.md, "Buyer
- * email checks"): Deps.mailDomain. Only the domain is ever looked up, never
+ * Whether a domain can receive email, by DNS
+ * (docs/architecture/buyer-email-checks.md): Deps.mailDomain. Only the domain is ever looked up, never
  * the address, and nothing is logged.
  *
  * - `accepts`: it has a mail server (MX), or no MX but an address (A/AAAA),

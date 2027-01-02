@@ -39,7 +39,7 @@ import { lookupCustomerOrder, ORDER_NOT_FOUND, walletEligible } from "./orders";
  *   "no longer listed"): 404 "Order not found.", the same for each; no
  *   ticket `n`: 404 "Ticket not found." (the holder of the order id already
  *   knows how many tickets it has), and so is a ticket its buyer sent to
- *   someone who accepted it (docs/architecture.md, "Ticket transfers": the
+ *   someone who accepted it (docs/architecture/ticket-transfers.md: the
  *   sender never gets a pass, or any code, for it again);
  * - one hit on the order's allowance (WALLET_RATE_LIMITS.perOrder), only for
  *   an order that's found; over it, 429;

@@ -3,7 +3,7 @@ import { SIGN_PAPER_LABEL, type SignPaper, type SignText } from "@/lib/qr-sign";
 import LinkQrImage from "./LinkQrImage";
 
 /**
- * The printable sign (docs/architecture.md, "Event QR codes"): one portrait
+ * The printable sign (docs/architecture/event-qr-codes.md): one portrait
  * A4 or A5 sheet: the event's title first, its date and time in its own
  * zone, the venue and suburb, the code (large, as vector), what scanning
  * does and the short address, then the Sheltüh wordmark at the foot. White paper and black ink in

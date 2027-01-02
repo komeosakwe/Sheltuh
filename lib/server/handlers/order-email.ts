@@ -19,7 +19,7 @@ import { optionalCaller } from "./free-orders";
 import { lookupCustomerOrder, ORDER_NOT_FOUND, ticketPageOrder } from "./orders";
 
 /**
- * Changing a paid order's email (docs/architecture.md, "Buyer email checks";
+ * Changing a paid order's email (docs/architecture/buyer-email-checks.md;
  * supabase/migrations/20261130000000_order_email_changes.sql): the paying
  * browser's one change, and support's.
  */

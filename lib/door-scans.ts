@@ -1,7 +1,7 @@
 const DAY_MS = 24 * 60 * 60_000;
 
 /**
- * Check-ins are deleted 25 months after an event ends (docs/architecture.md,
+ * Check-ins are deleted 25 months after an event ends (docs/architecture/organiser-analytics.md,
  * "Retention") and the count then reads 0. From two years on, 0 may no longer
  * mean unscanned.
  */

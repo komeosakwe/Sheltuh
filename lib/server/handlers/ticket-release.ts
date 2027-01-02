@@ -1,5 +1,5 @@
 /**
- * Releasing more tickets (docs/architecture.md, "Releasing more tickets";
+ * Releasing more tickets (docs/architecture/releasing-more-tickets.md;
  * supabase/migrations/20261113000000_release_tickets.sql): an organiser
  * raises one general admission ticket type's quantity on their own published
  * event. Everything is rechecked, under locks, in private.release_tickets.

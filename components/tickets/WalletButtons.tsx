@@ -15,7 +15,7 @@ interface WalletButtonsProps {
 
 /**
  * "Add to Apple Wallet" and "Add to Google Wallet" for one ticket
- * (docs/architecture.md, "Wallet passes"), each shown only when the server
+ * (docs/architecture/wallet-passes.md), each shown only when the server
  * says that wallet is on (CustomerOrder.wallet), on every device: a wallet
  * the device doesn't have just won't open. Plain links, not fetches: Google's
  * route redirects to Google's save page, and Apple's serves the .pkpass,

@@ -419,7 +419,7 @@ window, since the organiser side panel takes some of it. In order:
      `sheltuh-{slug}_{from}_{to}.csv`).
 3. `RangeControls` (`allowAllTime`), then `StatGrid`.
    - Then `Attendance` ("At the door") and `Waitlist`, side by side from `col-lg` (7 and 5 columns), not for an
-     external event. What they say when little or nothing was scanned: `docs/architecture.md`, "Organiser analytics".
+     external event. What they say when little or nothing was scanned: `docs/architecture/organiser-analytics.md`.
 4. **`Panel title="Over time"`:** the two charts (`gap-8`), then the table `details`.
 5. **Row:** `TicketTypeTable` and `TrafficSources`.
 6. `TrackingLinks`, `AnalyticsPrivacyNote`.
@@ -518,7 +518,7 @@ window, since the organiser side panel takes some of it. In order:
 ## 8. As built: deviations from this spec
 
 The UI follows the **built** API (`lib/api/favourites.ts`, `lib/api/analytics.ts`, `lib/api/types.ts`,
-`docs/architecture.md` "Favourites" and "Organiser analytics"). Where this spec and the API differ, the API wins:
+`docs/architecture/favourites.md` and `docs/architecture/organiser-analytics.md`). Where this spec and the API differ, the API wins:
 
 **Favourites**
 - Routes: `PUT`/`DELETE /api/events/{id}/favourite` (not `/api/favourites/{id}`); `GET /api/favourites/ids`;

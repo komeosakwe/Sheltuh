@@ -2,8 +2,8 @@ import { makesAClaim, mixesScripts } from "@/lib/lookalikes";
 import type { EventCategory } from "@/lib/types";
 
 /**
- * An organiser's profile categories (docs/architecture.md, "Organiser
- * profiles", "Categories"): up to MAX_PROFILE_TAGS chips on their public
+ * An organiser's profile categories
+ * (docs/architecture/organiser-profiles.md, "Categories"): up to MAX_PROFILE_TAGS chips on their public
  * profile, chosen from ORGANISER_TAGS, of which up to MAX_CUSTOM_TAGS may be
  * their own words. Not the reviewed event categories (`organisers.categories`,
  * fixed at approval): those only fill in the chips until the organiser chooses

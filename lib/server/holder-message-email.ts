@@ -23,7 +23,7 @@ import type { EventRecord } from "./types";
 
 /**
  * An organiser's message to the people holding tickets for their event
- * (docs/architecture.md, "Messages to ticket holders"). Sheltüh sends it from
+ * (docs/architecture/messages-to-ticket-holders.md). Sheltüh sends it from
  * its own address with no Reply-To (a reply would hand the organiser the
  * buyer's address); the footer says who it is from and why the reader got it,
  * links the organiser's page and offers a way to report it and a way to stop
@@ -105,7 +105,7 @@ export function buildHolderMessageEmail(input: {
   const card = event ? emailSummaryCard(event, siteUrl, { heading: true }) : null;
   const details = event ? ticketDetails(event, siteUrl) : { rows: [], text: [] };
   const eventLink = event?.slug ? eventPublicLink(siteUrl, event.slug) : null;
-  // No Reply-To, by design (docs/architecture.md, "Messages to ticket holders"): a reply would hand the host the
+  // No Reply-To, by design (docs/architecture/messages-to-ticket-holders.md): a reply would hand the host the
   // reader's address, so the email says replies don't reach them and links their page ("About {host}").
   const sentTo = `Sent to everyone with a ticket to ${eventTitle}.`;
   const buttons: KitButton[] = [

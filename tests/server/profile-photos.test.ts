@@ -25,7 +25,7 @@ import { CAMERA_MAKE, GPS_SECONDS, jpegWithGps, webpChunks } from "./helpers/ima
 import { member, suspend, type Member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 
-// Member photos: docs/architecture.md, "Member photos";
+// Member photos: docs/architecture/member-photos.md;
 // supabase/migrations/20261125000000_profile_photos.sql. Runs on PGlite, and
 // on real Postgres with TEST_DATABASE_URL (the concurrency block needs it).
 

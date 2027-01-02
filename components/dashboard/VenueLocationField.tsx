@@ -14,7 +14,7 @@ import type { Coordinates } from "@/lib/types";
 import { FORM_LABEL } from "@/components/dashboard/editor/form-styles";
 
 /**
- * The event editor's venue location (docs/architecture.md, "Venue location";
+ * The event editor's venue location (docs/architecture/venue-location.md;
  * owner decisions A-D1 to A-D3, 27 Oct 2026): the venue found on Google Maps
  * (VenuePlaceSearch), or "Can't find it on Google Maps?" and a pin alone;
  * either way the organiser then checks the pin on our own map (VenuePinMap),

@@ -30,8 +30,8 @@ import { approvedOrganiser, draftEvent, eventInput, insertOrder, publishedEvent,
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Age restriction and sections: docs/architecture.md, "Age restriction and
- * sections"; supabase/migrations/20261219000100_event_age_sections.sql;
+ * Age restriction and sections:
+ * docs/architecture/age-restriction-and-sections.md; supabase/migrations/20261219000100_event_age_sections.sql;
  * lib/age-restriction.ts, lib/event-sections.ts, lib/server/event-input.ts
  * parseAgeRestriction / parseEventSections.
  */

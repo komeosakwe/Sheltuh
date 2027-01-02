@@ -54,7 +54,7 @@ export function isOrganiserSlug(value: string): boolean {
  * An organiser profile's path: `/organisers/{slug}` once they have an address
  * (every approved organiser, from 20270104000000_organiser_slugs.sql on),
  * otherwise `/organisers/{id}`, which keeps working and redirects to the
- * address (docs/architecture.md, "Organiser addresses").
+ * address (docs/architecture/organiser-addresses.md).
  */
 export function organiserProfilePath(organiserId: string, slug?: string): string {
   return `/organisers/${encodeURIComponent(slug || organiserId)}`;

@@ -1,7 +1,7 @@
 /**
  * Last entry: the latest time people can arrive at an event (`lastEntryAt`,
- * an instant like `startsAt` / `endsAt`; docs/architecture.md, "Ticket note
- * and last entry"). The API takes it as a local `{date, time}` read in the
+ * an instant like `startsAt` / `endsAt`;
+ * docs/architecture/ticket-note-and-last-entry.md). The API takes it as a local `{date, time}` read in the
  * event's zone, like `start` and `end`, and requires
  * `start <= last entry < end` (events_last_entry_check holds the same). The
  * editor asks for a clock time, and for an event of 24 hours or more

@@ -3,8 +3,8 @@ import { ApiError } from "@/lib/api/client";
 /**
  * The checkout's ticket email on the client (components/checkout/BuyerEmailField.tsx):
  * the quick shape check before sending, and the server's suggestion after a
- * refusal. The server's checks are the real ones (docs/architecture.md,
- * "Buyer email checks").
+ * refusal. The server's checks are the real ones
+ * (docs/architecture/buyer-email-checks.md).
  */
 
 /** Roughly an address: something@something.something, no spaces. */

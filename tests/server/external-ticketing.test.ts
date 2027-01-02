@@ -38,7 +38,7 @@ import { testPng } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * External ticketing (docs/architecture.md, "External ticketing";
+ * External ticketing (docs/architecture/external-ticketing.md;
  * supabase/migrations/20261022000000_external_ticketing.sql): events whose
  * tickets are sold on another site. The link's own rules are in
  * ticketing-url.test.ts.

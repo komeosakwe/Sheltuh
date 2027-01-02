@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import type { CustomerOrder, ReceivedTicket, TicketOffer } from "@/lib/api/types";
 
 /**
- * Sending a ticket to a friend in a real browser (docs/architecture.md,
- * "Ticket transfers"), live mode with /api/* answered here: the buyer sends
+ * Sending a ticket to a friend in a real browser
+ * (docs/architecture/ticket-transfers.md), live mode with /api/* answered here: the buyer sends
  * from the ticket page (Manage order's dialog from 768, the full-screen
  * ticket's sheet on a phone), sees the toast and the ticket waiting on Sam
  * (Latte's Waiting frame), and cancels; the friend opens the accept link signed out,

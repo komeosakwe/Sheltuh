@@ -9,7 +9,7 @@ import { readCappedBytes, sniffImageType } from "./image-upload";
 import { slotLimiter } from "./slots";
 
 /**
- * Member profile photos (docs/architecture.md, "Member profiles"), the
+ * Member profile photos (docs/architecture/member-profiles.md), the
  * square re-encoder they share with organiser logos (organiser-logo.ts), and
  * member photos (encodeMemberPhoto; "Member photos"), which share the same
  * decode slots (AVATAR_ENCODE_CONCURRENCY) so a burst of either queues

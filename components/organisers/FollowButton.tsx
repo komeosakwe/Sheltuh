@@ -57,7 +57,7 @@ export function FollowRowPlaceholder() {
 }
 
 /**
- * Follow an organiser (docs/architecture.md, "Following organisers"), with the
+ * Follow an organiser (docs/architecture/following-organisers.md), with the
  * choice of an email when they announce a new event (unticked until they tick
  * it: consent under the Spam Act, so the request always says which; changeable
  * while following; every such email can be unsubscribed from at

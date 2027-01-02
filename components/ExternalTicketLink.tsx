@@ -6,8 +6,8 @@ import { recordOutboundClick } from "@/lib/api/analytics";
 import { isSafeTicketUrl } from "@/lib/event-url";
 
 /**
- * An external event's "Buy tickets" link (docs/architecture.md,
- * "External ticketing"). Opens the ticketing site in a new tab, without
+ * An external event's "Buy tickets" link
+ * (docs/architecture/external-ticketing.md). Opens the ticketing site in a new tab, without
  * giving it a handle on this page (`noopener`) or this page's address
  * (`noreferrer`), marked `sponsored` because these links can earn a commission
  * (Google asks for that on paid and affiliate links), and counts the click with a cookie-free beacon that's

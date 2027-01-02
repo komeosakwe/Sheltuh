@@ -1,8 +1,8 @@
 /**
  * In-app browsers (Instagram, Facebook, TikTok and the like open links in their own WebView). On
  * iOS those usually can't share the visitor's location, so a failed "Use my location" /
- * "Near me" says so and offers a way out to the real browser (docs/architecture.md, "Location
- * (near you)"). Pure: the caller passes the user agent and the address.
+ * "Near me" says so and offers a way out to the real browser
+ * (docs/architecture/location-near-you.md). Pure: the caller passes the user agent and the address.
  */
 
 // Order matters: Instagram and Threads are Meta apps whose agents can also carry Facebook markers,

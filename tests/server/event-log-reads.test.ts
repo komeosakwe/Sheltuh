@@ -13,7 +13,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * Which reads carry an event's moderation log (lib/server/records.ts:
- * EVENT_LOG_LIMIT, EVER_APPROVED_COLUMN; docs/architecture.md,
+ * EVENT_LOG_LIMIT, EVER_APPROVED_COLUMN; docs/architecture/tables.md,
  * `event_moderation_log`): the newest EVENT_LOG_LIMIT entries in one event's
  * read by its organiser or an admin, only the submits in the admin's lists,
  * and nothing in any public read or the organiser's list.

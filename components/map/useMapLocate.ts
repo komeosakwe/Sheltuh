@@ -65,7 +65,7 @@ export type MapLocateStatus = { id: number; tone: "info" | "danger"; text: strin
 type Status = MapLocateStatus;
 
 /**
- * /map following the visitor's location (docs/architecture.md, "Location (near you)"):
+ * /map following the visitor's location (docs/architecture/location-near-you.md):
  *  - on open, with no suburb saved, no refusal this session and nothing in the address that
  *    should win (`promptOnOpen`), asks the browser once;
  *  - `locate` does the same on demand ("Near me"), and tells `onLocated` it was asked for, so the

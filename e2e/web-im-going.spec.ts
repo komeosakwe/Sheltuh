@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sampleEvents } from "@/lib/sample-events";
 
 /**
- * The ticketless "I'm going" on a Sheltüh-ticketed event page (components/WhosGoing.tsx; docs/architecture.md,
+ * The ticketless "I'm going" on a Sheltüh-ticketed event page (components/WhosGoing.tsx; docs/architecture/whos-going.md,
  * "Interested (going without a ticket)"), in a real browser with /api and Supabase Auth answered here. A signed-in
  * member whose email holds no ticket taps it; the count shows from three, apart from Who's Going's.
  */

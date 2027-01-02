@@ -4,7 +4,7 @@ import { HttpError } from "./http";
 import { readCappedBytes, sniffImageType } from "./image-upload";
 
 /**
- * Organiser cover images (docs/architecture.md, "Organiser profiles"): the
+ * Organiser cover images (docs/architecture/organiser-profiles.md): the
  * wide banner at the top of an organiser's public profile. Like logos
  * (organiser-logo.ts) and member photos (avatar.ts), the upload is never
  * stored as sent: it's decoded once, in the decode slots every upload shares

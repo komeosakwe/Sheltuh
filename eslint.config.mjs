@@ -20,7 +20,7 @@ const eslintConfig = defineConfig([
   // Restricted imports. Flat config replaces a rule's whole setting for the files a later block matches, so each block
   // below lists everything that still applies to its files.
   //
-  // node-forge is only for the Apple pass's PKCS #7 signature (docs/architecture.md, "Wallet passes"): an open
+  // node-forge is only for the Apple pass's PKCS #7 signature (docs/architecture/wallet-passes.md): an open
   // advisory affects its signature verification, so nothing else may import it, and only these two files may.
   //
   // The Supabase browser client's getter is only for lib/supabase/lazy-browser.ts, which loads Supabase's SDK when

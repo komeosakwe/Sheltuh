@@ -22,8 +22,8 @@ export type EventOrganiserRead =
       /** Only once it's 10 or more: the API sends null below that. */
       followerCount: number | null;
       /**
-       * "✓ Checked": every organiser with a public profile was approved by a person (docs/architecture.md,
-       * "Organiser profiles"). Live only: the demo's organisers are made up, so nobody checked them.
+       * "✓ Checked": every organiser with a public profile was approved by a person
+       * (docs/architecture/organiser-profiles.md). Live only: the demo's organisers are made up, so nobody checked them.
        */
       checked: boolean;
     };

@@ -13,7 +13,7 @@ import { requireOwnEvent } from "./event-queries";
 import { requireApprovedOrganiser } from "./organiser-guard";
 
 /**
- * Tracking links (docs/architecture.md, "Organiser analytics"): up to 20
+ * Tracking links (docs/architecture/organiser-analytics.md): up to 20
  * labelled codes per event. The organiser shares `/events/{slug}?ref={code}`;
  * views and orders that arrive with a code are counted under it. Approved
  * organisers only, own events only (anyone else's: 404). The code is always

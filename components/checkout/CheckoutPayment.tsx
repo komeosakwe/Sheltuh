@@ -390,8 +390,8 @@ function PaymentFlow({ orderId }: { orderId: string }) {
             header={<PayHeader back={back} headingRef={headingRef} onBack={releaseOnBack} />}
             summary={<OrderPaymentSummary summary={payment} />}
             hold={
-              // Seats, or general admission tickets, which are held as seats are (docs/architecture.md, "General
-              // admission holds") unless the server says they aren't; nothing is said when it doesn't say. Until when
+              // Seats, or general admission tickets, which are held as seats are
+              // (docs/architecture/general-admission-holds.md) unless the server says they aren't; nothing is said when it doesn't say. Until when
               // is the countdown's to say, once.
               payment.seated ? (
                 <p className="text-xs text-muted">

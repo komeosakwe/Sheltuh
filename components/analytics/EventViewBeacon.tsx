@@ -46,7 +46,7 @@ function send(eventId: string) {
 
 /**
  * Counts one view of a live event page per event per browser session
- * (docs/architecture.md, "Organiser analytics"). Renders nothing, never
+ * (docs/architecture/organiser-analytics.md). Renders nothing, never
  * blocks rendering and ignores every error. No cookies or identifiers are
  * sent: only a source bucket and, from a tracking link, its code. Demo mode
  * sends nothing. Link prefetches don't run effects, and a page prerendered by

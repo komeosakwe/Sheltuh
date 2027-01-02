@@ -1,6 +1,6 @@
 /**
- * Reserved seating: the seat map and its availability (docs/architecture.md,
- * "Reserved seating"; supabase/migrations/20261101000000_reserved_seating.sql
+ * Reserved seating: the seat map and its availability
+ * (docs/architecture/reserved-seating.md; supabase/migrations/20261101000000_reserved_seating.sql
  * and 20261101000100_seat_holds.sql). The seated checkout itself is in
  * ./orders.ts and ./free-orders.ts.
  */

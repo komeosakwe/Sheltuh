@@ -82,7 +82,7 @@ describe("adaptPublicEvent: external ticketing fields", () => {
   });
 });
 
-describe("adaptPublicEvent: sold-out data (docs/architecture.md, Waitlist)", () => {
+describe("adaptPublicEvent: sold-out data (docs/architecture/waitlist.md)", () => {
   const ga = { id: "t1", name: "GA", priceCents: 3000, feePolicy: "buyer-pays" as const, quantityAvailable: 100 };
 
   it("passes the server's soldOut and remaining through, and invents neither", () => {
@@ -223,7 +223,7 @@ describe("adaptPublicEvent: the Host card's extras", () => {
   });
 });
 
-describe("adaptPublicEvent: refund policy (docs/architecture.md, Refund policy)", () => {
+describe("adaptPublicEvent: refund policy (docs/architecture/refund-policy.md)", () => {
   it("carries the policy, and the days only for days_before", () => {
     expect(adaptPublicEvent({ ...base, refundPolicy: "days_before", refundDays: 7 })).toMatchObject({
       refundPolicy: "days_before",

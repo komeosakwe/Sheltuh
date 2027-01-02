@@ -14,8 +14,8 @@ import { approvedOrganiser, draftEvent, eventInput, lapseTicketHolds, publishedE
 import { gridTemplate, seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
-// "Opens when the ticket above sells out": docs/architecture.md, "Sequential
-// ticket releases"; supabase/migrations/20261117000000_ticket_release_lock.sql.
+// "Opens when the ticket above sells out":
+// docs/architecture/sequential-ticket-releases.md; supabase/migrations/20261117000000_ticket_release_lock.sql.
 
 let api: TestApi;
 let reset: () => Promise<void>;

@@ -8,7 +8,7 @@ import type { AdminEventRecord } from "@/lib/api/types";
 import { MAX_EVENT_EXTRA_PHOTOS } from "@/lib/event-extra-photos";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 
-/** Extra event photos (docs/architecture.md): the admin editor's "More photos" and the event page's. */
+/** Extra event photos (docs/architecture/admin-authoring.md): the admin editor's "More photos" and the event page's. */
 
 vi.mock("@/lib/location-loader", async () => (await import("./test-utils/locationStub")).locationLoaderStub());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));

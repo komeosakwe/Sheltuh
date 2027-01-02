@@ -2,7 +2,7 @@ import type { Arrivals, PaceEvent, PacePoint, SalesPace } from "@/lib/api/types"
 import { formatCount } from "./analytics-format";
 
 /**
- * The sums and words behind Pro's reports (docs/architecture.md, "Pro plan";
+ * The sums and words behind Pro's reports (docs/architecture/pro-plan.md;
  * the shapes: EventInsights in lib/api/types.ts). Nothing here draws a
  * conclusion the API said there's too little for.
  */

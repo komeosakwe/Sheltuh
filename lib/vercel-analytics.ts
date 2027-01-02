@@ -1,6 +1,6 @@
 /**
  * Whether Vercel Web Analytics and Speed Insights are switched on for this
- * build (docs/architecture.md, "Usage analytics (PostHog)"). They are
+ * build (docs/architecture/usage-analytics-posthog.md). They are
  * cookieless; on only when building on Vercel (VERCEL=1, which Vercel sets for
  * every build), so a local run, CI and the e2e servers never load them, never in
  * demo mode (`liveMode`: Supabase configured, like PostHog), and

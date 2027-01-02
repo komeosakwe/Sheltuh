@@ -4,7 +4,7 @@ import type { OrderLineItem } from "./types";
 
 /**
  * Sale emails for hosts: the limits, and what the database steps are called
- * with (docs/architecture.md, "Sale emails";
+ * with (docs/architecture/sale-emails.md;
  * supabase/migrations/20261227000000_host_sale_emails.sql and
  * 20261227000100_host_sales.sql). The email itself is ./host-sale-email.ts;
  * it's sent by the outbox (./email-outbox.ts).

@@ -13,7 +13,7 @@ import { avatarResponse, AVATAR_VIEW_RATE_LIMIT, logAdminRead } from "./member-p
 import { CALLER_SUSPENDED, NO_PROFILE, profileState, SUSPENDED } from "./profiles";
 
 /**
- * Member photos (docs/architecture.md, "Member photos"): up to
+ * Member photos (docs/architecture/member-photos.md): up to
  * MAX_MEMBER_PHOTOS photos on a member profile, beside the profile photo,
  * seen by exactly whoever may see the profile (private.member_profile_visible,
  * re-checked on every fetch). Stored as the server re-encoded them

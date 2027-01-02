@@ -39,7 +39,7 @@ import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
 // Delayed payouts (supabase/migrations/20261119000000_delayed_payouts.sql,
-// lib/server/order-transfers.ts, docs/architecture.md "Delayed payouts"):
+// lib/server/order-transfers.ts, docs/architecture/delayed-payouts.md):
 // checkout's two shapes, what is due, the Stripe transfer and its safety
 // (at most one per order), refunds before and after a transfer, the
 // admin and organiser APIs, and the cron.

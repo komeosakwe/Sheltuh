@@ -28,8 +28,8 @@ import {
 } from "./helpers/ticket-transfers";
 
 /**
- * GET /api/me/tickets (lib/server/handlers/my-tickets.ts; docs/architecture.md,
- * "API" and "Ticket transfers"): a verified member's orders, by their exact
+ * GET /api/me/tickets (lib/server/handlers/my-tickets.ts;
+ * docs/architecture/api/README.md and docs/architecture/ticket-transfers.md): a verified member's orders, by their exact
  * verified email, and the tickets sent to them, by their account; upcoming
  * while they hold a ticket and the event hasn't ended, past otherwise.
  */

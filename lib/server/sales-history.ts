@@ -2,7 +2,7 @@ import { PG_UNDEFINED_FUNCTION, pgErrorCode, type Db } from "./db";
 
 /**
  * Who added and who deleted people in the sales tracker is kept in
- * private.sales_people_history (docs/architecture.md, "Sales tracker"), from
+ * private.sales_people_history (docs/architecture/sales-tracker.md), from
  * 20270106000000_sales_people_history.sql. The code can be live first: until
  * it's applied people are deleted as before, and nothing is kept.
  */

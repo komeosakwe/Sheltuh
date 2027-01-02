@@ -1039,7 +1039,7 @@ describe("the order summary (the plain text: the design has none)", () => {
   });
 });
 
-describe("refund policy (docs/architecture.md, Refund policy)", () => {
+describe("refund policy (docs/architecture/refund-policy.md)", () => {
   it("a paid order: the event's policy then the site's shared Australian Consumer Law sentence, under the total (plain text)", () => {
     const days = { ...event, refundPolicy: "days_before", refundDays: 7 } as EventRecord;
     const { text } = buildTicketEmail(order, days, SITE, BUILT);

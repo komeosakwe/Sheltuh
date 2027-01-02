@@ -1,8 +1,8 @@
 /**
  * Campaign links (/admin/campaign-links): a page address with UTM parameters
  * (utm_source, utm_medium, utm_campaign, utm_content) so usage analytics can
- * show signups and revenue by campaign (docs/architecture.md, "Marketing
- * analytics"). Pure and client-side: nothing is stored.
+ * show signups and revenue by campaign
+ * (docs/architecture/marketing-analytics.md). Pure and client-side: nothing is stored.
  *
  * These are the only query parameters analytics keeps from an address
  * (lib/analytics-privacy.ts).

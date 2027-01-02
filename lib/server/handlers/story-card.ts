@@ -29,7 +29,7 @@ import { drawStoryCard, inStoryCardSlot, type StoryCardRequest } from "../story-
  * GET /events/{slug}/story-card?format=story|square[&template=photo|statement-photo|statement]: the story card as a
  * JPEG. A story is drawn in one of Latte's templates (Figma 802:8933; Photo when none is named); the square post is
  * the earlier "I’m going." card
- * (docs/design/story-card.md; docs/architecture.md, "Story card"). A page-level route, like the
+ * (docs/design/story-card.md; docs/architecture/story-card.md). A page-level route, like the
  * .ics file: the demo build may not call /api/*, and the path has no image extension, so the
  * service worker (public/sw.js) never keeps a copy with a stale tag.
  *
@@ -45,7 +45,7 @@ import { drawStoryCard, inStoryCardSlot, type StoryCardRequest } from "../story-
  *        URL (`?format=story&`, `?format=st%6Fry`, `?format=story&nxtPa=1`, an escaped slug)
  *        still reach the handler as the canonical one and get a card: each is its own CDN key,
  *        so each is drawn once more. Accepted: more keys means more draws, still capped by the
- *        per-client limit and the instance's render slots (docs/architecture.md, "Story card").
+ *        per-client limit and the instance's render slots (docs/architecture/story-card.md).
  *   404  malformed or unknown slug, not published (draft, in review, rejected, unpublished),
  *        ended: the same body for all
  *   304  If-None-Match names the current version: before any photo is read, any rate-limit hit

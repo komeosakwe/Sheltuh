@@ -27,7 +27,7 @@ export function manageEventHref(eventId: string): string {
   return `/dashboard/${encodeURIComponent(eventId)}`;
 }
 
-/** An event's QR code (docs/architecture.md, "Event QR codes"). */
+/** An event's QR code (docs/architecture/event-qr-codes.md). */
 export function eventQrHref(eventId: string): string {
   return `/dashboard/events/${encodeURIComponent(eventId)}/qr`;
 }

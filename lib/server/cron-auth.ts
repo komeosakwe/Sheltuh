@@ -2,8 +2,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { HttpError } from "./http";
 
 /**
- * Authentication for Vercel Cron routes (docs/architecture.md, "Payment
- * flow"). Shared by every cron handler so they all check the secret the
+ * Authentication for Vercel Cron routes
+ * (docs/architecture/payment-flow.md). Shared by every cron handler so they all check the secret the
  * same way.
  */
 

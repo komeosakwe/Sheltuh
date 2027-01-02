@@ -4,7 +4,7 @@ import { TICKET_LEFT_COLUMN } from "./records";
 /**
  * General admission holds on a database without their migration
  * (supabase/migrations/20261230000000_ga_ticket_holds.sql;
- * docs/architecture.md, "General admission holds"), which may be applied
+ * docs/architecture/general-admission-holds.md), which may be applied
  * after the app deploys. Until it is, nothing is held and everything answers
  * as it did before holds: checkouts insert the order themselves, whoever pays
  * first gets the tickets, and a payment for tickets that have gone is

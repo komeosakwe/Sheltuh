@@ -27,7 +27,7 @@ import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from ".
 import { seatedEvent, seatStates, tierCounts } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
-// The checkout pay deadline (docs/architecture.md, "Checkout pay deadline";
+// The checkout pay deadline (docs/architecture/checkout-pay-deadline.md;
 // supabase/migrations/20261123000000_checkout_pay_deadline.sql): a card
 // checkout is payable for CHECKOUT_PAY_MINUTES from its order's creation,
 // then closed for good by the payment page's next read or the sweeper

@@ -4,7 +4,7 @@ import { isUuid } from "./pagination";
 
 /**
  * Finding an organiser by what's in their page's address
- * (docs/architecture.md, "Organiser addresses"): their slug
+ * (docs/architecture/organiser-addresses.md): their slug
  * (organisers.slug, 20270104000000_organiser_slugs.sql) or, as before, their
  * id. Both keep working: /organisers/{id} redirects to the slug's address.
  *

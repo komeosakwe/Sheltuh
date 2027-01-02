@@ -75,7 +75,7 @@ function errorText(err: unknown): string {
 }
 
 /**
- * Finding the venue on Google Maps (docs/architecture.md, "Venue location"):
+ * Finding the venue on Google Maps (docs/architecture/venue-location.md):
  * a combobox (WAI-ARIA APG, list autocomplete) over POST
  * /api/places/autocomplete. From 3 characters, 300 ms after typing stops, an
  * earlier search still running is cancelled. Up and Down move through the

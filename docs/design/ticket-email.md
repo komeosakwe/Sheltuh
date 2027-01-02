@@ -16,7 +16,7 @@
 > - **The QR:** `ticketPosterQrPng`. 176px of code, as designed, with its white margins in the image (28 at the sides,
 >   24 above, 17 below), so it scans when a client darkens the ticket. The plain symbol, no centre ü.
 > - **Nothing is lost:** the order line, the photo and the title link to the order's page, looking the same. The
->   plain-text part has every detail the design leaves out (docs/architecture.md, the ticket email).
+>   plain-text part has every detail the design leaves out (docs/architecture/payment-flow.md, the ticket email).
 > - **Cases the design doesn't draw:** several tickets repeat the ticket, up to `TICKET_EMAIL_MAX_FULL_TICKETS` (8) and
 >   the 90KB budget, then a row each, then one line; the wallet buttons say which ticket they add. A seat is a field
 >   under the others. A ticket sent on says who has it in place of its QR. No photo, venue or type: that part is left
@@ -752,7 +752,7 @@ follow-up can bring the free confirmation's ticket block onto this card.
 
 **Answered on 26 Nov:**
 4. **Q4: QR codes that aren't tickets.** Plain, no centre ü: the admin campaign QR and the organiser's event
-   poster code (`lib/link-qr.ts`, docs/architecture.md "Event QR codes"). The ü stays the mark of a ticket, so a
+   poster code (`lib/link-qr.ts`, docs/architecture/event-qr-codes.md). The ü stays the mark of a ticket, so a
    poster is never mistaken for one.
 
 ## 13. Build record (18 Nov)

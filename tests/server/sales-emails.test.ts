@@ -7,7 +7,7 @@ import { TestApi } from "./helpers/api";
 import { signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-/** Someone in sales with more than one address, each named (docs/architecture.md, "Sales tracker", "More than one address"). */
+/** Someone in sales with more than one address, each named (docs/architecture/sales-tracker.md, "More than one address"). */
 
 let api: TestApi;
 let reset: () => Promise<void>;

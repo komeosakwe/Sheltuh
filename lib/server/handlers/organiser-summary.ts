@@ -24,8 +24,8 @@ import { BOOKING_FEES, ORGANISER_GROSS, organiserPeriod, viewsTrackedSince } fro
 import { requireApprovedOrganiser } from "./organiser-guard";
 
 /**
- * The organiser dashboard's Overview and Events tab (docs/architecture.md,
- * "Organiser dashboard summaries"): read-only summaries of the caller's own
+ * The organiser dashboard's Overview and Events tab
+ * (docs/architecture/organiser-dashboard-summaries.md): read-only summaries of the caller's own
  * events. Only an approved organiser (403 otherwise, 401 signed out), and
  * only their own organiser's events: the routes take no organiser or event
  * id, so another organiser's events can't be named, let alone read. Admins
@@ -34,7 +34,7 @@ import { requireApprovedOrganiser } from "./organiser-guard";
  * organiser check and before any summary query.
  *
  * No buyer data: counts and money only. Followers are a count, never who
- * (docs/architecture.md, "Following organisers"). Sales use the analytics
+ * (docs/architecture/following-organisers.md). Sales use the analytics
  * definitions (`paid` orders, ORGANISER_GROSS, the Melbourne day an order
  * was placed); "sold / capacity" is the ticket types' own counters, as
  * EventRecord.ticketsSold.

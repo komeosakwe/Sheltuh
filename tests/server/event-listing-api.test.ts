@@ -11,8 +11,8 @@ import { approvedOrganiser, draftEvent, eventInput, LISTING_COMPLETE, publishedE
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * The event listing fields through the API (docs/architecture.md, "Event
- * listing fields"): summary, accessDetails and postcode on create, edit, the
+ * The event listing fields through the API
+ * (docs/architecture/event-listing-fields.md): summary, accessDetails and postcode on create, edit, the
  * admin's edit and the live edit (lib/server/event-input.ts,
  * lib/listing-fields.ts); city, summary, accessDetails and postcode on the
  * records and the public shape (lib/server/records.ts LISTING_COLUMN); the

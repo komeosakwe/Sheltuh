@@ -5,7 +5,7 @@ phone wallet, with the same QR the ticket page and email show. Each wallet
 **switches itself on** once its variables are in Vercel and the site is
 redeployed: no code change, no flag. Until then it's off: the ticket page
 shows no button for it, the ticket email no link, and its route answers 404. How it works:
-`docs/architecture.md`, "Wallet passes".
+`docs/architecture/wallet-passes.md`.
 
 Rules for every value below:
 
@@ -198,7 +198,7 @@ written handoff and the frames differ, the frames win: the handoff says grey
 labels, the frames draw them black, so they're black.
 
 **Passes already in a wallet keep the look they were saved with.** A pass is
-static (no updates are sent: `docs/architecture.md`, "Wallet passes"). An
+static (no updates are sent: `docs/architecture/wallet-passes.md`). An
 Apple pass carries its own colours, fields and images. A Google pass's
 logo, banner and rows belong to its event's class, which Google keeps from
 the first time anyone saved a ticket for that event: **a ticket saved later

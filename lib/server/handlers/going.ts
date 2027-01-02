@@ -8,7 +8,7 @@ import type { Handler } from "../route";
 import type { GoingSummary, MyGoingStatus } from "../types";
 
 /**
- * "Who's Going" (docs/architecture.md). Only published events have a Who's
+ * "Who's Going" (docs/architecture/whos-going.md). Only published events have a Who's
  * Going; anything else is a 404. It's "open" while the event hasn't ended and
  * the per-event switch (events.whos_going_enabled) is on; once closed, nothing
  * is shown. Suspended members (private.social_suspensions) are left out of
@@ -57,7 +57,7 @@ export const INTEREST_OPEN = `(e.ticketing_mode = 'sheltuh' and e.ends_at > now(
  *
  * Shown on the event page only. It must never feed trending, the feed's
  * `goingCount`, ranking or any other ordering: a tap needs no ticket, so two
- * accounts' worth of taps would move an event up (docs/architecture.md,
+ * accounts' worth of taps would move an event up (docs/architecture/whos-going.md,
  * "Interested (going without a ticket)", "Accepted risks").
  */
 export const INTERESTED_COUNT = `case when ${INTEREST_OPEN} then (

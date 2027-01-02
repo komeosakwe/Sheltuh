@@ -2,7 +2,7 @@ import { apiFetch, type GetToken } from "./client";
 import type { AdminOrganiserRecord, OrganiserRecord } from "./types";
 
 /**
- * The banner library (docs/architecture.md, "Banner library"): default cover
+ * The banner library (docs/architecture/organiser-profiles.md, "Banner library"): default cover
  * images admins upload for hosts to pick from. Picking one copies it into the
  * host's cover, so a banner deleted or hidden later never changes a host's page.
  */

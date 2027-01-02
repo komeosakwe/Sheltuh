@@ -1,5 +1,5 @@
 /**
- * The organiser's "Sale emails" setting (docs/architecture.md, "Sale emails";
+ * The organiser's "Sale emails" setting (docs/architecture/sale-emails.md;
  * supabase/migrations/20261227000100_host_sales.sql): whether Sheltüh
  * emails them when tickets to their events sell. On until they turn it off.
  */

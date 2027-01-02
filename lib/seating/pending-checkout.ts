@@ -2,7 +2,7 @@
  * The checkout this tab has just sent to Stripe, so coming Back from Stripe
  * (the browser's Back button, not Stripe's own cancel link) can release its
  * hold straight away rather than leaving the seats, or the general admission
- * tickets (docs/architecture.md, "General admission holds"), held for the full
+ * tickets (docs/architecture/general-admission-holds.md), held for the full
  * SEAT_HOLD.holdMinutes. Written by the seat page and the ticket selector
  * before going to the payment page, and by the payment page's Back link;
  * released by whichever of them the buyer comes back to. (A general admission

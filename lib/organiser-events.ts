@@ -123,7 +123,7 @@ export function organiserEventActions(
   } else {
     actions.push({ kind: "view", label: "View", name: `View ${title}`, href: `/dashboard/${id}` });
   }
-  // The poster code opens the public page, so only while there is one (docs/architecture.md, "Event QR codes").
+  // The poster code opens the public page, so only while there is one (docs/architecture/event-qr-codes.md).
   if (publicPage) {
     actions.push({ kind: "qr-code", label: "QR code", name: `QR code for ${title}`, href: eventQrHref(event.eventId) });
   }

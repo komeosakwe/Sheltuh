@@ -18,8 +18,8 @@ import {
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * An external event's optional "price from" (docs/architecture.md, "External
- * ticketing"; supabase/migrations/20261114000000_external_price.sql).
+ * An external event's optional "price from"
+ * (docs/architecture/external-ticketing.md; supabase/migrations/20261114000000_external_price.sql).
  */
 
 const HUMANITIX = "https://events.humanitix.com/neon-static";

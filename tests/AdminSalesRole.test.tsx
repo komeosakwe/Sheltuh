@@ -11,7 +11,7 @@ import { adminSummary, FakeAdminSummaryProvider } from "./test-utils/fakeAdminSu
 import { salesCard } from "./test-utils/sales";
 
 /**
- * The sales role in the admin pages (docs/architecture.md, "Sales tracker"): the sales tracker in the admin
+ * The sales role in the admin pages (docs/architecture/sales-tracker.md): the sales tracker in the admin
  * frame with Sales its only place, and every other admin page refused. The API refuses it too
  * (tests/server/sales-role.test.ts); this is what the pages show.
  */

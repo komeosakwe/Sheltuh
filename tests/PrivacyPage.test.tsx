@@ -86,7 +86,7 @@ describe("/privacy — Your location", () => {
   });
 });
 
-// Google and Apple sign-in (docs/architecture.md, "Sign in with Google and Apple"): what each shares, what we use, linking.
+// Google and Apple sign-in (docs/architecture/sign-in-with-google-and-apple.md): what each shares, what we use, linking.
 describe("/privacy — Signing in with Google or Apple", () => {
   it("is linkable as #google-apple and says what each provider shares and what we use", () => {
     render(<PrivacyPage />);

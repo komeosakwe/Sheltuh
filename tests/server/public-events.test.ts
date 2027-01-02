@@ -383,7 +383,7 @@ describe("upcoming=1 (home page and /events)", () => {
   });
 });
 
-describe("CDN caching (docs/architecture.md, \"CDN windows\")", () => {
+describe("CDN caching (docs/architecture/api/hosting.md, \"CDN windows\")", () => {
   it("shares the feed for a minute (two more stale) and an event for 15 seconds (45 more stale); browsers always revalidate", async () => {
     expect(PUBLIC_EVENTS_CACHE_CONTROL).toBe("public, max-age=0, s-maxage=60, stale-while-revalidate=120");
     expect(PUBLIC_EVENT_CACHE_CONTROL).toBe("public, max-age=0, s-maxage=15, stale-while-revalidate=45");
@@ -512,7 +512,7 @@ describe("events with no ticket types", () => {
   });
 });
 
-describe("goingCount on the feed (docs/architecture.md, \"Who's Going\" and \"Going on external events\")", () => {
+describe("goingCount on the feed (docs/architecture/whos-going.md and \"Going on external events\")", () => {
   const HUMANITIX = "https://events.humanitix.com/neon-static";
 
   /** `n` members with a profile opted in to `eventId` (inserted directly: going.test.ts covers opting in). */

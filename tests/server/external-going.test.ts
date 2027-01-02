@@ -13,8 +13,8 @@ import { approvedOrganiser, publishedEvent, signUpAdmin } from "./helpers/fixtur
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * The count-only "going" for external-ticket events (docs/architecture.md,
- * "External ticketing"; supabase/migrations/20261116000000_external_going.sql).
+ * The count-only "going" for external-ticket events
+ * (docs/architecture/external-ticketing.md; supabase/migrations/20261116000000_external_going.sql).
  */
 
 const HUMANITIX = "https://events.humanitix.com/neon-static";

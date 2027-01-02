@@ -8,8 +8,8 @@ import { GOING_COUNT_THRESHOLD } from "./going";
 import { PUBLIC_EVENT_CACHE_CONTROL } from "./public-events";
 
 /**
- * A count-only "going" for external-ticket events (docs/architecture.md,
- * "External ticketing"): signed-in members with a verified email tap "I'm
+ * A count-only "going" for external-ticket events
+ * (docs/architecture/external-ticketing.md): signed-in members with a verified email tap "I'm
  * going", and the public sees how many, from GOING_COUNT_THRESHOLD. No names,
  * no profiles, no ticket check. Sheltüh-ticketed events keep the real Who's
  * Going (handlers/going.ts) and are `closed` here.

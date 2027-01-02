@@ -56,7 +56,7 @@ import { createTestDb } from "./helpers/test-db";
 /**
  * Every GET about or for its caller (a signed-in member, an organiser, an
  * admin, the cron) answers `private`, so no browser, CDN or proxy cache can
- * hand one caller's data to another (docs/architecture.md, "CDN windows").
+ * hand one caller's data to another (docs/architecture/api/hosting.md, "CDN windows").
  * Errors are always `private, no-store` (errorJson), so each case here is a
  * 200. A guard below makes every GET route in app/ be listed here, as public
  * (shared on purpose), or as covered by its own file's tests.

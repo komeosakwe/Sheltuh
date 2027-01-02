@@ -43,7 +43,7 @@ import { requireEventForAdmin, requireOwnEvent } from "./event-queries";
 import { requireApprovedOrganiser } from "./organiser-guard";
 
 /**
- * Organiser analytics (docs/architecture.md, "Organiser analytics"). Only an
+ * Organiser analytics (docs/architecture/organiser-analytics.md). Only an
  * approved organiser, and only their own events: another organiser's event
  * is a 404, and admins get nothing extra here (no organiser of their own:
  * 403). Every response is `private, no-store`.
@@ -69,7 +69,7 @@ export const TICKETS = `(select coalesce(sum((li ->> 'quantity')::int * coalesce
  * SQL: `cents` (an integer expression over order `o`) less its share of a
  * partial refund: an estimate. A partly refunded order stays `paid`, and only
  * the amount refunded is known, never what it was for or how it was split
- * (docs/architecture.md, "Refunds made in Stripe"), so it's shared across the
+ * (docs/architecture/refunds-made-in-stripe.md), so it's shared across the
  * payment in proportion. That matches Stripe only when the refund also
  * reversed the transfer and refunded the application fee. Otherwise the
  * organiser's real share differs, most plainly for a refund of:
@@ -270,7 +270,7 @@ async function eventOutbound(db: Db, eventId: string, range: DateRange): Promise
 
 /**
  * People on the event's waitlist now (confirmed, not left): a count only.
- * Organisers never see who (docs/architecture.md, "Waitlist"). An external
+ * Organisers never see who (docs/architecture/waitlist.md). An external
  * event has no waitlist, so it's 0. event_waitlist_queue_idx.
  */
 async function eventWaitlistCount(db: Db, eventId: string): Promise<number> {

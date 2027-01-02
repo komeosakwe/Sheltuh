@@ -11,7 +11,7 @@ import type { FollowedOrganiser, FollowingIds, FollowStatus, UnsubscribeFollowRe
 import { fail } from "../validation";
 
 /**
- * Following organisers (docs/architecture.md, "Following organisers";
+ * Following organisers (docs/architecture/following-organisers.md;
  * supabase/migrations/20261024000200_organiser_follows.sql). A verified
  * member follows an approved organiser, choosing then whether to be emailed
  * about new events. Keyed on the account: nobody else ever sees who follows

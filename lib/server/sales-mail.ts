@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import { isPlainEmailAddress } from "./email-address";
 
 /**
- * Reading the team's Gmail for the sales tracker (docs/architecture.md,
+ * Reading the team's Gmail for the sales tracker (docs/architecture/sales-tracker.md,
  * "Sales tracker: Gmail"). Server only, and read-only: the one permission
  * asked for is gmail.readonly, so nothing here can send, change or delete an
  * email. Google's refresh token is encrypted before it's stored, bound to its

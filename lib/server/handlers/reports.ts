@@ -8,7 +8,7 @@ import type { ReportReceipt, ReportStatus } from "../types";
 import { logAdminRead } from "./member-profiles";
 
 /**
- * Member reports (docs/architecture.md, "Messages"). A report keeps copies of
+ * Member reports (docs/architecture/messages.md). A report keeps copies of
  * the reported message, the conversation leading up to it and the reported
  * member's display name, so it survives the messages and either account.
  * Admins review them here and can suspend the reported member in the same

@@ -7,7 +7,7 @@ import type { Handler } from "../route";
 import { fail } from "../validation";
 
 /**
- * Blocks (docs/architecture.md, "Messages"). Silent: the blocked member isn't
+ * Blocks (docs/architecture/messages.md). Silent: the blocked member isn't
  * told. While either blocks the other, their conversation is hidden from both
  * and neither can message the other, and each is left out of the other's
  * Who's Going list. Keyed on the accounts, so deleting and recreating a

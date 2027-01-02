@@ -116,7 +116,7 @@ export const nextConfig: NextConfig = {
   // lib/server/share-card-data.ts readDemoPhoto) reads its four TTFs and, in demo mode, the
   // sample photo named by the event (a dynamic path). The key is the route path as a picomatch
   // glob (brackets escaped); the files are from the project root. tests/next-config.test.ts pins
-  // it; `npm run build` then lists them in the route's .nft.json (docs/architecture.md, "Story card").
+  // it; `npm run build` then lists them in the route's .nft.json (docs/architecture/story-card.md).
   outputFileTracingIncludes: {
     "/events/\\[slug\\]/story-card": ["./app/fonts/og/InstrumentSans-*.ttf", "./public/events/*.{jpg,jpeg,png,webp}"],
   },
@@ -262,7 +262,7 @@ export const nextConfig: NextConfig = {
       },
       // /search?near=Fitzroy carries the visitor's suburb (lib/location.ts): send
       // only the origin as a Referer, to this site and to any other, so the
-      // suburb never leaves in one (docs/architecture.md, "Location"). The API
+      // suburb never leaves in one (docs/architecture/location-near-you.md). The API
       // client sets the same policy on its own requests (lib/api/client.ts).
       {
         source: "/search",

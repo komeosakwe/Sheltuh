@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 
 /**
- * Keys for anonymous rate limits (docs/architecture.md, "Reserved seating":
+ * Keys for anonymous rate limits (docs/architecture/reserved-seating.md:
  * the per-client seat-hold limit; "Payment flow": the paid checkout and
  * payment page limits). The raw IP address (or order id) never leaves this
  * module: callers get a keyed SHA-256 of it, and only that is stored.

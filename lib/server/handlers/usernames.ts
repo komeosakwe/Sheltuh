@@ -7,7 +7,7 @@ import { parseUsernameInput } from "../username-input";
 import { readAccountSummary } from "./me";
 
 /**
- * Member usernames (docs/architecture.md, "Usernames"): a member's own
+ * Member usernames (docs/architecture/usernames.md): a member's own
  * optional username, set in settings. Shown to them (GET /me) and, exactly
  * where their profileId is, on their visible member profile and Who's Going
  * (records.ts). Never in a URL; nothing here, or anywhere, resolves a

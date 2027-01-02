@@ -6,8 +6,8 @@ import { cachedDateTimeFormat } from "./time-zones";
 
 /**
  * The words on the organiser dashboard's Overview and Events tab (Latte's dashboard frames 430:7340
- * and 433:7341), from the summaries the API sends (lib/api/organiser-summary.ts; docs/architecture.md,
- * "Organiser dashboard summaries"). Nothing here makes a number up: what the API can't say is left
+ * and 433:7341), from the summaries the API sends (lib/api/organiser-summary.ts;
+ * docs/architecture/organiser-dashboard-summaries.md). Nothing here makes a number up: what the API can't say is left
  * out by the caller, never shown as a stand-in.
  */
 

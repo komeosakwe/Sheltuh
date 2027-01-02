@@ -6,7 +6,7 @@ import type { Handler } from "../route";
 import { EVENT_IMAGE_CACHE, requireUnpublishedImageAccess } from "./event-images";
 
 /**
- * Serves an extra event photo (docs/architecture.md, "Extra event photos").
+ * Serves an extra event photo (docs/architecture/admin-authoring.md, "Extra event photos").
  * Apart from the admin's writes (event-extra-photos.ts), which load the
  * suburb table with admin-authoring.ts; this public route must not.
  */

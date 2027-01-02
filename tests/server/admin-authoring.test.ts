@@ -26,7 +26,7 @@ import { testPng } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Admin event authoring (docs/architecture.md, "Admin authoring";
+ * Admin event authoring (docs/architecture/admin-authoring.md;
  * supabase/migrations/20261022000100_admin_event_authoring.sql).
  */
 
@@ -368,7 +368,7 @@ describe("PATCH /admin/events/{id}", () => {
     expect(res.body.status).toBe("published");
     expect(res.body.title).toBe("Neon Static: Encore");
     // The slug is permanent: a new title never moves the page, so printed QR codes and shared links keep working
-    // (docs/architecture.md, "Event QR codes").
+    // (docs/architecture/event-qr-codes.md).
     expect(res.body.slug).toBe(event.slug);
     const page = await api.call(getPublicEventBySlug, { params: { slug: event.slug } });
     expect(page.status).toBe(200);

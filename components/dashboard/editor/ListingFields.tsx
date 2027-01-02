@@ -10,7 +10,7 @@ import { ABOUT_MIN_WORDS } from "@/lib/listing-requirements";
 import { FORM_HINT, FORM_INPUT, FORM_LABEL } from "@/components/dashboard/editor/form-styles";
 
 /**
- * The event's listing fields in the editor (docs/architecture.md, "Event listing fields" and "Listing
+ * The event's listing fields in the editor (docs/architecture/event-listing-fields.md and "Listing
  * requirements"): the one-line summary and the access details, each with its hint and a counter, as the line on the
  * ticket has. Their ids are their error keys, so the error summary and a save's focus find them.
  */

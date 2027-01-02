@@ -11,8 +11,8 @@ Australia, starting in Melbourne. Live at [sheltuh.com.au](https://sheltuh.com.a
   - Leaflet maps (Mapbox tiles, Esri fallback); Google Places for venue
     search (server-side).
 - **More:**
-  - [`docs/architecture.md`](docs/architecture.md): data model, API and
-    payment flow.
+  - [`docs/architecture/`](docs/architecture/README.md): data model, API and
+    payment flow, one file per topic.
   - [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md): product rules,
     stack and working style.
   - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and

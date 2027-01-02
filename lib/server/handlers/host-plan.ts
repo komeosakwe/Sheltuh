@@ -15,7 +15,7 @@ import { MAX_SUSPEND_REASON_LENGTH } from "./admin";
 import { findOrganiserByOwner, findOrganiserById, requireApprovedOrganiser } from "./organiser-guard";
 
 /**
- * The host's plan (docs/architecture.md, "Pro plan"): what it is, buying Pro
+ * The host's plan (docs/architecture/pro-plan.md): what it is, buying Pro
  * and managing it on Stripe's pages, and free access given by an admin.
  */
 

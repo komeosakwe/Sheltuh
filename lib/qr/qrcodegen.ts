@@ -39,8 +39,8 @@
  * kept byte-for-byte so it can be diffed against (and updated from) the
  * original; restyling it (namespaces to modules, let to const) would make that
  * impossible for no runtime gain. The output is verified by decoding with an
- * independent decoder (see tests/ticket-qr.test.ts and docs/architecture.md,
- * "Payment flow").
+ * independent decoder (see tests/ticket-qr.test.ts and
+ * docs/architecture/payment-flow.md).
  */
 /* eslint-disable @typescript-eslint/no-namespace, prefer-const, @typescript-eslint/no-unused-vars -- vendored upstream code, see above */
 

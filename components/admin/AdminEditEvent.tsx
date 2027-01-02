@@ -25,7 +25,7 @@ const STATUS_LABEL: Record<EventStatus, string> = {
  * it in admin mode. After a save conflict, "Reload latest version" fetches it
  * again and remounts the editor on the new version. A platform-managed
  * organiser's Sheltüh-ticketed event links to its door check-in, which admins
- * run (docs/architecture.md, "Check-in"), and once published to its Orders
+ * run (docs/architecture/check-in.md), and once published to its Orders
  * (buyers are visible to admins only for those: "Organiser orders"). Below the editor, its Trending
  * curation (TrendingPanel), linked from the top of the page. After an
  * expired session the sign-in form is shown once, by whichever of the two

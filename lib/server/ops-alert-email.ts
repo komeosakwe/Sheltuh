@@ -20,8 +20,8 @@ import { ticketWordmarkImage } from "./email-ticket-layout";
 import { emailWeekdayTime } from "./ticket-email";
 
 /**
- * The ops alert about one payment exception (docs/architecture.md, "Refunds
- * made in Stripe"), sent to OPS_ALERT_EMAIL. Deliberately thin: the order's
+ * The ops alert about one payment exception
+ * (docs/architecture/refunds-made-in-stripe.md), sent to OPS_ALERT_EMAIL. Deliberately thin: the order's
  * short reference, amounts (its Support Sheltüh amount included, to split a
  * refund: docs/supabase-setup.md, "Refunding a paid order"), statuses and
  * Stripe's event id. Never the buyer's

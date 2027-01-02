@@ -9,7 +9,7 @@ import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
 
 /**
- * The editor's group tickets (docs/architecture.md, "Group tickets"): "Add a group ticket" beside "Add ticket
+ * The editor's group tickets (docs/architecture/group-tickets.md): "Add a group ticket" beside "Add ticket
  * type" and "People per ticket" on every tier, both behind NEXT_PUBLIC_GROUP_TICKETS. Capacity is saved in
  * people; the quantity field is groups once a ticket admits more than one.
  */

@@ -25,7 +25,7 @@ import { fail, requireEmail } from "../validation";
 import { parseApplication } from "./organisers";
 
 /**
- * Account invites (docs/architecture.md, "Account invites";
+ * Account invites (docs/architecture/account-invites.md;
  * supabase/migrations/20261108000000_account_invites.sql). An admin invites
  * someone who asked to join, as an organiser (approved once they accept) or
  * a member; we email them `/invite#token=…` ourselves. On that page,

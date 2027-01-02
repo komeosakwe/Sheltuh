@@ -1,5 +1,5 @@
 /**
- * An event's refund policy (docs/architecture.md, "Refund policy";
+ * An event's refund policy (docs/architecture/refund-policy.md;
  * supabase/migrations/20261109000100_event_refund_policy.sql). Plain data and
  * copy, safe on the client and the server: the editor, the event page, the
  * payment page, the ticket page and emails all say the same thing.

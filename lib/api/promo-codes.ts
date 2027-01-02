@@ -8,7 +8,7 @@ import type {
 } from "./types";
 
 /**
- * Promo codes (docs/architecture.md, "Promo codes"; the shapes and every
+ * Promo codes (docs/architecture/promo-codes.md; the shapes and every
  * error: lib/api/types.ts). The buyer's lookup is public; the host's routes
  * cover the caller's own events only.
  */

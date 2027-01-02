@@ -4,7 +4,7 @@ import { EXTRA_PHOTOS_COLUMN } from "./records";
 /**
  * Extra event photos on a database without their migration
  * (supabase/migrations/20261224000000_event_extra_photos.sql;
- * docs/architecture.md, "Extra event photos"), which may be applied after the
+ * docs/architecture/admin-authoring.md, "Extra event photos"), which may be applied after the
  * app deploys: until then no event has any and every read answers as before
  * (the same approach as payout-schema.ts). Every query here is its own
  * transaction, so a failed one can't spoil the read that follows. Nothing

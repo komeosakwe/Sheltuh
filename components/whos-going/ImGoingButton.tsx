@@ -4,7 +4,7 @@ import { pillClass } from "./shared";
 
 /**
  * The count-only "I'm going" toggle (tap again to undo), as on an external event (ExternalGoing) and, for a member
- * without a ticket, on a Sheltüh-ticketed one (WhosGoing, docs/architecture.md "Interested (going without a ticket)").
+ * without a ticket, on a Sheltüh-ticketed one (WhosGoing, docs/architecture/whos-going.md "Interested (going without a ticket)").
  */
 export function ImGoingButton({ going, busy, onClick }: { going: boolean; busy: boolean; onClick: () => void }) {
   return (

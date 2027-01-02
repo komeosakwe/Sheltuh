@@ -22,7 +22,7 @@ create table if not exists auth.users (id uuid primary key, email text);
 alter table auth.users add column if not exists raw_app_meta_data jsonb;
 
 -- Supabase grants anon/authenticated access to every new table in `public` by
--- default; the migrations must revoke it (docs/architecture.md: "no client
+-- default; the migrations must revoke it (docs/architecture/design-principles.md: "no client
 -- grants"). Mirror that here so tests/server/schema-grants.test.ts can catch a
 -- table that forgets to.
 alter default privileges in schema public grant all on tables to anon, authenticated;

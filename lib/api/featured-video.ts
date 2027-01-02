@@ -1,5 +1,5 @@
 /**
- * An organiser's featured video (docs/architecture.md, "Organiser profiles"):
+ * An organiser's featured video (docs/architecture/organiser-profiles.md):
  * a YouTube or Vimeo video, stored as provider + id only, never the URL the
  * organiser pasted. Shared by the API (validation) and the browser (building
  * the privacy-enhanced player URL only once the visitor presses play).

@@ -7,8 +7,8 @@ import { transferReference } from "../transfer-reference";
 import type { MyTicketItem, MyTicketSection, MyTicketsPage } from "../types";
 
 /**
- * My tickets (GET /api/me/tickets; docs/architecture.md, "API" and "Ticket
- * transfers"). Its own file, so the source scan in
+ * My tickets (GET /api/me/tickets;
+ * docs/architecture/api/README.md and docs/architecture/ticket-transfers.md). Its own file, so the source scan in
  * tests/server/ticket-transfer-invariants.test.ts proves it never reads a
  * recipient's code.
  *

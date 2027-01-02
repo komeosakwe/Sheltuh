@@ -25,8 +25,8 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * A profile picture (the organiser's logo) is needed to publish an event or
- * send one for review (lib/server/logo-refusal.ts; docs/architecture.md,
- * "Publishing events"): a 400 with `code: "logo_required"` and
+ * send one for review (lib/server/logo-refusal.ts;
+ * docs/architecture/publishing-events.md): a 400 with `code: "logo_required"` and
  * fieldErrors.logo, nothing written. Organisers from before the rule keep
  * their dashboard and live events; admins' routes are exempt.
  */

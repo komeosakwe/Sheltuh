@@ -19,7 +19,7 @@ import type { TicketingMode } from "@/lib/ticketing";
 
 /**
  * Usage analytics (PostHog): active users, retention and funnels
- * (docs/architecture.md, "Usage analytics (PostHog)").
+ * (docs/architecture/usage-analytics-posthog.md).
  *
  * OFF unless NEXT_PUBLIC_POSTHOG_KEY is set, and then only in live mode (demo
  * mode never reports) and only for a browser that hasn't asked not to be

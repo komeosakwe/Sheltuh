@@ -11,7 +11,7 @@ import type {
 } from "@/lib/sales";
 import { ApiError, apiFetch, type GetToken } from "./client";
 
-/** The sales tracker's calls (docs/architecture.md, "Sales tracker"). Admins only. */
+/** The sales tracker's calls (docs/architecture/sales-tracker.md). Admins only. */
 
 /** Everyone, without their history: what the four views share. */
 export async function getSalesCrm(getToken: GetToken) {

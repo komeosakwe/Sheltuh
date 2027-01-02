@@ -22,7 +22,7 @@ import type { AccountSummary } from "../types";
  * ticket_transfers_holder_idx find the caller's tickets, then each event by
  * primary key.
  *
- * `username` and `usernameChangeableAt` (docs/architecture.md, "Usernames"):
+ * `username` and `usernameChangeableAt` (docs/architecture/usernames.md):
  * private.member_username_state, by the token's user id. The changeable time
  * is only sent while a change has to wait (also with no username, after a
  * clear).
@@ -46,7 +46,7 @@ export async function readAccountSummary(db: Db, caller: VerifiedCaller): Promis
 
 /**
  * GET /api/me — a verified member's own account summary, `private, no-store`
- * (docs/architecture.md, "API"): readAccountSummary. 401 signed out; 403
+ * (docs/architecture/api/README.md): readAccountSummary. 401 signed out; 403
  * email not verified.
  */
 export const getMe: Handler = async (req, _params, { db, verifyAccessToken }) => {

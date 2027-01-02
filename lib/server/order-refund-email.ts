@@ -10,7 +10,7 @@ import { orderReference } from "./order-reference";
 /**
  * To a buyer whose payment went through but whose tickets couldn't be issued:
  * the event sold out, or stopped taking bookings, first
- * (docs/architecture.md, "Payment checks and alerts"). Says what the order's
+ * (docs/architecture/payment-checks-and-alerts.md). Says what the order's
  * page says (components/CheckoutConfirmation.tsx): no tickets, refunded in
  * full. Transactional. Sent before Stripe has taken the refund (which it may
  * refuse, leaving it to a person), so it says what the buyer will get, never

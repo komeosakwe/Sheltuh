@@ -10,7 +10,7 @@ import { createTestDb } from "./helpers/test-db";
 
 // Free checkouts honour the Idempotency-Key, as paid ones do
 // (lib/server/handlers/free-orders.ts, supabase/migrations/20261225000000_free_order_keys.sql;
-// docs/architecture.md, "Checkout idempotency", "Free orders").
+// docs/architecture/checkout-idempotency.md, "Free orders").
 
 const KEY = "6f0d7a52-3b1c-4e8f-9a2d-1c5b7e9f0a11";
 const OTHER_KEY = "0b9e4c3a-8d7f-4a6b-b5c4-d3e2f1a0b9c8";

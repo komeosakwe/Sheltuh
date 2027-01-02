@@ -25,7 +25,7 @@ import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from ".
 import { seatedEvent, seatStates } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
 
-// The native app's checkout (docs/architecture.md, "App checkout"): POST
+// The native app's checkout (docs/architecture/app-checkout.md): POST
 // …/checkout with `paymentUi: "payment_sheet"` makes the order's payment
 // intent instead of an embedded Checkout Session (lib/server/checkout-attempts.ts),
 // recorded in orders.stripe_checkout_session_id. GET …/payment hands the app

@@ -108,7 +108,7 @@ async function refuseProfileWrite(db: Db, userId: string): Promise<never> {
 
 /**
  * PATCH /api/profiles/me {displayName?, profileVisible?, bio?, instagramHandle?}
- * — the member profile's settings (docs/architecture.md, "Member profiles").
+ * — the member profile's settings (docs/architecture/member-profiles.md).
  * Fields left out are unchanged; null or blank clears bio or the handle.
  * Verified email, an existing profile (404) and not suspended (403).
  */

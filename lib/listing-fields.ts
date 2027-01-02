@@ -10,7 +10,7 @@ import {
 import { containsWebAddress } from "@/lib/contact-detail";
 
 /**
- * An event's listing fields (docs/architecture.md, "Event listing fields";
+ * An event's listing fields (docs/architecture/event-listing-fields.md;
  * supabase/migrations/20270105000000_event_listing_fields.sql): the one-line
  * summary, the access details and the venue's postcode. Shared by the API
  * (lib/server/event-input.ts, the source of truth) and the editor, so the

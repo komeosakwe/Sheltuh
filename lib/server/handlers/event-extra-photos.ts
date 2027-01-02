@@ -9,7 +9,7 @@ import { EVENT_NOT_FOUND, requireAdminEvent, requireEventExists } from "./admin-
 import { readEventImage } from "./event-images";
 
 /**
- * Extra event photos (docs/architecture.md, "Extra event photos";
+ * Extra event photos (docs/architecture/admin-authoring.md, "Extra event photos";
  * supabase/migrations/20261224000000_event_extra_photos.sql): up to
  * MAX_EVENT_EXTRA_PHOTOS photos beside an event's main one, added and removed
  * by admins only, on any event, whatever its status. Served by

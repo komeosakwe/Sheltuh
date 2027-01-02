@@ -6,7 +6,7 @@ import type { SalesAddressChange } from "@/lib/api/sales";
 import type { SalesAddress, SalesCard, SalesRecord } from "@/lib/sales";
 import { crmOf, NOW, press, settle, showSales, someone, stubBrowser, type } from "./test-utils/sales-page";
 
-/** Someone's addresses, each named (docs/architecture.md, "Sales tracker", "More than one address"), in their record and in the email writer. */
+/** Someone's addresses, each named (docs/architecture/sales-tracker.md, "More than one address"), in their record and in the email writer. */
 
 const api = vi.hoisted(() => ({
   getSalesCrm: vi.fn(), getSalesRecord: vi.fn(), updateSalesPerson: vi.fn(), deleteSalesPerson: vi.fn(), logSales: vi.fn(), deleteSalesLog: vi.fn(),

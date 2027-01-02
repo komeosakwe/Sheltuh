@@ -17,7 +17,7 @@ import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from ".
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * Refunds in the reports (docs/architecture.md, "Organiser analytics" →
+ * Refunds in the reports (docs/architecture/organiser-analytics.md →
  * Sales): a full refund takes the order out; a partial one leaves the order
  * and its tickets, and takes its share off the gross and the fees. Real
  * orders, refunded by Stripe's charge.refunded.
@@ -199,7 +199,7 @@ describe("a partial refund", () => {
   });
 
   // Only the amount is known, so these two are shared in proportion like any other: close, not exact
-  // (docs/architecture.md, "Organiser analytics" → Sales).
+  // (docs/architecture/organiser-analytics.md → Sales).
   it.each([
     ["Support Sheltüh only: the host really kept everything", 540],
     ["the tickets only: the host really kept nothing", 2 * GA_GROSS],

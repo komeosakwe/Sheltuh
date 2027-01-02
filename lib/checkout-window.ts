@@ -18,6 +18,6 @@ export const MAX_FREE_TICKETS_PER_ORDER = 4;
  * /api/cron/checkout-expiry, every 2 minutes) closes any nobody read.
  * Stripe's own Checkout Session lasts a little over 30 minutes (its minimum)
  * as an outer bound only; a payment intent has no expiry of its own.
- * docs/architecture.md, "Checkout pay deadline".
+ * docs/architecture/checkout-pay-deadline.md.
  */
 export const CHECKOUT_PAY_MINUTES = 15;

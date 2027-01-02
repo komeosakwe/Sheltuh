@@ -26,8 +26,8 @@ import { approvedOrganiser, draftEvent, insertOrder, publishedEvent, setUpPayout
 import { createTestDb } from "./helpers/test-db";
 
 /**
- * GET /events/{slug}/story-card (lib/server/handlers/story-card.ts; docs/architecture.md, "Story
- * card"). Most cases draw with a stand-in (`make`), so they're fast and count the draws; a few
+ * GET /events/{slug}/story-card (lib/server/handlers/story-card.ts;
+ * docs/architecture/story-card.md). Most cases draw with a stand-in (`make`), so they're fast and count the draws; a few
  * draw real cards with next/og and sharp.
  */
 

@@ -15,7 +15,7 @@ import { containsPattern, ORGANISER_SEARCH_FOLD, parseAdminSearch } from "./admi
 import { requireEventOperator } from "./organiser-guard";
 
 /**
- * The organiser's Orders view (docs/architecture.md, "Organiser orders";
+ * The organiser's Orders view (docs/architecture/organiser-orders.md;
  * supabase/migrations/20261122000000_order_buyer_details.sql). Owner decision
  * (5 Nov 2026): the event's organiser sees the name and email of the people
  * who bought tickets, for 12 months after the event ends; the buyer is told at
@@ -36,7 +36,7 @@ import { requireEventOperator } from "./organiser-guard";
  * `ord_` id is the buyer's credential and is never selected, returned or
  * exported.
  *
- * Tickets sent on (docs/architecture.md, "Ticket transfers"): each order
+ * Tickets sent on (docs/architecture/ticket-transfers.md): each order
  * lists its tickets that someone accepted, with their current holder
  * (`holders`, EventOrderHolder). A holder's name and email follow the buyer's
  * rules with the holder's own notice (holder_notice_at, stamped at accept),

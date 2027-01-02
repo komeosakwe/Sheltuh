@@ -15,7 +15,7 @@ import type {
 
 /**
  * Direct messages between members going to the same event
- * (docs/architecture.md, "Messages"). Everything here needs a signed-in
+ * (docs/architecture/messages.md). Everything here needs a signed-in
  * member; listing, reading and sending also need a verified email (ApiError
  * 403). A conversation the caller can't see is always ApiError 404.
  */

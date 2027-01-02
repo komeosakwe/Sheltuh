@@ -4,7 +4,7 @@ import type { EventCategory } from "./types";
 
 /**
  * The sales tracker's rules, shared by the page and the server
- * (docs/architecture.md, "Sales tracker"): the tracks and their columns, what
+ * (docs/architecture/sales-tracker.md): the tracks and their columns, what
  * to do next for each person and when, what counts towards a day's target,
  * and the numbers. Nothing here reads the clock: `today` is a Melbourne day.
  */

@@ -31,7 +31,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * The venue search's Google Places proxy (lib/server/places.ts,
- * lib/server/handlers/places.ts; docs/architecture.md, "Venue location").
+ * lib/server/handlers/places.ts; docs/architecture/venue-location.md).
  * Google's coordinates are never asked for, read or returned.
  */
 

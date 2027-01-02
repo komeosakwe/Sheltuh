@@ -85,7 +85,7 @@ const coreSampleEvents: SheltuhEvent[] = [
         quantityAvailable: 12,
       },
       {
-        // A group ticket (docs/architecture.md, "Group tickets"): 8 groups of 4, so 32 people (capacity counts people).
+        // A group ticket (docs/architecture/group-tickets.md): 8 groups of 4, so 32 people (capacity counts people).
         id: "paper-moon-group",
         name: "Group of 4",
         description: "Four seats at the table, booked together.",
@@ -290,7 +290,7 @@ const coreSampleEvents: SheltuhEvent[] = [
       },
     ],
   },
-  // External ticketing (docs/architecture.md, "External ticketing"): listed
+  // External ticketing (docs/architecture/external-ticketing.md): listed
   // here, tickets sold on another site. No ticket types. The links are
   // placeholders: the demo never sends anyone to buy anything.
   {

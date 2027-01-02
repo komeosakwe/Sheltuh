@@ -5,7 +5,7 @@ import { eventPlaceName } from "./place";
 
 /**
  * The printable QR sign's words (components/dashboard/EventQrSign.tsx;
- * docs/architecture.md, "Event QR codes"). Pure, so the sign's text is
+ * docs/architecture/event-qr-codes.md). Pure, so the sign's text is
  * testable without a browser. Everything here is plain text: the sign
  * renders it as React text nodes, never as markup.
  */

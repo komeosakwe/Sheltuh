@@ -3,7 +3,7 @@ import type { PublicEvent } from "@/lib/api/public-events";
 import { sampleEvents } from "@/lib/sample-events";
 
 /**
- * The buyer's ticket email (docs/architecture.md, "Buyer email checks") in a
+ * The buyer's ticket email (docs/architecture/buyer-email-checks.md) in a
  * real browser: the event page's "Email for your tickets" with its "Did you
  * mean …?" and the server's refusal, at 1440 and 390; the confirmation page
  * of the browser that paid (its order access token, from the checkout's 201,

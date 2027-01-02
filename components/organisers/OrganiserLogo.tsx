@@ -16,7 +16,7 @@ const SIZES = {
 } as const;
 
 /**
- * An organiser's logo (docs/architecture.md, "Organiser profiles" → Logo) in
+ * An organiser's logo (docs/architecture/organiser-profiles.md → Logo) in
  * the avatar's rounded square with a 1px foreground edge. The server already
  * fitted it on a white square, so it sits on `paper` (white in both themes).
  * Decorative (`alt=""`, `aria-hidden`): the organiser's name beside it is

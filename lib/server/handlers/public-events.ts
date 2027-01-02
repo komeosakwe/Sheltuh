@@ -18,7 +18,7 @@ import { GOING_COUNT_THRESHOLD, OPEN as WHOS_GOING_OPEN, SUSPENDED_ATTENDEE } fr
  * reads a token), so the CDN may share it. Fresh for a minute, then served
  * stale for up to two more while it revalidates; browsers revalidate every
  * time (max-age=0). So a change (a new, edited, sold-out or unpublished
- * event) can take up to about 3 minutes to show: docs/architecture.md, "CDN
+ * event) can take up to about 3 minutes to show: docs/architecture/api/hosting.md, "CDN
  * windows". Checkout and fulfilment always read the database. The items'
  * `goingCount` lags by the same window (the event page's own counts are
  * fresher: going.ts sets no cache header, external-going 15 seconds).

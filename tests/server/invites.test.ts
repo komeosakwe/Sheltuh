@@ -19,7 +19,7 @@ import { FakeAuthAdmin, SITE_URL, TestApi, WEBHOOK_SECRET } from "./helpers/api"
 import { application, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// Account invites: docs/architecture.md, "Account invites";
+// Account invites: docs/architecture/account-invites.md;
 // supabase/migrations/20261108000000_account_invites.sql;
 // lib/server/handlers/invites.ts.
 

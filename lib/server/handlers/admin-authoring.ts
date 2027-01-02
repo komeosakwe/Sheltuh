@@ -1,5 +1,5 @@
 /**
- * Admin event authoring (docs/architecture.md, "Admin authoring";
+ * Admin event authoring (docs/architecture/admin-authoring.md;
  * supabase/migrations/20261022000100_admin_event_authoring.sql): admins
  * create platform-managed organisers, and create or edit any organiser's
  * events, photos included. Every route is admin only (401 signed out, 403

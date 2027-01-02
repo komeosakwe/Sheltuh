@@ -20,7 +20,7 @@ import { fail } from "../validation";
 import { findOrganiserByOwner } from "./organiser-guard";
 
 /**
- * Organiser profile categories (docs/architecture.md, "Organiser profiles",
+ * Organiser profile categories (docs/architecture/organiser-profiles.md,
  * "Categories"; supabase/migrations/20261128000100_organiser_tags.sql). The
  * organiser is always the caller's own, from the token. The write goes
  * through private.set_organiser_tags, which locks the organiser row, writes

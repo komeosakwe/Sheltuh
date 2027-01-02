@@ -173,7 +173,7 @@ Native only (`src/auth/social-sign-in.ts`): Apple's sheet (iPhones), Google's ac
 page in the iOS system sign-in sheet, then the ID token goes to Supabase (`signInWithIdToken`). Off unless the build's
 EAS environment sets `EXPO_PUBLIC_AUTH_PROVIDERS` (`google,apple`), with Google's two public client IDs
 (`.env.example`). Neither works in Expo Go: test them on a development build. Design and accepted risks:
-`docs/architecture.md`, "In the app (native ID tokens)"; console setup and smoke tests: `docs/supabase-setup.md`;
+`docs/architecture/sign-in-with-google-and-apple.md`, "In the app (native ID tokens)"; console setup and smoke tests: `docs/supabase-setup.md`;
 EAS values per environment: `docs/DEPLOYMENT.md`.
 
 **Development uses its own Google Cloud project.** A development build runs whatever project a link opens in it, so
@@ -233,7 +233,7 @@ connection when the stored session needs a refresh gives "Couldn’t reach Shelt
 - **A shared door login is the whole organiser account.** Everyone on the door signs in as the organiser, so a
   door phone can reach everything the account can on the website too, the Orders tab with buyers' names and
   emails included. Organisers should sign their door phones in themselves, and an admin account must never be
-  used on a phone Sheltüh doesn't control. Per-event staff accounts are the real fix (docs/architecture.md,
+  used on a phone Sheltüh doesn't control. Per-event staff accounts are the real fix (docs/architecture/check-in.md,
   "Accepted limits (check-in)"). The door's sign-in is email and password only: an organiser who signed up with
   Apple or Google sets a password with "Forgot password?" for a shared phone. If they signed in with Google on a
   shared phone anyway (from Me), they remove their Google account from it after the event (Android: Settings →
@@ -249,7 +249,7 @@ connection when the stored session needs a refresh gives "Couldn’t reach Shelt
   elsewhere can't read them (the phone deletes rows it can't read). The account's user id, event ids, each row's
   kind, state and times, and the on/off settings are plain, because SQLite queries them. NetInfo checks the
   connection with a HEAD of the API's own origin, never Google's. Its own limits (two offline phones can both let in one copied ticket,
-  flagged at sync; the counts leave out unsynced let-ins) are in docs/architecture.md, "Accepted limits
+  flagged at sync; the counts leave out unsynced let-ins) are in docs/architecture/check-in.md, "Accepted limits
   (check-in)". A 401 at the door is "Check again", as in the picker: let-ins wait for the same account.
 - **The project's CAPTCHA must stay off while the app exists.** The app has no human check, so with Supabase's
   CAPTCHA protection on, sign-in, sign-up, a new sign-up code and password reset from the app fail (they say so).

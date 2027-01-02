@@ -5,7 +5,7 @@ import { orderReference } from "./order-reference";
 import { stripeErrorLabel } from "./checkout-attempts";
 
 /**
- * Delayed payouts (docs/architecture.md, "Delayed payouts"; supabase/migrations/
+ * Delayed payouts (docs/architecture/delayed-payouts.md; supabase/migrations/
  * 20261119000000_delayed_payouts.sql). An order made with payout_method
  * 'transfer' (DELAYED_PAYOUTS on) was charged on the platform, with no
  * transfer_data. About 2 days after its event ends (events.ends_at + 48 hours)

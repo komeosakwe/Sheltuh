@@ -2,8 +2,8 @@ import { apiFetch, type GetToken } from "./client";
 import type { OrganiserEventFilter, OrganiserEventSummaryPage, OrganiserOverview } from "./types";
 
 /**
- * The organiser dashboard's Overview and Events tab (docs/architecture.md,
- * "Organiser dashboard summaries"). The caller's own events only; ApiError
+ * The organiser dashboard's Overview and Events tab
+ * (docs/architecture/organiser-dashboard-summaries.md). The caller's own events only; ApiError
  * 403 without an approved organiser, 401 signed out. Money is integer cents;
  * counts of tickets are people. No buyer data, and followers are a count only.
  * Throws in demo mode (no Supabase), like every lib/api call: the dashboard

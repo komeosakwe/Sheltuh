@@ -13,7 +13,7 @@ import { concurrencyLimit } from "./db";
 /**
  * A city page's server read (lib/city-pages.ts: /melbourne, /melbourne/art), and what it decides: whether the page
  * is worth a search engine's index yet. It's built as the Australia pages' (lib/server/listing-pages.ts), and
- * docs/architecture.md ("Listing pages: the read and indexing") sets the two side by side, including how each
+ * docs/architecture/event-categories.md ("Listing pages: the read and indexing") sets the two side by side, including how each
  * treats a read that fails, which differs.
  *
  * The SEO spec puts a city page on Google once it has at least CITY_INDEX_MIN_EVENTS (3) upcoming events. Until

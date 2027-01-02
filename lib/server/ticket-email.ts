@@ -538,7 +538,7 @@ export interface CardInput {
   /** Which of the order's tickets this is, for the foot ("ticket 1 of 2"); left out for a ticket sent by a friend. */
   position?: { number: number; count: number };
   /**
-   * The card's state (docs/architecture.md, "Ticket transfers"): `live` (the
+   * The card's state (docs/architecture/ticket-transfers.md): `live` (the
    * default) shows the QR and code; `locked` (a ticket offer not yet accepted)
    * a faded, undecodable placeholder (TICKET_EMAIL_ASSETS.qrLocked) and
    * `lockedCaption`, and never any code; `sent` (a ticket its buyer sent on)
@@ -1014,7 +1014,7 @@ export function ticketSendingOpen(
 export const SEND_TICKET_PROMPT = "Not arriving together?";
 export const SEND_TICKET_LABEL = "Send a friend their ticket";
 
-/** A sent ticket's second line (docs/architecture.md, "Ticket transfers"): its old QR code is refused at the door. */
+/** A sent ticket's second line (docs/architecture/ticket-transfers.md): its old QR code is refused at the door. */
 export const SENT_TICKET_LINE = "This QR code no longer works";
 
 /**

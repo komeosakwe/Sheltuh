@@ -22,7 +22,7 @@ import { SITE_URL, TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import { application, approvedOrganiser, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// Organiser links: docs/architecture.md, "Organiser links";
+// Organiser links: docs/architecture/account-invites.md, "Organiser links";
 // supabase/migrations/20261111000500_organiser_invite_links.sql;
 // lib/server/handlers/organiser-links.ts.
 
@@ -468,7 +468,7 @@ describe("joining (POST /api/organiser-links/join)", () => {
   it("an application an admin rejected (not taken down) and that was resubmitted can be approved by a link", async () => {
     // Nothing durable records a plain rejection (the resubmission clears it),
     // so this is the same as joining with a fresh account: documented in
-    // docs/architecture.md, "Organiser links".
+    // docs/architecture/account-invites.md, "Organiser links".
     const person = await api.signUp();
     const applied = await api.call(applyAsOrganiser, { token: person.token, body: application });
     const organiserId = applied.body.organiserId as string;

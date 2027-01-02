@@ -15,8 +15,8 @@ function thumbnailUrl(video: FeaturedVideo): string | null {
 }
 
 /**
- * An organiser's featured video as a click-to-load facade (docs/architecture.md,
- * "Organiser profiles"): a still and a play button, and nothing from the
+ * An organiser's featured video as a click-to-load facade
+ * (docs/architecture/organiser-profiles.md): a still and a play button, and nothing from the
  * video site's player until it's pressed (no third-party cookies before, and
  * it never starts on its own). Pressing it loads the privacy-enhanced player
  * (youtube-nocookie.com, or Vimeo with `dnt=1`), which starts because the

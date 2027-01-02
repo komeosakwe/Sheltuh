@@ -11,7 +11,7 @@ import { createTestDb } from "./helpers/test-db";
 
 /**
  * The organiser's edit with an optional version check (PATCH /api/events/{id},
- * `expectedUpdatedAt`; docs/architecture.md, "Editing a draft: version check").
+ * `expectedUpdatedAt`; docs/architecture/api/README.md, "Editing a draft: version check").
  */
 
 let api: TestApi;

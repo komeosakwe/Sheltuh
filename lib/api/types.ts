@@ -215,8 +215,8 @@ export interface OrganiserSocialLinks {
 export interface PublicOrganiserProfile {
   organiserId: string;
   /**
-   * The page's address, `/organisers/{slug}` (docs/architecture.md,
-   * "Organiser addresses"). Every approved organiser has one once
+   * The page's address, `/organisers/{slug}`
+   * (docs/architecture/organiser-addresses.md). Every approved organiser has one once
    * 20270104000000_organiser_slugs.sql is applied; absent before. The
    * profile route and page take the address or the id.
    */
@@ -278,13 +278,13 @@ export interface TicketTypeInput {
   quantityAvailable: number;
   /**
    * Sent (as true) only for a tier with seats on the event's seat map
-   * (docs/architecture.md, "Reserved seating"): it's sold only by choosing
+   * (docs/architecture/reserved-seating.md): it's sold only by choosing
    * seats (POST …/checkout `seats`), never as a quantity. Absent otherwise,
    * so a general admission event's payload is unchanged. Ignored in edits.
    */
   seated?: true;
   /**
-   * Sequential release (docs/architecture.md, "Sequential ticket releases"):
+   * Sequential release (docs/architecture/sequential-ticket-releases.md):
    * this general admission tier opens only when the tier above it (the
    * previous one in this list) has sold out. In a request: absent keeps the
    * stored value, `false` turns it off; `true` is a 400
@@ -299,7 +299,7 @@ export interface TicketTypeInput {
    */
   opensAfter?: TicketOpensAfter;
   /**
-   * Group tickets (docs/architecture.md, "Group tickets"): how many people one
+   * Group tickets (docs/architecture/group-tickets.md): how many people one
    * ticket of this type admits, a whole number from 2 to 10. In a response:
    * only when above 1 (a single ticket's payload is unchanged). In a request:
    * absent keeps the stored value, 1 makes it a single ticket again. A 400
@@ -939,7 +939,7 @@ export interface TicketTypeBelowHeld {
   held: number;
 }
 
-/** An event's general admission ticket holds (docs/architecture.md, "General admission holds"). */
+/** An event's general admission ticket holds (docs/architecture/general-admission-holds.md). */
 export interface TicketHoldsState {
   /** Unpaid checkouts holding tickets (for a release: those it released). */
   orders: number;
@@ -1020,8 +1020,8 @@ export interface OrderLineItem {
    */
   admits?: number;
   /**
-   * Only on a line a promo code made cheaper (docs/architecture.md, "Promo
-   * codes"): `unitPriceCents` is then the discounted price, and this is the
+   * Only on a line a promo code made cheaper
+   * (docs/architecture/promo-codes.md): `unitPriceCents` is then the discounted price, and this is the
    * server's snapshot of the code and the price without it. Server only:
    * `codeId` is never in an answer.
    */
@@ -1039,7 +1039,7 @@ export interface IssuedTicket {
   /** 1-based place in the order (ticket type, then code), stable whatever is sent on. Set when read back from an order. */
   ticketNumber?: number;
   /**
-   * Set when this ticket was sent to someone who accepted it (docs/architecture.md, "Ticket transfers"):
+   * Set when this ticket was sent to someone who accepted it (docs/architecture/ticket-transfers.md):
    * `ticketCode` is then the original, dead code, never to be shown or encoded.
    */
   sent?: { holderName: string; acceptedAt: string };
@@ -1132,8 +1132,8 @@ export type CheckoutResult =
       /**
        * A paid general admission checkout (the answer that made it, or a
        * replay while it's still so): its tickets are held for it until it's
-       * paid for, left or out of time (docs/architecture.md, "General
-       * admission holds"), so pass its order id to cancelPendingOrder when
+       * paid for, left or out of time
+       * (docs/architecture/general-admission-holds.md), so pass its order id to cancelPendingOrder when
        * the buyer goes Back. Absent otherwise.
        */
       ticketsHeld?: true;
@@ -1159,7 +1159,7 @@ export interface ConfirmFreeOrderResult {
 }
 
 // ---------------------------------------------------------------------------
-// Waitlist (docs/architecture.md, "Waitlist")
+// Waitlist (docs/architecture/waitlist.md)
 // ---------------------------------------------------------------------------
 
 /**
@@ -1353,7 +1353,7 @@ export interface CustomerOrder {
   transferredTickets?: TransferredTicket[];
   /**
    * Whether this request may send the order's tickets now
-   * (docs/architecture.md, "Ticket transfers"). Only for a `paid` order
+   * (docs/architecture/ticket-transfers.md). Only for a `paid` order
    * while sending is on (NEXT_PUBLIC_TICKET_TRANSFERS); unset otherwise. Offers in progress and sent tickets show whatever it says.
    */
   transfers?: OrderTransfers;
@@ -1727,7 +1727,7 @@ export interface OrderPaymentSummary {
   /**
    * Whether the order's general admission tickets are held for it, as a
    * seated order's seats are, until it's paid for or `expiresAt`
-   * (docs/architecture.md, "General admission holds"). false: they go to
+   * (docs/architecture/general-admission-holds.md). false: they go to
    * whoever pays first (made without a hold, or an admin released the
    * event's holds). Absent: it has none (seats only), or nothing is held
    * on this deploy yet: say nothing about it.
@@ -1984,7 +1984,7 @@ export const EMAIL_OUTBOX_KINDS: readonly EmailOutboxKind[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Messages to ticket holders (docs/architecture.md, "Messages to ticket holders")
+// Messages to ticket holders (docs/architecture/messages-to-ticket-holders.md)
 // ---------------------------------------------------------------------------
 
 /**
@@ -2122,7 +2122,7 @@ export interface EmailOutboxHealthCounts {
 
 /**
  * GET /api/admin/emails/health. Whether the email outbox is being worked
- * (docs/architecture.md, "Payment flow"). Counts and times only: never an
+ * (docs/architecture/payment-flow.md). Counts and times only: never an
  * address, an order or a token.
  */
 export interface EmailOutboxHealth {
@@ -2192,7 +2192,7 @@ export const PAYMENT_EXCEPTION_STATUSES: readonly PaymentExceptionStatus[] = ["o
 
 /**
  * GET /api/admin/payment-exceptions. Something about a payment that needs a
- * person (docs/architecture.md, "Refunds made in Stripe"). Nothing is
+ * person (docs/architecture/refunds-made-in-stripe.md). Nothing is
  * restored or refunded again because of one (an `amount_mismatch` payment's
  * automatic refund is requested as it opens): an admin acts in the Stripe
  * dashboard, then resolves it with a note. The order is shown by its short reference
@@ -2493,7 +2493,7 @@ export interface ProfileRecord {
   avatarThumbUrl?: string;
   /**
    * The member's photos beside the profile photo, oldest first, at most 6
-   * (docs/architecture.md, "Member photos"). Always sent by servers that
+   * (docs/architecture/member-photos.md). Always sent by servers that
    * have them; absent from older servers.
    */
   photos?: MemberPhoto[];
@@ -2671,7 +2671,7 @@ export interface MyExternalGoing {
 
 /**
  * GET/PUT/DELETE /api/events/{eventId}/interested/me: a ticketless "I'm
- * going" on a Sheltüh-ticketed event (docs/architecture.md, "Interested
+ * going" on a Sheltüh-ticketed event (docs/architecture/whos-going.md, "Interested
  * (going without a ticket)"). Counted in GoingSummary.interestedCount only;
  * never on the Who's Going list.
  */
@@ -3148,7 +3148,7 @@ export interface CheckoutBuyerDetails {
 }
 
 // ---------------------------------------------------------------------------
-// Promo codes (docs/architecture.md, "Promo codes"; the prices: lib/promo-codes.ts)
+// Promo codes (docs/architecture/promo-codes.md; the prices: lib/promo-codes.ts)
 // ---------------------------------------------------------------------------
 
 /**
@@ -3293,8 +3293,8 @@ export interface EventOrderRow {
   /** The promo code used, or null. Always sent by the API; optional so older fixtures stay valid. */
   promoCode?: string | null;
   /**
-   * The order's tickets that were sent on and accepted (docs/architecture.md,
-   * "Organiser orders"): one entry per such ticket, naming its current
+   * The order's tickets that were sent on and accepted
+   * (docs/architecture/organiser-orders.md): one entry per such ticket, naming its current
    * holder, in ticket number order. Empty when none was sent; offers not yet
    * accepted are never listed. Always sent by the API; optional so older
    * fixtures stay valid.
@@ -3413,7 +3413,7 @@ export interface AnalyticsQuery {
 }
 
 // ---------------------------------------------------------------------------
-// Organiser dashboard summaries (docs/architecture.md, "Organiser dashboard summaries")
+// Organiser dashboard summaries (docs/architecture/organiser-dashboard-summaries.md)
 // ---------------------------------------------------------------------------
 
 /**
@@ -3590,7 +3590,7 @@ export interface CreateTrackingLinkInput {
 export const MAX_TRACKING_LINKS_PER_EVENT = 20;
 
 // ---------------------------------------------------------------------------
-// Check-in at the door (docs/architecture.md, "Check-in")
+// Check-in at the door (docs/architecture/check-in.md)
 // ---------------------------------------------------------------------------
 
 /**
@@ -3746,7 +3746,7 @@ export interface FollowInput {
  * event count once.
  */
 export interface AccountSummary {
-  /** Their username (docs/architecture.md, "Usernames"), without "@". Absent: none set. */
+  /** Their username (docs/architecture/usernames.md), without "@". Absent: none set. */
   username?: string;
   /**
    * ISO 8601: when the username can next be set or changed, only while that
@@ -3890,13 +3890,13 @@ export interface UnsubscribeFollowResult {
 }
 
 // ---------------------------------------------------------------------------
-// Reserved seating (docs/architecture.md, "Reserved seating")
+// Reserved seating (docs/architecture/reserved-seating.md)
 // ---------------------------------------------------------------------------
 
 /**
  * How long a card checkout can be paid for, from when it starts: 15 minutes
- * (lib/checkout-window.ts, where it's documented). docs/architecture.md,
- * "Checkout pay deadline".
+ * (lib/checkout-window.ts, where it's documented).
+ * docs/architecture/checkout-pay-deadline.md.
  */
 export { CHECKOUT_PAY_MINUTES } from "@/lib/checkout-window";
 
@@ -3958,7 +3958,7 @@ export interface CheckoutSeatsInput {
  *   confirmed (`code: "seats_taken"`): `seats` (their labels) and `eventSlug`.
  */
 /**
- * A checkout's error `code` (POST /events/{eventId}/checkout; docs/architecture.md, "Checkout idempotency"):
+ * A checkout's error `code` (POST /events/{eventId}/checkout; docs/architecture/checkout-idempotency.md):
  * - `checkout_in_progress` (409): the same attempt is still being set up; retry after `retryAfterSeconds`
  *   (also the Retry-After header) with the same Idempotency-Key.
  * - `checkout_expired` (409): this attempt's checkout ended (cancelled, failed or its session expired): start a
@@ -4041,7 +4041,7 @@ export interface AdminSeatMapInput {
 }
 
 // ---------------------------------------------------------------------------
-// Account invites (docs/architecture.md, "Account invites")
+// Account invites (docs/architecture/account-invites.md)
 // ---------------------------------------------------------------------------
 
 /** `organiser`: comes with an organiser, approved when accepted. `member`: an account only. */
@@ -4146,7 +4146,7 @@ export interface AcceptInviteResult {
 }
 
 // ---------------------------------------------------------------------------
-// Organiser links (docs/architecture.md, "Organiser links")
+// Organiser links (docs/architecture/account-invites.md, "Organiser links")
 // ---------------------------------------------------------------------------
 
 /**
@@ -4507,7 +4507,7 @@ export interface PlaceDetails {
 }
 
 // ---------------------------------------------------------------------------
-// Pro plan (docs/architecture.md, "Pro plan")
+// Pro plan (docs/architecture/pro-plan.md)
 // ---------------------------------------------------------------------------
 
 /** GET /api/organisers/me/plan. Everyone is on Free, with nothing available, until something is switched on. */

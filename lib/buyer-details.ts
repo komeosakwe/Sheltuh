@@ -1,6 +1,6 @@
 /**
  * What a buyer's name and email are used for, in the words shown at checkout,
- * on the payment page and to organisers (docs/architecture.md, "Organiser orders").
+ * on the payment page and to organisers (docs/architecture/organiser-orders.md).
  */
 
 /** Said beside the name field and above the payment form. */

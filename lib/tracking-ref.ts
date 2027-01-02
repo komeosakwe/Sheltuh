@@ -1,7 +1,7 @@
 /**
  * The tracking-link code (`?ref=`) someone arrived with, kept for this tab's
  * session so checkout can pass it on later and the sale counts under that
- * link (docs/architecture.md, "Tracking links").
+ * link (docs/architecture/organiser-analytics.md, "Tracking links").
  *
  * Stored in sessionStorage under `TRACKING_REF_KEY` as `{ [eventId]: code }`:
  * one code per event, so a code from one event's link is never sent with

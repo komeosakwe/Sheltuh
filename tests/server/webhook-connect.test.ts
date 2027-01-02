@@ -6,8 +6,8 @@ import { embeddedSession, OPS_ALERT_EMAIL, sessionAmount, stripeWebhookRequest, 
 import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 
-// Connected accounts' own events (docs/architecture.md, "Payment checks and
-// alerts"): account.updated keeps a host's payout status right; nothing else
+// Connected accounts' own events
+// (docs/architecture/payment-checks-and-alerts.md): account.updated keeps a host's payout status right; nothing else
 // from an account changes anything.
 
 const CONNECT_SECRET = "whsec_test_connect_endpoint";

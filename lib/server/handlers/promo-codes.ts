@@ -37,7 +37,7 @@ import { EXTERNAL_CHECKOUT_REFUSED } from "./orders";
 import { requireApprovedOrganiser } from "./organiser-guard";
 
 /**
- * Promo codes (docs/architecture.md, "Promo codes"): the ticket panel's
+ * Promo codes (docs/architecture/promo-codes.md): the ticket panel's
  * lookup, and the host's list, create, edit and delete. Host routes are for
  * approved organisers and their own events only (anyone else's: 404).
  */

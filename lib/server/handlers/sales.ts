@@ -33,7 +33,7 @@ import { BOARD_NOTES, isSalesTeam, LOG_COLUMNS, PERSON_COLUMNS, salesCard, sales
 import { salesMailStatus } from "./sales-mail";
 
 /**
- * The sales tracker (docs/architecture.md, "Sales tracker"): admins only, and
+ * The sales tracker (docs/architecture/sales-tracker.md): admins only, and
  * shared between them. Nothing here emails anyone. Every response is
  * `private, no-store`; people's details are never logged.
  */

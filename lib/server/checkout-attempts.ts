@@ -18,7 +18,7 @@ import { orBeforeTicketHolds, TICKETS_HELD_CODE } from "./ticket-holds";
 import type { CheckoutResult, EventRecord, OrderLineItem, TicketSeat } from "./types";
 
 /**
- * Paid checkout idempotency (free checkouts share the keys and this table: handlers/free-orders.ts; docs/architecture.md, "Checkout idempotency";
+ * Paid checkout idempotency (free checkouts share the keys and this table: handlers/free-orders.ts; docs/architecture/checkout-idempotency.md;
  * supabase/migrations/20261109000400_checkout_attempts.sql).
  *
  * Every paid checkout, general admission or seated, runs as one attempt per
@@ -999,7 +999,7 @@ export async function runPaidCheckout(deps: Deps, checkout: PaidCheckout): Promi
       // (SEAT_HOLD.holdMinutes), and a retry with the same key holds the seats again under a new order. A session
       // or payment intent Stripe may have made for the released order is never shown to anyone (the payment page
       // needs one recorded on a pending order). Its id is unknown here, so it can't be cancelled: it stays unpaid
-      // in Stripe (docs/architecture.md, "Accepted risks (app checkout)"). Were it somehow paid, the webhook
+      // in Stripe (docs/architecture/app-checkout.md, "Accepted risks (app checkout)"). Were it somehow paid, the webhook
       // refunds a session's payment in full (refundPaymentForFailedOrder, orders.ts) and raises
       // manual_refund_required for a payment intent never recorded on its order (handlePaymentIntentEvent).
       const release = checkout.kind === "seated";

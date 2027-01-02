@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 
-/** Which mailboxes the sales tracker won't read (docs/architecture.md, "Sales tracker: Gmail"). */
+/** Which mailboxes the sales tracker won't read (docs/architecture/sales-tracker.md, "Sales tracker: Gmail"). */
 
 afterEach(() => {
   vi.unstubAllEnvs();

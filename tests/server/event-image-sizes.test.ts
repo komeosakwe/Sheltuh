@@ -25,7 +25,7 @@ import { approvedOrganiser, draftEvent, setUpPayouts, signUpAdmin } from "./help
 import { CAMERA_MAKE, CAMERA_SERIAL, orientedJpegWithGps } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
 
-// Event photo sizes (docs/architecture.md, "Event photo sizes"): every upload
+// Event photo sizes (docs/architecture/event-photo-sizes.md): every upload
 // is also stored as WebP copies at EVENT_PHOTO_WIDTHS, served at `&w=` under
 // the photo's own access rule, cached for a day in the browser at the
 // current version, and the photo itself stands in for any copy that's

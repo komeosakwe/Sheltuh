@@ -25,7 +25,7 @@ import { createTestDb } from "./helpers/test-db";
 /**
  * Live edits: PATCH /api/events/{id}/live (lib/server/handlers/live-edit.ts;
  * supabase/migrations/20261219000300_event_live_edit.sql;
- * docs/architecture.md, "Live edits").
+ * docs/architecture/live-edits.md).
  */
 
 let api: TestApi;
