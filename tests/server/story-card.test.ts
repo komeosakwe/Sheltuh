@@ -24,6 +24,7 @@ import { STORY_CARD_MAX_FRESH_SECONDS, storyCardFreshSeconds } from "@/lib/story
 import { SITE_URL, TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, insertOrder, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /**
  * GET /events/{slug}/story-card (lib/server/handlers/story-card.ts; docs/architecture.md, "Story
@@ -162,7 +163,7 @@ describe("GET /events/{slug}/story-card (live)", () => {
     const event = await publishedWithPhoto({ title: "Neon Static" });
     await insertOrder(api, event, "buyer.private@example.com");
     const make = fakeMake();
-    const res = await get(storyCardHandler({ make, now: () => new Date("2027-03-03T01:00:00Z") }), event.slug);
+    const res = await get(storyCardHandler({ make, now: () => new Date(`${SHOW_YEAR}-03-03T01:00:00Z`) }), event.slug);
     expect(res.status).toBe(200);
     expect(make).toHaveBeenCalledTimes(1);
     const drawn = make.mock.calls[0][0];
@@ -197,10 +198,10 @@ describe("GET /events/{slug}/story-card (live)", () => {
   describe("the CDN window (storyCardFreshSeconds)", () => {
     // Melbourne is on AEDT (UTC+11) in March 2027.
     it.each([
-      ["far off: the hour", "2027-03-06T01:00:00Z", "2027-03-10T09:00:00Z", "2027-03-10T12:00:00Z", 3600],
-      ["starting in 10 minutes: until the start (Today becomes On now)", "2027-03-06T01:00:00Z", "2027-03-06T01:10:00Z", "2027-03-06T04:00:00Z", 600],
-      ["on now, ending in 20 minutes: until the end", "2027-03-06T01:00:00Z", "2027-03-05T23:00:00Z", "2027-03-06T01:20:00Z", 1200],
-      ["at 11:30 pm local: until midnight (In 4 days becomes In 3 days)", "2027-03-06T12:30:00Z", "2027-03-10T09:00:00Z", "2027-03-10T12:00:00Z", 1800],
+      ["far off: the hour", `${SHOW_YEAR}-03-06T01:00:00Z`, `${SHOW_YEAR}-03-10T09:00:00Z`, `${SHOW_YEAR}-03-10T12:00:00Z`, 3600],
+      ["starting in 10 minutes: until the start (Today becomes On now)", `${SHOW_YEAR}-03-06T01:00:00Z`, `${SHOW_YEAR}-03-06T01:10:00Z`, `${SHOW_YEAR}-03-06T04:00:00Z`, 600],
+      ["on now, ending in 20 minutes: until the end", `${SHOW_YEAR}-03-06T01:00:00Z`, `${SHOW_YEAR}-03-05T23:00:00Z`, `${SHOW_YEAR}-03-06T01:20:00Z`, 1200],
+      ["at 11:30 pm local: until midnight (In 4 days becomes In 3 days)", `${SHOW_YEAR}-03-06T12:30:00Z`, `${SHOW_YEAR}-03-10T09:00:00Z`, `${SHOW_YEAR}-03-10T12:00:00Z`, 1800],
     ])("%s", async (_name, now, startsAt, endsAt, expected) => {
       const event = await publishedEvent(api, organiser, admin);
       await setTimes(event.eventId, startsAt, endsAt);
@@ -212,17 +213,17 @@ describe("GET /events/{slug}/story-card (live)", () => {
 
     it("uses midnight in the event's own zone (Perth), not Melbourne's", async () => {
       const event = await publishedEvent(api, organiser, admin, { suburb: "Northbridge", state: "WA", timeZone: "Australia/Perth", venueName: "The Bird" });
-      await setTimes(event.eventId, "2027-03-10T12:00:00Z", "2027-03-10T15:00:00Z");
+      await setTimes(event.eventId, `${SHOW_YEAR}-03-10T12:00:00Z`, `${SHOW_YEAR}-03-10T15:00:00Z`);
       // 23:40 in Perth (UTC+8), 02:40 the next day in Melbourne: Perth's midnight is 20 minutes away.
-      const res = await get(storyCardHandler({ make: fakeMake(), now: () => new Date("2027-03-06T15:40:00Z") }), event.slug);
+      const res = await get(storyCardHandler({ make: fakeMake(), now: () => new Date(`${SHOW_YEAR}-03-06T15:40:00Z`) }), event.slug);
       expect(res.status).toBe(200);
       expect(sMaxAge(res)).toBe(1200);
     });
 
     it("takes the time spent drawing off the window, so a card drawn across a tag change isn't kept past it", async () => {
       const event = await publishedEvent(api, organiser, admin);
-      await setTimes(event.eventId, "2027-03-06T01:10:00Z", "2027-03-06T04:00:00Z");
-      let at = Date.parse("2027-03-06T01:00:00Z");
+      await setTimes(event.eventId, `${SHOW_YEAR}-03-06T01:10:00Z`, `${SHOW_YEAR}-03-06T04:00:00Z`);
+      let at = Date.parse(`${SHOW_YEAR}-03-06T01:00:00Z`);
       const make = vi.fn(async () => {
         at += 599_500; // the drawing ends half a second before the start
         return Buffer.from("x");
@@ -236,7 +237,7 @@ describe("GET /events/{slug}/story-card (live)", () => {
     it("answers a matching If-None-Match with a 304 and the same headers, drawing nothing and reading no photo", async () => {
       const event = await publishedWithPhoto();
       const make = fakeMake();
-      const handler = storyCardHandler({ make, now: () => new Date("2027-03-03T01:00:00Z") });
+      const handler = storyCardHandler({ make, now: () => new Date(`${SHOW_YEAR}-03-03T01:00:00Z`) });
       const first = await get(handler, event.slug, { headers: { "x-forwarded-for": IP } });
       const etag = first.headers.get("etag") ?? "";
       expect(make).toHaveBeenCalledTimes(1);
@@ -264,7 +265,7 @@ describe("GET /events/{slug}/story-card (live)", () => {
 
     it("gets a new ETag when the title, place, photo, focus, day or format changes, and keeps it otherwise", async () => {
       const event = await publishedWithPhoto();
-      let now = new Date("2027-03-03T01:00:00Z");
+      let now = new Date(`${SHOW_YEAR}-03-03T01:00:00Z`);
       const handler = storyCardHandler({ make: fakeMake(), now: () => now });
       const etag = async (query = "?format=story") => (await get(handler, event.slug, { query })).headers.get("etag");
       const seen = new Set<string | null>();
@@ -290,7 +291,7 @@ describe("GET /events/{slug}/story-card (live)", () => {
         event.eventId,
       ]);
       await changed();
-      now = new Date("2027-03-04T01:00:00Z"); // In 3 days → In 2 days
+      now = new Date(`${SHOW_YEAR}-03-04T01:00:00Z`); // In 3 days → In 2 days
       await changed();
       expect(seen.has(await etag("?format=square"))).toBe(false);
     });
@@ -483,7 +484,7 @@ describe("GET /events/{slug}/story-card (live)", () => {
   it("reads no token or cookie: a signed-in caller gets the same answer as anyone", async () => {
     const event = await publishedWithPhoto();
     const make = fakeMake();
-    const handler = storyCardHandler({ make, now: () => new Date("2027-03-03T01:00:00Z") });
+    const handler = storyCardHandler({ make, now: () => new Date(`${SHOW_YEAR}-03-03T01:00:00Z`) });
     const responses: Response[] = [];
     const callers: Record<string, string>[] = [
       {},

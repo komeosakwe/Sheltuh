@@ -36,6 +36,7 @@ import {
 } from "./helpers/fixtures";
 import { testPng } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /**
  * External ticketing (docs/architecture.md, "External ticketing";
@@ -110,8 +111,8 @@ describe("database constraints", () => {
       venue_name: "V",
       venue_address: "A",
       suburb: "S",
-      starts_at: "2027-03-06T09:00:00Z",
-      ends_at: "2027-03-06T12:00:00Z",
+      starts_at: `${SHOW_YEAR}-03-06T09:00:00Z`,
+      ends_at: `${SHOW_YEAR}-03-06T12:00:00Z`,
       ...columns,
     };
     const keys = Object.keys(base);

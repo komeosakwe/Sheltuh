@@ -8,6 +8,7 @@ import { currentStep, showStep } from "./test-utils/editorSteps";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
 import { fillListingFields, LISTING_READY } from "./test-utils/listingReady";
+import { SHOW_YEAR } from "./test-utils/show-year";
 
 /**
  * The event editor's steps (docs/design/event-editor.md §5): one form shown in three views, a grouped error
@@ -73,8 +74,8 @@ const EVENT: EventRecord = {
   venueName: "The Tote",
   venueAddress: "71 Johnston St",
   suburb: "Collingwood",
-  startsAt: "2027-03-06T09:00:00.000Z",
-  endsAt: "2027-03-06T12:30:00.000Z",
+  startsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
+  endsAt: `${SHOW_YEAR}-03-06T12:30:00.000Z`,
   organiserName: "Static Collective",
   location: CONFIRMED_PIN_LOCATION,
   ticketTypes: [{ id: "ga", name: "General admission", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 }],
@@ -299,9 +300,9 @@ describe("Before you publish (Check it)", () => {
     fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Fitzroy" } });
     fireEvent.click(await screen.findByRole("button", { name: "Drag to" }));
     fireEvent.click(screen.getByRole("button", { name: "This is the right spot" }));
-    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: `${SHOW_YEAR}-03-06` } });
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: `${SHOW_YEAR}-03-06` } });
     fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General Admission" } });
     showStep(3);
@@ -329,9 +330,9 @@ describe("Before you publish (Check it)", () => {
     fireEvent.change(screen.getByLabelText("Suburb"), { target: { value: "Fitzroy" } });
     fireEvent.click(await screen.findByRole("button", { name: "Drag to" }));
     fireEvent.click(screen.getByRole("button", { name: "This is the right spot" }));
-    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Starts · date"), { target: { value: `${SHOW_YEAR}-03-06` } });
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "20:00" } });
-    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: "2027-03-06" } });
+    fireEvent.change(screen.getByLabelText("Ends · date"), { target: { value: `${SHOW_YEAR}-03-06` } });
     fireEvent.change(screen.getByLabelText("End time"), { target: { value: "23:30" } });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "General Admission" } });
     showStep(3);
@@ -584,8 +585,8 @@ describe("draftErrors (what a save checks, shared with the step markers and the 
     venueName: "V",
     venueAddress: "A",
     place: { kind: "found", place: { name: "Fitzroy", state: "VIC", timeZone: "Australia/Melbourne" } },
-    start: { date: "2027-01-01", time: "10:00" },
-    end: { date: "2027-01-01", time: "12:00" },
+    start: { date: `${SHOW_YEAR}-01-01`, time: "10:00" },
+    end: { date: `${SHOW_YEAR}-01-01`, time: "12:00" },
     organiserMissing: false,
     isAdmin: false,
     platformManaged: false,
@@ -609,7 +610,7 @@ describe("draftErrors (what a save checks, shared with the step markers and the 
       venueAddress: "",
       place: { kind: "empty" },
       start: { date: "", time: "" },
-      end: { date: "2027-01-01", time: "" },
+      end: { date: `${SHOW_YEAR}-01-01`, time: "" },
       organiserMissing: true,
       ticketTypes: [
         { id: "a", name: "", priceCents: 50, feePolicy: "buyer-pays", quantityAvailable: 0 },
@@ -645,7 +646,7 @@ describe("draftErrors (what a save checks, shared with the step markers and the 
       expect(draftErrors({ ...OK, lastEntry: at(time) })).toEqual({ lastEntry: "Last entry must be between the start and the end." });
     }
     // Overnight: 1:00 is the next day, inside 22:00 to 03:00.
-    const overnight = { ...OK, start: { date: "2027-01-01", time: "22:00" }, end: { date: "2027-01-02", time: "03:00" } };
+    const overnight = { ...OK, start: { date: `${SHOW_YEAR}-01-01`, time: "22:00" }, end: { date: `${SHOW_YEAR}-01-02`, time: "03:00" } };
     expect(draftErrors({ ...overnight, lastEntry: at("01:00") })).toEqual({});
     // No start yet: only the start's own error.
     expect(draftErrors({ ...OK, start: { date: "", time: "" }, lastEntry: at("11:00") })).toEqual({ start: "Enter a start date and time." });
@@ -654,10 +655,10 @@ describe("draftErrors (what a save checks, shared with the step markers and the 
   it("last entry: a partly typed time or a festival's missing date is an error, never dropped", () => {
     expect(draftErrors({ ...OK, lastEntry: { date: "", time: "", timePartial: true } })).toEqual({ lastEntry: "Enter a full time, or clear it." });
     // 1 Jan 10:00 to 3 Jan 12:00: a date is asked for, and taken as typed.
-    const festival = { ...OK, end: { date: "2027-01-03", time: "12:00" } };
+    const festival = { ...OK, end: { date: `${SHOW_YEAR}-01-03`, time: "12:00" } };
     expect(draftErrors({ ...festival, lastEntry: { date: "", time: "21:00" } })).toEqual({ lastEntry: "Enter a full date, or clear it." });
-    expect(draftErrors({ ...festival, lastEntry: { date: "2027-01-02", time: "21:00" } })).toEqual({});
-    expect(draftErrors({ ...festival, lastEntry: { date: "2027-01-03", time: "21:00" } })).toEqual({
+    expect(draftErrors({ ...festival, lastEntry: { date: `${SHOW_YEAR}-01-02`, time: "21:00" } })).toEqual({});
+    expect(draftErrors({ ...festival, lastEntry: { date: `${SHOW_YEAR}-01-03`, time: "21:00" } })).toEqual({
       lastEntry: "Last entry must be between the start and the end.",
     });
   });

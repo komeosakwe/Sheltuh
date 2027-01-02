@@ -12,6 +12,7 @@ import { ticketQrMatrix } from "@/lib/ticket-qr";
 import { embeddedSession, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 // The buyer's side of a ticket: issuance (paid and free, one ticket and
 // several), the ticket page's payload (GET /api/orders/by-session/{id}: event
@@ -198,8 +199,8 @@ describe("the ticket page (GET /api/orders/by-session/{id})", () => {
       status: "paid",
       eventTitle: "Neon Static",
       eventListed: true,
-      eventStartsAt: "2027-03-06T09:00:00.000Z",
-      eventEndsAt: "2027-03-06T12:30:00.000Z",
+      eventStartsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
+      eventEndsAt: `${SHOW_YEAR}-03-06T12:30:00.000Z`,
       venueName: "The Tote",
       suburb: "Collingwood",
     });
@@ -231,12 +232,12 @@ describe("the ticket page (GET /api/orders/by-session/{id})", () => {
   it("shows the event's current details if the organiser changed them after the order", async () => {
     const { orderId } = await paidOrder([{ ticketTypeId: "ga", quantity: 1 }]);
     await api.db.query(
-      `update public.events set venue_name = 'The Corner', suburb = 'Richmond', starts_at = '2027-03-07T09:00:00Z', ends_at = '2027-03-07T12:00:00Z' where id = $1`,
+      `update public.events set venue_name = 'The Corner', suburb = 'Richmond', starts_at = '${SHOW_YEAR}-03-07T09:00:00Z', ends_at = '${SHOW_YEAR}-03-07T12:00:00Z' where id = $1`,
       [event.eventId],
     );
     expect(await page(orderId)).toMatchObject({
-      eventStartsAt: "2027-03-07T09:00:00.000Z",
-      eventEndsAt: "2027-03-07T12:00:00.000Z",
+      eventStartsAt: `${SHOW_YEAR}-03-07T09:00:00.000Z`,
+      eventEndsAt: `${SHOW_YEAR}-03-07T12:00:00.000Z`,
       venueName: "The Corner",
       suburb: "Richmond",
     });
@@ -251,7 +252,7 @@ describe("the ticket page (GET /api/orders/by-session/{id})", () => {
       expect(body).toMatchObject({ status: "paid", eventTitle: "Neon Static", eventListed: false });
       for (const key of details) expect(body).not.toHaveProperty(key);
       expect((body.tickets as Ticket[]).map((t) => t.ticketCode)).toEqual(codes);
-      expect(JSON.stringify(body)).not.toMatch(/The Tote|Collingwood|2027-03-06/);
+      expect(JSON.stringify(body)).not.toMatch(new RegExp(`The Tote|Collingwood|${SHOW_YEAR}-03-06`));
     };
 
     // Unpublished by an admin (back to draft).

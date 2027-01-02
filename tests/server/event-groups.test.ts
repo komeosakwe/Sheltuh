@@ -9,6 +9,7 @@ import type { PublicEvent } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /** Dates of the same event (docs/architecture.md, "Dates of the same event"): `group` on the public reads. */
 
@@ -34,8 +35,8 @@ const FREE = [{ id: "ga", name: "GA", priceCents: 0, feePolicy: "buyer-pays", qu
 /** `day` of March 2027. */
 const on = (day: number, extra: Record<string, unknown> = {}) => ({
   title: "JME",
-  start: { date: `2027-03-${String(day).padStart(2, "0")}`, time: "20:00" },
-  end: { date: `2027-03-${String(day).padStart(2, "0")}`, time: "23:00" },
+  start: { date: `${SHOW_YEAR}-03-${String(day).padStart(2, "0")}`, time: "20:00" },
+  end: { date: `${SHOW_YEAR}-03-${String(day).padStart(2, "0")}`, time: "23:00" },
   ticketTypes: FREE,
   ...extra,
 });
@@ -123,7 +124,7 @@ describe("what the public sees", () => {
     // A filter that leaves one date: that one is the card, still saying it has others.
     const filtered = await feed({ category: "theatre" });
     expect(filtered.map((e) => [e.eventId, e.group])).toEqual([[dates[2].eventId, { id, moreDates: 2 }]]);
-    expect(onePerGroup(seen.map(adaptPublicEvent), new Date("2027-01-01")).map((e) => e.id)).toEqual([dates[0].eventId]);
+    expect(onePerGroup(seen.map(adaptPublicEvent), new Date(`${SHOW_YEAR}-01-01`)).map((e) => e.id)).toEqual([dates[0].eventId]);
   });
 
   it("an event with no other date keeps its payload, and two organisers' events never meet", async () => {

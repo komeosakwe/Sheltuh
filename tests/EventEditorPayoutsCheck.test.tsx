@@ -11,6 +11,7 @@ import { showStep } from "./test-utils/editorSteps";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
 import { LISTING_READY } from "./test-utils/listingReady";
+import { SHOW_YEAR } from "./test-utils/show-year";
 
 // Payouts set up in another tab while the editor is open here: the page reads the organiser again (the real
 // useOrganiser and the real editor), and what's typed is never lost, whatever the answer.
@@ -71,8 +72,8 @@ const EVENT: EventRecord = {
   venueAddress: "71 Johnston St",
   suburb: "Collingwood",
   location: CONFIRMED_PIN_LOCATION,
-  startsAt: "2027-03-06T09:00:00.000Z",
-  endsAt: "2027-03-06T12:30:00.000Z",
+  startsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
+  endsAt: `${SHOW_YEAR}-03-06T12:30:00.000Z`,
   organiserName: "Static Collective",
   ticketTypes: [{ id: "ga", name: "General admission", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 }],
   status: "draft",

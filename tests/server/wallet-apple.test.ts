@@ -25,6 +25,7 @@ import {
   TEST_TEAM_ID,
   verifyDetachedSignature,
 } from "./helpers/wallet";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 // "Add to Apple Wallet" (lib/server/wallet/apple.ts, config.ts): the
 // configuration's rules, and the .pkpass, signed with a test certificate
@@ -228,7 +229,7 @@ describe("the .pkpass", () => {
       backgroundColor: "rgb(255, 255, 255)",
       foregroundColor: "rgb(0, 0, 0)",
       labelColor: "rgb(0, 0, 0)",
-      relevantDate: "2027-03-06T20:00:00+11:00",
+      relevantDate: `${SHOW_YEAR}-03-06T20:00:00+11:00`,
       barcodes: [{ format: "PKBarcodeFormatQR", message: "SH1:7KQM-2HXD", messageEncoding: "iso-8859-1", altText: "7KQM-2HXD" }],
     });
     expect(pass.barcodes[0].message).toBe(ticketQrPayload(ticket.code));
@@ -258,7 +259,7 @@ describe("the .pkpass", () => {
     expect(back).toMatchObject({
       title: "Neon Static",
       // The year is here: the front's date has none.
-      when: "Sat 6 Mar 2027, 8:00 pm – 11:30 pm AEDT",
+      when: `Sat 6 Mar ${SHOW_YEAR}, 8:00 pm – 11:30 pm AEDT`,
       where: "The Tote, 71 Johnston St, Collingwood",
       "backup-code": "7KQM-2HXD",
       order: "#7C1F2E0A",
@@ -302,9 +303,9 @@ describe("the .pkpass", () => {
     const time = (overrides: Parameters<typeof sampleTicket>[0]) =>
       applePassJson(config, sampleTicket(overrides)).eventTicket.secondaryFields.find((f) => f.key === "time")?.value;
     expect(time({ endsAt: undefined })).toBe("8 pm");
-    expect(time({ endsAt: "2027-03-06T15:00:00.000Z" })).toBe("8 pm–2 am");
+    expect(time({ endsAt: `${SHOW_YEAR}-03-06T15:00:00.000Z` })).toBe("8 pm–2 am");
     // Another zone's own clock (Perth, 8 pm there).
-    expect(time({ startsAt: "2027-03-06T12:00:00.000Z", endsAt: "2027-03-06T15:30:00.000Z", timeZone: "Australia/Perth" })).toBe("8–11:30 pm");
+    expect(time({ startsAt: `${SHOW_YEAR}-03-06T12:00:00.000Z`, endsAt: `${SHOW_YEAR}-03-06T15:30:00.000Z`, timeZone: "Australia/Perth" })).toBe("8–11:30 pm");
 
     // Without a venue name the ticket stands alone, at the left. The number keeps its own row: the
     // ticket type's name is never cut short to make room for it.

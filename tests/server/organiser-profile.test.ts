@@ -9,6 +9,7 @@ import { PROFILE_PAST_EVENT_LIMIT } from "@/lib/organiser-profile";
 import { TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent, publishedEvent, removeOrganiserLogo, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 let api: TestApi;
 let reset: () => Promise<void>;
@@ -512,13 +513,13 @@ describe("GET /organisers/{organiserId}/profile", () => {
     const organiser = await approvedOrganiser(api, admin);
     const later = await publishedEvent(api, organiser, admin, {
       title: "Later",
-      start: { date: "2027-05-01", time: "20:00" },
-      end: { date: "2027-05-01", time: "23:00" },
+      start: { date: `${SHOW_YEAR}-05-01`, time: "20:00" },
+      end: { date: `${SHOW_YEAR}-05-01`, time: "23:00" },
     });
     const sooner = await publishedEvent(api, organiser, admin, {
       title: "Sooner",
-      start: { date: "2027-04-01", time: "20:00" },
-      end: { date: "2027-04-01", time: "23:00" },
+      start: { date: `${SHOW_YEAR}-04-01`, time: "20:00" },
+      end: { date: `${SHOW_YEAR}-04-01`, time: "23:00" },
     });
     const lastWeek = await publishedEvent(api, organiser, admin, { title: "Last week" });
     const lastMonth = await publishedEvent(api, organiser, admin, { title: "Last month" });

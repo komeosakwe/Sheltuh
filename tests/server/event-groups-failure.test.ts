@@ -9,6 +9,7 @@ import type { PublicEvent } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
 import { approvedOrganiser, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /**
  * Grouping dates of the same event is optional (docs/architecture.md, "Dates of the same event"): when its own query
@@ -51,8 +52,8 @@ beforeEach(async () => {
     events.push(
       await publishedEvent(api, organiser, admin, {
         title: "JME",
-        start: { date: `2027-03-${day}`, time: "20:00" },
-        end: { date: `2027-03-${day}`, time: "23:00" },
+        start: { date: `${SHOW_YEAR}-03-${day}`, time: "20:00" },
+        end: { date: `${SHOW_YEAR}-03-${day}`, time: "23:00" },
         ticketTypes: [{ id: "ga", name: "GA", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 10 }],
       }),
     );

@@ -14,6 +14,7 @@ import { embeddedSession, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi
 import { approvedOrganiser, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 import { appleWalletEnv, decodeJwt, googleWalletEnv, readZip, verifyDetachedSignature } from "./helpers/wallet";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 // The wallet pass routes (lib/server/handlers/wallet.ts):
 // GET /api/orders/by-session/{id}/wallet/google?ticket={n} and …/apple, by the
@@ -130,7 +131,7 @@ describe("Add to Google Wallet (GET …/wallet/google?ticket={n})", () => {
       expect(cls.eventName.defaultValue.value).toBe("Neon Static");
       // The street address the ticket email shows (the page's response leaves it out).
       expect(cls.venue.address.defaultValue.value).toBe("71 Johnston St, Collingwood");
-      expect(cls.dateTime).toEqual({ start: "2027-03-06T20:00:00+11:00", end: "2027-03-06T23:30:00+11:00" });
+      expect(cls.dateTime).toEqual({ start: `${SHOW_YEAR}-03-06T20:00:00+11:00`, end: `${SHOW_YEAR}-03-06T23:30:00+11:00` });
       expect(object.barcode).toEqual({ type: "QR_CODE", value: ticketQrPayload(t.ticketCode), alternateText: t.ticketCode });
       expect(object.ticketNumber).toBe(`${i + 1} of 2`);
       // Nothing about the buyer, and not the order id.

@@ -21,6 +21,7 @@ import type { EventRecord } from "@/lib/server/types";
 import { SITE_URL, TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, publishedEvent, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 // Following organisers, "events hosted" and new-event emails:
 // docs/architecture.md, "Following organisers";
@@ -266,8 +267,8 @@ describe("GET /me/following and /me/following/events", () => {
     await follow(m.token);
     const later = await publishedEvent(api, organiser, admin, {
       title: "Later",
-      start: { date: "2027-06-01", time: "20:00" },
-      end: { date: "2027-06-01", time: "23:00" },
+      start: { date: `${SHOW_YEAR}-06-01`, time: "20:00" },
+      end: { date: `${SHOW_YEAR}-06-01`, time: "23:00" },
     });
     const sooner = await publishedEvent(api, organiser, admin, { title: "Sooner" });
     const ended = await publishedEvent(api, organiser, admin, { title: "Ended" });

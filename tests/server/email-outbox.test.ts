@@ -26,6 +26,7 @@ import { EVENT_UNLISTED_TEXT, TICKET_EMAIL_ACL_STATEMENT } from "@/lib/server/ti
 import { CRON_SECRET, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 let api: TestApi;
 let reset: () => Promise<void>;
@@ -115,7 +116,7 @@ async function makeDue() {
 function expectUnlisted(email: { text: string; html: string }) {
   expect(email.text).toContain(EVENT_UNLISTED_TEXT);
   for (const body of [email.text, email.html]) {
-    for (const detail of ["The Tote", "71 Johnston St", "8:00 pm", "March 2027"]) expect(body).not.toContain(detail);
+    for (const detail of ["The Tote", "71 Johnston St", "8:00 pm", `March ${SHOW_YEAR}`]) expect(body).not.toContain(detail);
   }
 }
 
@@ -341,7 +342,7 @@ describe("queueing", () => {
     // Dated from the event's start (Sat 6 Mar 2027, 8:00 pm): until 10 days before, then closed. The year is shown only
     // when the date isn't in the current year.
     const line = refundTermsLine("days_before", 10, eventStartsAt);
-    expect(line).toMatch(/^Refunds available until Wed 24 Feb( 2027)?, 8:00 pm \(10 days before the event\)\.$|has closed/);
+    expect(line).toMatch(new RegExp(`^Refunds available until Wed 24 Feb( ${SHOW_YEAR})?, 8:00 pm \\(10 days before the event\\)\\.$|has closed`));
     expect(text).toContain(`${line} ${TICKET_EMAIL_ACL_STATEMENT}`);
   });
 

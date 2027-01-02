@@ -7,6 +7,7 @@ import { orderAccessToken } from "@/lib/server/order-access";
 import { expectSessionPaymentOptions, sessionAmount, stripeWebhookRequest, TestApi, WEBHOOK_SECRET } from "./helpers/api";
 import { approvedOrganiser, disablePayouts, enablePayouts, eventInput, lapseTicketHolds, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 let api: TestApi;
 let reset: () => Promise<void>;
@@ -600,8 +601,8 @@ describe("guest order lookup (GET /api/orders/by-session/{orderId})", () => {
       eventSlug: event.slug,
       // The event's public details, for the tickets (8:00 pm – 11:30 pm AEDT), while it's published.
       eventListed: true,
-      eventStartsAt: "2027-03-06T09:00:00.000Z",
-      eventEndsAt: "2027-03-06T12:30:00.000Z",
+      eventStartsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
+      eventEndsAt: `${SHOW_YEAR}-03-06T12:30:00.000Z`,
       // The zone the times are shown in, and the state for its label: sent with them.
       eventTimeZone: "Australia/Melbourne",
       eventState: "VIC",

@@ -43,6 +43,7 @@ import {
 } from "./helpers/fixtures";
 import { testPng } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /** Demo or live, as the pages decide it (lib/api/client's isApiConfigured), and the live pages' deps. */
 const mode = vi.hoisted(() => ({ configured: true, deps: undefined as Deps | undefined }));
@@ -113,7 +114,7 @@ describe("live event metadata (generateMetadata on /events/[slug])", () => {
     await setLiveDescription(api, event.eventId, "Four bands,\n\none warehouse.   Bring earplugs.");
     const url = `${SITE_URL}/events/${event.slug}`;
     // Sat 6 Mar 2027, 8 pm in Melbourne (AEDT).
-    const description = "Sat 6 Mar 2027, 8:00 pm · The Tote, Collingwood, VIC. Four bands, one warehouse. Bring earplugs.";
+    const description = `Sat 6 Mar ${SHOW_YEAR}, 8:00 pm · The Tote, Collingwood, VIC. Four bands, one warehouse. Bring earplugs.`;
 
     expect(await eventMeta(event.slug)).toEqual({
       title: "Neon Static — Sheltüh",
@@ -177,7 +178,7 @@ describe("live event metadata (generateMetadata on /events/[slug])", () => {
     const event = await publishedEvent(api, organiser, admin, { description: long });
     const { description } = await eventMeta(event.slug);
     expect(description!.length).toBeLessThanOrEqual(155);
-    expect(description).toMatch(/^Sat 6 Mar 2027, 8:00 pm · The Tote, Collingwood, VIC\. Loud guitars/);
+    expect(description).toMatch(new RegExp(`^Sat 6 Mar ${SHOW_YEAR}, 8:00 pm · The Tote, Collingwood, VIC\\. Loud guitars`));
     expect(description).toMatch(/[a-z]…$/);
   });
 
@@ -229,8 +230,8 @@ describe("live event metadata (generateMetadata on /events/[slug])", () => {
       suburb: "Perth",
       state: "WA",
       timeZone: "Australia/Perth",
-      start: { date: "2027-02-13", time: "20:00" },
-      end: { date: "2027-02-13", time: "23:00" },
+      start: { date: `${SHOW_YEAR}-02-13`, time: "20:00" },
+      end: { date: `${SHOW_YEAR}-02-13`, time: "23:00" },
     });
     await draftEvent(api, organiser, { title: "Only A Draft" });
     const alone = await publishedEvent(api, organiser, admin, { title: "Only A Draft Twin" });
@@ -260,7 +261,7 @@ describe("live event metadata (generateMetadata on /events/[slug])", () => {
       suburb: "Collingwood",
       timeZone: "Australia/Melbourne",
       state: "VIC",
-      startsAt: "2027-03-06T09:00:00.000Z",
+      startsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
     });
     await api.call(adminUnpublishEvent, { token: admin.token, params: { eventId: event.eventId }, method: "POST" });
     expect(await findPublicEventShare(api.db, event.slug)).toBeNull();

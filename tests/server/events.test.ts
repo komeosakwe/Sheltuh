@@ -16,6 +16,7 @@ import { applyAsOrganiser } from "@/lib/server/handlers/organisers";
 import { TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent, eventInput, setUpPayouts, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 let api: TestApi;
 let reset: () => Promise<void>;
@@ -63,7 +64,7 @@ describe("event drafts", () => {
       status: "draft",
       moderationLog: [],
       // 8pm Melbourne daylight time (UTC+11) on 6 March.
-      startsAt: "2027-03-06T09:00:00.000Z",
+      startsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
     });
     expect(res.body.ticketTypes).toEqual([
       { id: "vip", name: "VIP", priceCents: 8000, feePolicy: "organiser-absorbs", quantityAvailable: 5 },
@@ -78,8 +79,8 @@ describe("event drafts", () => {
     expect(slugs.slice(0, 4)).toEqual([
       "neon-static",
       "neon-static-collingwood",
-      "neon-static-6-mar-2027",
-      "neon-static-collingwood-6-mar-2027",
+      `neon-static-6-mar-${SHOW_YEAR}`,
+      `neon-static-collingwood-6-mar-${SHOW_YEAR}`,
     ]);
     expect(slugs[4]).toMatch(/^neon-static-[0-9a-f]{6}$/);
   });
@@ -87,7 +88,7 @@ describe("event drafts", () => {
   it("rejects invalid input with field errors", async () => {
     const res = await api.call(createEventDraft, {
       token: organiser.token,
-      body: eventInput({ title: "", end: { date: "2027-03-06", time: "19:00" }, ticketTypes: [] }),
+      body: eventInput({ title: "", end: { date: `${SHOW_YEAR}-03-06`, time: "19:00" }, ticketTypes: [] }),
     });
     expect(res.status).toBe(400);
     expect(Object.keys(res.body.fieldErrors).sort()).toEqual(["end", "ticketTypes", "title"]);

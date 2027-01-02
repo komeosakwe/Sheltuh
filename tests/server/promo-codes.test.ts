@@ -24,6 +24,7 @@ import { embeddedSession, OPS_ALERT_EMAIL, sessionAmount, stripeWebhookRequest, 
 import { approvedOrganiser, draftEvent, enablePayouts, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { seatedEvent } from "./helpers/seating";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 // Promo codes (docs/architecture.md, "Promo codes"; lib/server/promo-codes.ts,
 // lib/server/handlers/promo-codes.ts, supabase/migrations/20261228000000_promo_codes.sql).
@@ -276,14 +277,14 @@ describe("making a code", () => {
       percentOff: null,
       ticketTypeIds: ["ga", "vip", "ga"],
       maxUses: 50,
-      endsOn: "2027-03-01",
+      endsOn: `${SHOW_YEAR}-03-01`,
     });
     expect(second).toMatchObject({
       percentOff: null,
       amountOffCents: 1000,
       ticketTypeIds: ["ga", "vip"],
       maxUses: 50,
-      endsOn: "2027-03-01",
+      endsOn: `${SHOW_YEAR}-03-01`,
     });
     expect(await list()).toEqual([second, res.body]);
   });
@@ -307,7 +308,7 @@ describe("making a code", () => {
     ["a free ticket", { ticketTypeIds: ["rsvp"] }, "ticketTypeIds"],
     ["a limit of 0", { maxUses: 0 }, "maxUses"],
     ["a limit past the most", { maxUses: 100_001 }, "maxUses"],
-    ["a date that doesn't exist", { endsOn: "2027-02-30" }, "endsOn"],
+    ["a date that doesn't exist", { endsOn: `${SHOW_YEAR}-02-30` }, "endsOn"],
     ["a date in the past", { endsOn: "2020-01-01" }, "endsOn"],
     ["a group ticket made free", { percentOff: 100, ticketTypeIds: ["crew"] }, "percentOff"],
   ])("400 for %s", async (_name, change, field) => {
@@ -353,7 +354,7 @@ describe("making a code", () => {
 
 describe("changing and deleting a code", () => {
   it("on/off, limit and last day; a field left out is unchanged, null clears it; nothing else changes", async () => {
-    const code = await made({ code: "EARLY20", percentOff: 20, maxUses: 5, endsOn: "2027-03-01" });
+    const code = await made({ code: "EARLY20", percentOff: 20, maxUses: 5, endsOn: `${SHOW_YEAR}-03-01` });
     expect((await patch(code.promoCodeId, { active: false })).body).toEqual({ ...code, status: "off" });
     expect((await patch(code.promoCodeId, { maxUses: 9 })).body).toEqual({ ...code, status: "off", maxUses: 9 });
     expect((await patch(code.promoCodeId, { active: true, maxUses: null, endsOn: null })).body).toEqual({
@@ -413,7 +414,7 @@ describe("a code's numbers and status", () => {
   });
 
   it("the last day ends at midnight in the event's own zone", async () => {
-    const { promoCodeId } = await made({ code: "EARLY20", percentOff: 20, endsOn: "2027-01-10" });
+    const { promoCodeId } = await made({ code: "EARLY20", percentOff: 20, endsOn: `${SHOW_YEAR}-01-10` });
     const at = async (zone: string, instant: string) => {
       await api.db.query(`update public.events set time_zone = $2, state = $3 where id = $1`, [
         event.eventId,
@@ -427,10 +428,10 @@ describe("a code's numbers and status", () => {
       return row.state;
     };
     // Melbourne is UTC+11 in January, Perth UTC+8.
-    expect(await at("Australia/Melbourne", "2027-01-10T12:59:59Z")).toBe("active");
-    expect(await at("Australia/Melbourne", "2027-01-10T13:00:00Z")).toBe("ended");
-    expect(await at("Australia/Perth", "2027-01-10T15:59:59Z")).toBe("active");
-    expect(await at("Australia/Perth", "2027-01-10T16:00:00Z")).toBe("ended");
+    expect(await at("Australia/Melbourne", `${SHOW_YEAR}-01-10T12:59:59Z`)).toBe("active");
+    expect(await at("Australia/Melbourne", `${SHOW_YEAR}-01-10T13:00:00Z`)).toBe("ended");
+    expect(await at("Australia/Perth", `${SHOW_YEAR}-01-10T15:59:59Z`)).toBe("active");
+    expect(await at("Australia/Perth", `${SHOW_YEAR}-01-10T16:00:00Z`)).toBe("ended");
   });
 
   it("off before ended before used up", async () => {
@@ -477,7 +478,7 @@ describe("looking a code up", () => {
     await made({ code: "ELSEWHERE", percentOff: 20 }, other.eventId);
     const off = await made({ code: "OFF", percentOff: 20 });
     await patch(off.promoCodeId, { active: false });
-    await made({ code: "ENDED", percentOff: 20, endsOn: "2027-01-01" });
+    await made({ code: "ENDED", percentOff: 20, endsOn: `${SHOW_YEAR}-01-01` });
     await api.db.query(`update private.event_promo_codes set ends_on = '2020-01-01' where code = 'ENDED'`);
     await made({ code: "USEDUP", percentOff: 20, maxUses: 1 });
     await bought(basket("USEDUP"));
@@ -1095,7 +1096,7 @@ describe("100% off", () => {
   });
 
   it("a guest who booked on the code's last day can still confirm the day after", async () => {
-    await patch(freebie.promoCodeId, { endsOn: "2027-01-10" });
+    await patch(freebie.promoCodeId, { endsOn: `${SHOW_YEAR}-01-10` });
     const link = await guestLink(basket("FREEBIE"));
     // Booked just before the end of the last day (Melbourne), confirmed after it.
     await api.db.query(`update private.event_promo_codes set ends_on = (now() at time zone 'Australia/Melbourne')::date - 1`);

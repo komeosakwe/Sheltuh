@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AttendeesContent from "@/components/dashboard/attendees/AttendeesContent";
 import type { OrganiserEventCounts, OrganiserEventSummary, OrganiserRecord } from "@/lib/api/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
+import { SHOW_YEAR } from "./test-utils/show-year";
 
 // The organiser's Attendees page (/dashboard/attendees): who's coming to each event, as counts only.
 
@@ -35,8 +36,8 @@ function event(id: string, title: string, overrides: Partial<OrganiserEventSumma
     title,
     slug: id,
     stage: "live",
-    startsAt: "2027-11-21T06:00:00.000Z",
-    endsAt: "2027-11-21T10:00:00.000Z",
+    startsAt: `${SHOW_YEAR}-11-21T06:00:00.000Z`,
+    endsAt: `${SHOW_YEAR}-11-21T10:00:00.000Z`,
     timeZone: "Australia/Melbourne",
     state: "VIC",
     venueName: "",

@@ -7,6 +7,7 @@ import { listingFieldsReady } from "@/lib/server/listing-fields";
 import { generateTicketCode } from "@/lib/server/ticket-issuance";
 import type { EventRecord } from "@/lib/server/types";
 import type { TestApi } from "./api";
+import { SHOW_YEAR } from "../../test-utils/show-year";
 
 export const application = {
   displayName: "Static Collective",
@@ -38,8 +39,8 @@ export function eventInput(overrides: Record<string, unknown> = {}) {
     venueName: "The Tote",
     venueAddress: "71 Johnston St",
     suburb: "Collingwood",
-    start: { date: "2027-03-06", time: "20:00" },
-    end: { date: "2027-03-06", time: "23:30" },
+    start: { date: `${SHOW_YEAR}-03-06`, time: "20:00" },
+    end: { date: `${SHOW_YEAR}-03-06`, time: "23:30" },
     ticketTypes: [
       { id: "ga", name: "General admission", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 },
     ],

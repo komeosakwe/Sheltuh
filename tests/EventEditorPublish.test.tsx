@@ -17,6 +17,7 @@ import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { showStep } from "./test-utils/editorSteps";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
 import { LISTING_READY } from "./test-utils/listingReady";
+import { SHOW_YEAR } from "./test-utils/show-year";
 
 // The suburb table, stubbed: these tests aren't about the suburb (tests/VenueSuburbField.test.tsx is).
 vi.mock("@/lib/location-loader", async () => (await import("./test-utils/locationStub")).locationLoaderStub());
@@ -80,8 +81,8 @@ const EVENT: EventRecord = {
   venueAddress: "1 Test St",
   suburb: "Fitzroy",
   location: CONFIRMED_PIN_LOCATION,
-  startsAt: "2027-03-06T09:00:00.000Z",
-  endsAt: "2027-03-06T12:30:00.000Z",
+  startsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
+  endsAt: `${SHOW_YEAR}-03-06T12:30:00.000Z`,
   organiserName: "Test Org",
   ticketTypes: [{ id: "ga", name: "Entry", priceCents: 0, feePolicy: "buyer-pays", quantityAvailable: 50 }],
   status: "draft",

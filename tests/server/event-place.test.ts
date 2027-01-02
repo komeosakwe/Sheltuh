@@ -33,6 +33,7 @@ import {
   suburbPin,
 } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /**
  * Events Australia-wide, steps S3 and S4: every event has a state and an IANA
@@ -71,8 +72,8 @@ const PERTH = { suburb: "Fremantle", state: "WA", timeZone: "Australia/Perth" };
 /** PERTH with the organiser's pin, which submitting needs (`location_required`). */
 const PERTH_PINNED = { ...PERTH, location: suburbPin("Fremantle", "WA") };
 /** 8:00 pm in Perth (+08:00, no daylight saving) and in Melbourne (+11:00 in March). */
-const PERTH_8PM = "2027-03-06T12:00:00.000Z";
-const MELBOURNE_8PM = "2027-03-06T09:00:00.000Z";
+const PERTH_8PM = `${SHOW_YEAR}-03-06T12:00:00.000Z`;
+const MELBOURNE_8PM = `${SHOW_YEAR}-03-06T09:00:00.000Z`;
 
 const create = (body: unknown, token = organiser.token) => api.call(createEventDraft, { token, body });
 const organiserPatch = (eventId: string, body: unknown) =>
@@ -124,7 +125,7 @@ describe("the columns", () => {
         insert into public.events (id, organiser_id, slug, title, description, category, venue_name, venue_address, suburb,
                                    starts_at, ends_at)
         values ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', 'old-event', 'Old', 'Old.',
-                'art', 'Hall', '1 Main St', 'Fitzroy', '2027-01-01T09:00:00Z', '2027-01-01T12:00:00Z');`);
+                'art', 'Hall', '1 Main St', 'Fitzroy', '${SHOW_YEAR}-01-01T09:00:00Z', '${SHOW_YEAR}-01-01T12:00:00Z');`);
       await pg.exec(readFileSync(path.join(ROOT, "supabase/migrations", PLACE_MIGRATION), "utf8"));
       const { rows } = await pg.query(`select state, time_zone from public.events`);
       expect(rows).toEqual([{ state: "VIC", time_zone: "Australia/Melbourne" }]);
@@ -165,7 +166,7 @@ describe("the database knows every zone", () => {
   /** Every zone an event may use: SQL reads its start `at time zone` the event's (public-events.ts, onOrAfter). */
   const ZONES = [...new Set(Object.values(ZONES_BY_STATE).flat())].sort();
   /** A winter instant (no daylight saving anywhere), besides the fixture's March start (daylight saving in the south-east). */
-  const JULY = "2027-07-15T02:00:00.000Z";
+  const JULY = `${SHOW_YEAR}-07-15T02:00:00.000Z`;
 
   /** "YYYY-MM-DD HH:mm" in `zone` by the runtime's (ICU's) zone data. */
   function jsLocal(instant: string | Date, zone: string): string {
@@ -229,7 +230,7 @@ describe("POST /api/events", () => {
     const res = await create(eventInput({ ...PERTH, suburb: "fremantle" }));
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ state: "WA", timeZone: "Australia/Perth", suburb: "Fremantle", startsAt: PERTH_8PM });
-    expect(res.body.endsAt).toBe("2027-03-06T15:30:00.000Z");
+    expect(res.body.endsAt).toBe(`${SHOW_YEAR}-03-06T15:30:00.000Z`);
     expect(await stored(res.body.eventId)).toMatchObject({ state: "WA", time_zone: "Australia/Perth", suburb: "Fremantle" });
   });
 
@@ -258,7 +259,7 @@ describe("POST /api/events", () => {
     const res = await create(eventInput({ suburb: "Broken Hill", state: "NSW", timeZone: "Australia/Broken_Hill" }));
     expect(res.status).toBe(201);
     // +10:30 in March (daylight saving).
-    expect(res.body.startsAt).toBe("2027-03-06T09:30:00.000Z");
+    expect(res.body.startsAt).toBe(`${SHOW_YEAR}-03-06T09:30:00.000Z`);
   });
 
   it("400 for a bad state, a zone the state doesn't use, or only one of the two", async () => {
@@ -299,17 +300,17 @@ describe("POST /api/events", () => {
 
   it("400 fieldErrors.start / end for a time the clocks skip (Sydney, 2:30 am on the first Sunday of October)", async () => {
     const place = { suburb: "Sydney", state: "NSW", timeZone: "Australia/Sydney" };
-    const gap = await create(eventInput({ ...place, start: { date: "2027-10-03", time: "02:30" }, end: { date: "2027-10-03", time: "05:00" } }));
+    const gap = await create(eventInput({ ...place, start: { date: `${SHOW_YEAR}-10-03`, time: "02:30" }, end: { date: `${SHOW_YEAR}-10-03`, time: "05:00" } }));
     expect(gap.status).toBe(400);
     expect(gap.body.fieldErrors).toEqual({ start: DST_GAP_MESSAGE });
-    const endGap = await create(eventInput({ ...place, start: { date: "2027-10-02", time: "23:00" }, end: { date: "2027-10-03", time: "02:15" } }));
+    const endGap = await create(eventInput({ ...place, start: { date: `${SHOW_YEAR}-10-02`, time: "23:00" }, end: { date: `${SHOW_YEAR}-10-03`, time: "02:15" } }));
     expect(endGap.body.fieldErrors).toEqual({ end: DST_GAP_MESSAGE });
     // Not a gap in Brisbane (no daylight saving), nor in Perth.
     const brisbane = await create(
-      eventInput({ suburb: "Brisbane", state: "QLD", timeZone: "Australia/Brisbane", start: { date: "2027-10-03", time: "02:30" }, end: { date: "2027-10-03", time: "05:00" } }),
+      eventInput({ suburb: "Brisbane", state: "QLD", timeZone: "Australia/Brisbane", start: { date: `${SHOW_YEAR}-10-03`, time: "02:30" }, end: { date: `${SHOW_YEAR}-10-03`, time: "05:00" } }),
     );
     expect(brisbane.status).toBe(201);
-    expect(brisbane.body.startsAt).toBe("2027-10-02T16:30:00.000Z");
+    expect(brisbane.body.startsAt).toBe(`${SHOW_YEAR}-10-02T16:30:00.000Z`);
   });
 
   it("a time the clocks repeat (Adelaide, 2:30 am on the first Sunday of April) is the earlier one", async () => {
@@ -318,13 +319,13 @@ describe("POST /api/events", () => {
         suburb: "Adelaide",
         state: "SA",
         timeZone: "Australia/Adelaide",
-        start: { date: "2027-04-04", time: "02:30" },
-        end: { date: "2027-04-04", time: "05:00" },
+        start: { date: `${SHOW_YEAR}-04-04`, time: "02:30" },
+        end: { date: `${SHOW_YEAR}-04-04`, time: "05:00" },
       }),
     );
     expect(res.status).toBe(201);
     // ACDT (+10:30), not ACST (+09:30).
-    expect(res.body.startsAt).toBe("2027-04-03T16:00:00.000Z");
+    expect(res.body.startsAt).toBe(`${SHOW_YEAR}-04-03T16:00:00.000Z`);
   });
 });
 
@@ -398,7 +399,7 @@ describe("admin authoring", () => {
     // Instants with an offset (the session's): the same local 8 pm, three hours later.
     const instant = (value: unknown) => new Date(value as string).toISOString();
     expect([instant(changes.startsAt!.old), instant(changes.startsAt!.new)]).toEqual([MELBOURNE_8PM, PERTH_8PM]);
-    expect([instant(changes.endsAt!.old), instant(changes.endsAt!.new)]).toEqual(["2027-03-06T12:30:00.000Z", "2027-03-06T15:30:00.000Z"]);
+    expect([instant(changes.endsAt!.old), instant(changes.endsAt!.new)]).toEqual([`${SHOW_YEAR}-03-06T12:30:00.000Z`, `${SHOW_YEAR}-03-06T15:30:00.000Z`]);
   });
 
   it("an admin edit without the fields keeps the stored place and logs nothing for it", async () => {
@@ -421,7 +422,7 @@ describe("admin authoring", () => {
         suburb: "Hobart",
         state: "TAS",
         timeZone: "Australia/Hobart",
-        start: { date: "2027-10-03", time: "02:00" },
+        start: { date: `${SHOW_YEAR}-10-03`, time: "02:00" },
       }),
     );
     expect(res.status).toBe(400);
@@ -493,7 +494,7 @@ describe("payloads carry the place", () => {
     // The wallet passes take the zone from the same lookup.
     expect(passTimeZone(order.body)).toBe("Australia/Perth");
     expect(passWhen({ startsAt: PERTH_8PM, endsAt: perth.endsAt, timeZone: passTimeZone(order.body) })).toBe(
-      "Sat 6 Mar 2027, 8:00 pm – 11:30 pm AWST",
+      `Sat 6 Mar ${SHOW_YEAR}, 8:00 pm – 11:30 pm AWST`,
     );
 
     // Not while the event isn't published: no times, so no zone either.
@@ -523,25 +524,25 @@ describe("GET /api/events?onOrAfter", () => {
     const perthLate = await publishedEvent(api, organiser, admin, {
       ...PERTH,
       title: "Perth late",
-      start: { date: "2027-03-06", time: "23:00" },
-      end: { date: "2027-03-07", time: "01:00" },
+      start: { date: `${SHOW_YEAR}-03-06`, time: "23:00" },
+      end: { date: `${SHOW_YEAR}-03-07`, time: "01:00" },
     });
     // 12:30 am on 7 March in Melbourne is still 6 March in UTC.
     const melbourneEarly = await publishedEvent(api, organiser, admin, {
       title: "Melbourne early",
-      start: { date: "2027-03-07", time: "00:30" },
-      end: { date: "2027-03-07", time: "03:00" },
+      start: { date: `${SHOW_YEAR}-03-07`, time: "00:30" },
+      end: { date: `${SHOW_YEAR}-03-07`, time: "03:00" },
     });
     const ids = async (onOrAfter: string) =>
       ((await api.call(listPublicEvents, { query: { onOrAfter } })).body.items as EventRecord[]).map((e) => e.title).sort();
 
-    expect(await ids("2027-03-06")).toEqual(["Melbourne early", "Perth late"]);
-    expect(await ids("2027-03-07")).toEqual(["Melbourne early"]);
-    expect(await ids("2027-03-08")).toEqual([]);
-    expect(perthLate.startsAt).toBe("2027-03-06T15:00:00.000Z");
-    expect(melbourneEarly.startsAt).toBe("2027-03-06T13:30:00.000Z");
+    expect(await ids(`${SHOW_YEAR}-03-06`)).toEqual(["Melbourne early", "Perth late"]);
+    expect(await ids(`${SHOW_YEAR}-03-07`)).toEqual(["Melbourne early"]);
+    expect(await ids(`${SHOW_YEAR}-03-08`)).toEqual([]);
+    expect(perthLate.startsAt).toBe(`${SHOW_YEAR}-03-06T15:00:00.000Z`);
+    expect(melbourneEarly.startsAt).toBe(`${SHOW_YEAR}-03-06T13:30:00.000Z`);
 
-    expect((await api.call(listPublicEvents, { query: { onOrAfter: "2027-02-30" } })).status).toBe(400);
+    expect((await api.call(listPublicEvents, { query: { onOrAfter: `${SHOW_YEAR}-02-30` } })).status).toBe(400);
     expect((await api.call(listPublicEvents, { query: { onOrAfter: "7 March" } })).status).toBe(400);
   });
 });
@@ -562,36 +563,36 @@ describe("emails say the event's own time", () => {
   it("the ticket email: Perth time (AWST), and the refund deadline in Perth time", async () => {
     const created = (await create(eventInput({ ...PERTH, refundPolicy: "days_before", refundDays: 7 }))).body as EventRecord;
     const event = { ...(await findEventById(api.db, created.eventId))!, status: "published" } as EventRecord;
-    const email = buildTicketEmail(order, event, "https://sheltuh.com.au", new Date("2027-01-01T00:00:00Z"));
+    const email = buildTicketEmail(order, event, "https://sheltuh.com.au", new Date(`${SHOW_YEAR}-01-01T00:00:00Z`));
     // The plain text's full line, and the ticket's Date and Time fields (whose time, outside Melbourne's clock).
-    expect(email.text).toContain("Saturday 6 March 2027, 8:00 – 11:30 pm Perth time (AWST)");
+    expect(email.text).toContain(`Saturday 6 March ${SHOW_YEAR}, 8:00 – 11:30 pm Perth time (AWST)`);
     expect(email.text).toContain("\nSat 6 Mar · 8–11:30 pm Perth time\n");
     expect(email.html).toContain(">Sat 6 Mar</div>");
     expect(email.html).toContain(">8–11:30 pm Perth time</div>");
-    expect(ticketEmailRefundPolicy(order, event, new Date("2027-01-01T00:00:00Z"))).toBe(
+    expect(ticketEmailRefundPolicy(order, event, new Date(`${SHOW_YEAR}-01-01T00:00:00Z`))).toBe(
       "Refunds available until Sat 27 Feb, 8:00 pm (7 days before the event).",
     );
   });
 
   it("ACDT in Adelaide, and Canberra's label for the ACT", () => {
     const adelaide = { timeZone: "Australia/Adelaide", state: "SA" as const };
-    expect(formatTicketTime("2027-03-06T09:30:00.000Z", "2027-03-06T12:00:00.000Z", adelaide)).toBe(
+    expect(formatTicketTime(`${SHOW_YEAR}-03-06T09:30:00.000Z`, `${SHOW_YEAR}-03-06T12:00:00.000Z`, adelaide)).toBe(
       "8:00 pm – 10:30 pm Adelaide time (ACDT)",
     );
-    expect(formatTicketTime("2027-07-06T10:00:00.000Z", undefined, { timeZone: "Australia/Sydney", state: "ACT" })).toBe(
+    expect(formatTicketTime(`${SHOW_YEAR}-07-06T10:00:00.000Z`, undefined, { timeZone: "Australia/Sydney", state: "ACT" })).toBe(
       "8:00 pm Canberra time (AEST)",
     );
   });
 
   it("crossing midnight is judged in the event's zone, not Melbourne's", () => {
     // 10 pm – 1 am in Perth (Sat to Sun) is 1 am – 4 am on Sunday in Melbourne.
-    const start = "2027-03-06T14:00:00.000Z";
-    const end = "2027-03-06T17:00:00.000Z";
+    const start = `${SHOW_YEAR}-03-06T14:00:00.000Z`;
+    const end = `${SHOW_YEAR}-03-06T17:00:00.000Z`;
     expect(ticketWhen(start, end, { timeZone: "Australia/Perth", state: "WA" })).toEqual({
-      date: "Saturday 6 March – Sunday 7 March 2027",
+      date: `Saturday 6 March – Sunday 7 March ${SHOW_YEAR}`,
       lines: ["Starts Saturday 6 March, 10:00 pm Perth time (AWST)", "Ends Sunday 7 March, 1:00 am Perth time (AWST)"],
     });
-    expect(ticketWhen(start, end)).toEqual({ date: "Sunday 7 March 2027", lines: ["1:00 am – 4:00 am AEDT"] });
+    expect(ticketWhen(start, end)).toEqual({ date: `Sunday 7 March ${SHOW_YEAR}`, lines: ["1:00 am – 4:00 am AEDT"] });
   });
 
   it("Melbourne's output is unchanged whether or not the zone is given", () => {
@@ -601,17 +602,17 @@ describe("emails say the event's own time", () => {
       venueAddress: "5 Smith St",
       suburb: "Fitzroy",
       startsAt: MELBOURNE_8PM,
-      endsAt: "2027-03-06T11:00:00.000Z",
+      endsAt: `${SHOW_YEAR}-03-06T11:00:00.000Z`,
       status: "published",
     } as EventRecord;
-    const now = new Date("2027-01-01T00:00:00Z");
+    const now = new Date(`${SHOW_YEAR}-01-01T00:00:00Z`);
     const plain = buildTicketEmail(order, event, "https://sheltuh.com.au", now);
     const zoned = buildTicketEmail(order, { ...event, state: "VIC", timeZone: "Australia/Melbourne" }, "https://sheltuh.com.au", now);
     expect(zoned.text).toBe(plain.text);
     expect(zoned.html).toBe(plain.html);
-    expect(plain.text).toContain("Saturday 6 March 2027, 8:00 – 10:00 pm AEDT");
-    expect(when(event)).toBe("Saturday 6 March 2027, 8:00 pm – 10:00 pm AEDT");
-    expect(reviewEventStart(MELBOURNE_8PM)).toBe("Saturday 6 March 2027, 8:00 pm AEDT");
+    expect(plain.text).toContain(`Saturday 6 March ${SHOW_YEAR}, 8:00 – 10:00 pm AEDT`);
+    expect(when(event)).toBe(`Saturday 6 March ${SHOW_YEAR}, 8:00 pm – 10:00 pm AEDT`);
+    expect(reviewEventStart(MELBOURNE_8PM)).toBe(`Saturday 6 March ${SHOW_YEAR}, 8:00 pm AEDT`);
   });
 
   it("waitlist, follower and free-confirmation emails use the event's zone", async () => {
@@ -619,7 +620,7 @@ describe("emails say the event's own time", () => {
     const event = (await findEventById(api.db, created.eventId))!;
     // The event chip's line says whose time it is; the free confirmation keeps its full When line too.
     const line = "Sat 6 Mar · 8–11:30 pm Perth time";
-    const full = "Saturday 6 March 2027, 8:00 pm – 11:30 pm Perth time (AWST)";
+    const full = `Saturday 6 March ${SHOW_YEAR}, 8:00 pm – 11:30 pm Perth time (AWST)`;
     expect(buildWaitlistAvailableEmail("fan@example.com", event, "https://x/e", "https://x/l").text).toContain(line);
     // The place as "Suburb, STATE" (owner decision D4).
     expect(where(event)).toBe(`${event.venueName}, Fremantle, WA`);

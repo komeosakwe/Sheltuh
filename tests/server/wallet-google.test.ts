@@ -15,6 +15,7 @@ import {
 } from "@/lib/server/wallet/google";
 import { localIsoWithOffset, passTimeZone, walletQrPayload } from "@/lib/server/wallet/pass-content";
 import { decodeJwt, googleWalletEnv, rsaKeyPair, sampleTicket, TEST_EVENT_ID as EVENT_ID, TEST_ISSUER_ID, TEST_SERIAL, TEST_SERVICE_ACCOUNT } from "./helpers/wallet";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 // "Add to Google Wallet" (lib/server/wallet/google.ts, config.ts): the
 // configuration's rules, and the signed "Save to Google Wallet" JWT, checked
@@ -150,7 +151,7 @@ describe("the Save to Google Wallet JWT", () => {
         address: { defaultValue: { language: "en-AU", value: "71 Johnston St, Collingwood" } },
       },
       // The venue's local time with its offset (AEDT in March).
-      dateTime: { start: "2027-03-06T20:00:00+11:00", end: "2027-03-06T23:30:00+11:00" },
+      dateTime: { start: `${SHOW_YEAR}-03-06T20:00:00+11:00`, end: `${SHOW_YEAR}-03-06T23:30:00+11:00` },
       // The designer's 20 Nov 2026 frame: a white card, the new logo and banner (new file names: see below).
       logo: { sourceUri: { uri: "https://sheltuh.com.au/wallet/google-logo-v2.png" } },
       heroImage: { sourceUri: { uri: "https://sheltuh.com.au/wallet/google-hero-v2.png" } },
@@ -173,7 +174,7 @@ describe("the Save to Google Wallet JWT", () => {
       // The card's second row: which of the order's three tickets this is (it has no seat to tell it by).
       { id: "which", header: "Ticket number", body: "2 of 3" },
       // The details under the card. The year is here: the row's date has none.
-      { id: "when", header: "When", body: "Sat 6 Mar 2027, 8:00 pm – 11:30 pm AEDT" },
+      { id: "when", header: "When", body: `Sat 6 Mar ${SHOW_YEAR}, 8:00 pm – 11:30 pm AEDT` },
       { id: "order", header: "Order reference", body: "#7C1F2E0A" },
     ]);
   });
@@ -296,11 +297,11 @@ describe("the Save to Google Wallet JWT", () => {
     for (const bad of ["7KQM-2HXD", "3f2b9c4e-8a1d-4f6b-9e0c-7a5d2b8e1f43", TEST_SERIAL.toUpperCase(), ""]) {
       expect(() => googleObjectId("123", bad)).toThrow();
     }
-    expect(localIsoWithOffset("2027-07-10T10:00:00.000Z", "Australia/Melbourne")).toBe("2027-07-10T20:00:00+10:00");
-    expect(localIsoWithOffset("2027-01-10T09:00:00.000Z", "Australia/Melbourne")).toBe("2027-01-10T20:00:00+11:00");
-    expect(localIsoWithOffset("2027-01-10T09:00:00.000Z", "Australia/Perth")).toBe("2027-01-10T17:00:00+08:00");
-    expect(localIsoWithOffset("2027-01-10T09:00:00.000Z", "Australia/Lord_Howe")).toBe("2027-01-10T20:00:00+11:00");
-    expect(localIsoWithOffset("2027-07-10T09:00:00.000Z", "Australia/Lord_Howe")).toBe("2027-07-10T19:30:00+10:30");
+    expect(localIsoWithOffset(`${SHOW_YEAR}-07-10T10:00:00.000Z`, "Australia/Melbourne")).toBe(`${SHOW_YEAR}-07-10T20:00:00+10:00`);
+    expect(localIsoWithOffset(`${SHOW_YEAR}-01-10T09:00:00.000Z`, "Australia/Melbourne")).toBe(`${SHOW_YEAR}-01-10T20:00:00+11:00`);
+    expect(localIsoWithOffset(`${SHOW_YEAR}-01-10T09:00:00.000Z`, "Australia/Perth")).toBe(`${SHOW_YEAR}-01-10T17:00:00+08:00`);
+    expect(localIsoWithOffset(`${SHOW_YEAR}-01-10T09:00:00.000Z`, "Australia/Lord_Howe")).toBe(`${SHOW_YEAR}-01-10T20:00:00+11:00`);
+    expect(localIsoWithOffset(`${SHOW_YEAR}-07-10T09:00:00.000Z`, "Australia/Lord_Howe")).toBe(`${SHOW_YEAR}-07-10T19:30:00+10:30`);
     expect(passTimeZone()).toBe("Australia/Melbourne");
   });
 });

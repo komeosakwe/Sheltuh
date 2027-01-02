@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api/client";
 import type { OrderPaymentLookup } from "@/lib/api/types";
 import { REFUND_ACL_STATEMENT } from "@/lib/refund-policy";
 import { takeSharePrompt } from "@/lib/share-prompt";
+import { SHOW_YEAR } from "./test-utils/show-year";
 
 /**
  * /checkout/pay (docs/design/checkout-pay.md): every state, with Stripe.js
@@ -116,11 +117,11 @@ vi.mock("@/lib/stripe/browser", () => ({ getStripe: () => getStripe(), preloadSt
 const OPEN_GA: OrderPaymentLookup = {
   status: "open",
   clientSecret: "cs_test_secret_123",
-  expiresAt: "2027-03-06T09:31:00.000Z", // 8:31 pm AEDT
+  expiresAt: `${SHOW_YEAR}-03-06T09:31:00.000Z`, // 8:31 pm AEDT
   eventTitle: "Neon Static",
   eventSlug: "neon-static",
-  eventStartsAt: "2027-03-06T09:00:00.000Z",
-  eventEndsAt: "2027-03-06T12:30:00.000Z",
+  eventStartsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
+  eventEndsAt: `${SHOW_YEAR}-03-06T12:30:00.000Z`,
   venueName: "The Tote",
   suburb: "Collingwood",
   seated: false,
@@ -274,7 +275,7 @@ describe("CheckoutPayment: open", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-01T00:00:00.000Z"));
     try {
-      // The event starts Sat 6 Mar 2027, 8:00 pm AEDT.
+      // The event starts Sat 6 Mar (SHOW_YEAR), 8:00 pm AEDT.
       getOrderPayment.mockResolvedValue({ ...OPEN_GA, refundPolicy: "days_before", refundDays: 7 });
       render(<CheckoutPayment />);
       const summary = await screen.findByRole("region", { name: "Neon Static" });
@@ -282,7 +283,7 @@ describe("CheckoutPayment: open", () => {
       if (!refunds) throw new Error("no refund policy");
       // "Refund policy:", not "Refunds: Refunds available…".
       expect(refunds).toHaveTextContent(
-        "Refund policy: Refunds available until Sat 27 Feb 2027, 8:00 pm (7 days before the event).",
+        `Refund policy: Refunds available until Sat 27 Feb ${SHOW_YEAR}, 8:00 pm (7 days before the event).`,
       );
       expect(within(refunds).getByText(REFUND_ACL_STATEMENT)).toHaveClass("text-sm", "text-muted");
       const total = summary.querySelector("[data-order-total]");
@@ -309,7 +310,7 @@ describe("CheckoutPayment: open", () => {
       const summary = await screen.findByRole("region", { name: "Neon Static" });
       expect(within(summary).getByText("Sat 6 Mar, 5:00 pm – 8:30 pm Perth time")).toBeInTheDocument();
       expect(summary.querySelector("[data-refund-policy]")).toHaveTextContent(
-        "Refund policy: Refunds available until Sat 27 Feb 2027, 5:00 pm (7 days before the event).",
+        `Refund policy: Refunds available until Sat 27 Feb ${SHOW_YEAR}, 5:00 pm (7 days before the event).`,
       );
       expect(screen.getByText("Going back releases your seats.")).toBeInTheDocument();
     } finally {
@@ -319,7 +320,7 @@ describe("CheckoutPayment: open", () => {
 
   it("says the refund window has closed once the deadline has passed", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2027-03-03T09:00:00.000Z"));
+    vi.setSystemTime(new Date(`${SHOW_YEAR}-03-03T09:00:00.000Z`));
     try {
       getOrderPayment.mockResolvedValue({ ...OPEN_GA, refundPolicy: "days_before", refundDays: 7 });
       render(<CheckoutPayment />);

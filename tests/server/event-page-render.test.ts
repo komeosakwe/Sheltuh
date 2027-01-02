@@ -22,6 +22,7 @@ import { SITE_URL, TestApi } from "./helpers/api";
 import { application, approvedOrganiser, draftEvent, insertOrder, publishedEvent, setLiveDescription, signUpAdmin } from "./helpers/fixtures";
 import { goingMember } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /**
  * The public pages' own server render in live mode (lib/server/event-page.ts,
@@ -152,7 +153,7 @@ describe("readEventPage: the event page's server-side read", () => {
       ],
     });
     // Another date of the same event, so the answer carries its group too.
-    await publishedEvent(api, organiser, admin, { start: { date: "2027-03-13", time: "20:00" }, end: { date: "2027-03-13", time: "23:30" } });
+    await publishedEvent(api, organiser, admin, { start: { date: `${SHOW_YEAR}-03-13`, time: "20:00" }, end: { date: `${SHOW_YEAR}-03-13`, time: "23:30" } });
 
     const read = await readEventPage(event.slug, deps);
     const answer = await api.call(getPublicEventBySlug, { params: { slug: event.slug } });
@@ -255,8 +256,8 @@ describe("/events/[slug]: the page's HTML from the server", () => {
       "@type": "Event",
       name: "Neon Static",
       url: `${SITE_URL}/events/${event.slug}`,
-      startDate: "2027-03-06T20:00:00+11:00",
-      endDate: "2027-03-06T23:30:00+11:00",
+      startDate: `${SHOW_YEAR}-03-06T20:00:00+11:00`,
+      endDate: `${SHOW_YEAR}-03-06T23:30:00+11:00`,
       location: { "@type": "Place", name: "The Tote", address: { addressLocality: "Collingwood", addressRegion: "VIC", addressCountry: "AU" } },
       // Their page at its address (20270104000000_organiser_slugs.sql).
       organizer: { name: "Static Collective", url: `${SITE_URL}/organisers/static-collective` },
@@ -328,7 +329,7 @@ describe("/events/[slug]: other events in the HTML (SEO audit M4)", () => {
 
   it("More from the organiser and Similar nearby are links in the server's HTML", async () => {
     const event = await publishedEvent(api, organiser, admin);
-    const sameHost = await publishedEvent(api, organiser, admin, { title: "Static Again", start: { date: "2027-04-03", time: "20:00" }, end: { date: "2027-04-03", time: "23:00" } });
+    const sameHost = await publishedEvent(api, organiser, admin, { title: "Static Again", start: { date: `${SHOW_YEAR}-04-03`, time: "20:00" }, end: { date: `${SHOW_YEAR}-04-03`, time: "23:00" } });
     const other = await approvedOrganiser(api, admin, { displayName: "Fitzroy Sound", contactEmail: "fs@fs.example" });
     const near = await publishedEvent(api, other, admin, { title: "Round The Corner", venueName: "Bar Open", venueAddress: "317 Brunswick St", suburb: "Fitzroy" });
     const html = await eventPageHtml(event.slug);
@@ -373,7 +374,7 @@ describe("/events/[slug]: other events in the HTML (SEO audit M4)", () => {
   async function februaryEvents(by: { token: string }, count: number, place: Record<string, unknown>) {
     for (let i = 0; i < count; i++) {
       const day = String(i + 1).padStart(2, "0");
-      await publishedEvent(api, by, admin, { title: `February Night ${day}`, ticketTypes: FREE, start: { date: `2027-02-${day}`, time: "20:00" }, end: { date: `2027-02-${day}`, time: "23:00" }, ...place });
+      await publishedEvent(api, by, admin, { title: `February Night ${day}`, ticketTypes: FREE, start: { date: `${SHOW_YEAR}-02-${day}`, time: "20:00" }, end: { date: `${SHOW_YEAR}-02-${day}`, time: "23:00" }, ...place });
     }
   }
 
@@ -395,7 +396,7 @@ describe("/events/[slug]: other events in the HTML (SEO audit M4)", () => {
     const other = await approvedOrganiser(api, admin, { displayName: "Fitzroy Sound", contactEmail: "fs@fs.example" });
     const near = await publishedEvent(api, other, admin, {
       title: "Round The Corner", ticketTypes: FREE, venueName: "Bar Open", venueAddress: "317 Brunswick St", suburb: "Fitzroy",
-      start: { date: "2027-05-01", time: "20:00" }, end: { date: "2027-05-01", time: "23:00" },
+      start: { date: `${SHOW_YEAR}-05-01`, time: "20:00" }, end: { date: `${SHOW_YEAR}-05-01`, time: "23:00" },
     });
     const { similar } = await relatedFor(event.slug);
     expect(similar).toMatchObject({ kind: "more", complete: false });
@@ -447,7 +448,7 @@ describe("/events/[slug]: other events in the HTML (SEO audit M4)", () => {
 
   it("a cached organiser read older than the feed's whole CDN window is read again; a fresh one is used", async () => {
     const event = await publishedEvent(api, organiser, admin);
-    await publishedEvent(api, organiser, admin, { title: "Static Again", start: { date: "2027-04-03", time: "20:00" }, end: { date: "2027-04-03", time: "23:00" } });
+    await publishedEvent(api, organiser, admin, { title: "Static Again", start: { date: `${SHOW_YEAR}-04-03`, time: "20:00" }, end: { date: `${SHOW_YEAR}-04-03`, time: "23:00" } });
     // A copy that says they have no profile: too old, so the page reads it afresh.
     caches.answer = (name) => (name === "event-page-organiser" ? Promise.resolve({ profile: null, readAt: Date.now() - FEED_MAX_AGE_MS - 1 }) : undefined);
     expect((await relatedFor(event.slug)).organiser).toMatchObject({ status: "ready", upcoming: [expect.objectContaining({ title: "Static Again" })] });
@@ -549,7 +550,7 @@ describe("the sitemap", () => {
 
   it("lists the static pages, every published event that hasn't ended and every approved organiser with one", async () => {
     const first = await publishedEvent(api, organiser, admin, { title: "First Night" });
-    const second = await publishedEvent(api, organiser, admin, { title: "Second Night", start: { date: "2027-04-01", time: "19:00" }, end: { date: "2027-04-01", time: "22:00" } });
+    const second = await publishedEvent(api, organiser, admin, { title: "Second Night", start: { date: `${SHOW_YEAR}-04-01`, time: "19:00" }, end: { date: `${SHOW_YEAR}-04-01`, time: "22:00" } });
 
     const entries = await readSitemapEntries(api.db);
     expect(entries.events.map((event) => event.key)).toEqual([first.slug, second.slug]);

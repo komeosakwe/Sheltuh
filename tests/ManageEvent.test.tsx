@@ -9,6 +9,7 @@ import type { EventRecord } from "@/lib/api/types";
 import { fakeAuthValue, FakeAuthProvider } from "./test-utils/fakeAuth";
 import { CONFIRMED_PIN_LOCATION, stubMatchMedia, unstubMatchMedia } from "./test-utils/pinMapStub";
 import { LISTING_READY } from "./test-utils/listingReady";
+import { SHOW_YEAR } from "./test-utils/show-year";
 
 // The Manage event page (an organiser's saved event, layout="manage"; FINAL frames 807:11475, 807:11533,
 // 807:12470 and the More menu 941:30939): its tabs, More ⋯, the chevron settings and Submit for review.
@@ -78,8 +79,8 @@ const EVENT: EventRecord = {
   venueAddress: "71 Johnston St",
   suburb: "Collingwood",
   location: CONFIRMED_PIN_LOCATION,
-  startsAt: "2027-03-06T09:00:00.000Z",
-  endsAt: "2027-03-06T12:30:00.000Z",
+  startsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
+  endsAt: `${SHOW_YEAR}-03-06T12:30:00.000Z`,
   organiserName: "Static Collective",
   ticketTypes: [{ id: "ga", name: "General admission", priceCents: 3000, feePolicy: "buyer-pays", quantityAvailable: 10 }],
   status: "draft",
@@ -215,19 +216,19 @@ describe("Manage event — summary lines", () => {
   const zone = "Australia/Melbourne";
 
   it("whenLine says the meridiem once on the same day, then the zone", () => {
-    expect(whenLine("2027-03-06T09:00:00.000Z", "2027-03-06T12:30:00.000Z", zone)).toMatch(/^Sat 6 Mar 2027 · 8:00 – 11:30 pm AEDT$/);
+    expect(whenLine(`${SHOW_YEAR}-03-06T09:00:00.000Z`, `${SHOW_YEAR}-03-06T12:30:00.000Z`, zone)).toMatch(new RegExp(`^Sat 6 Mar ${SHOW_YEAR} · 8:00 – 11:30 pm AEDT$`));
     expect(whenLine(undefined, undefined, zone)).toBe("");
   });
 
   it("compactWhen is the phone card's short date", () => {
-    expect(compactWhen("2027-03-06T09:00:00.000Z", "2027-03-06T12:00:00.000Z", zone)).toMatch(/^Sat 6 Mar · 8–11 pm$/);
+    expect(compactWhen(`${SHOW_YEAR}-03-06T09:00:00.000Z`, `${SHOW_YEAR}-03-06T12:00:00.000Z`, zone)).toMatch(/^Sat 6 Mar · 8–11 pm$/);
     expect(compactWhen(undefined, undefined, zone)).toBe("");
   });
 
   it("duplicateEventInput copies the event with new ticket ids and no pin", () => {
     let n = 0;
     const input = duplicateEventInput(EVENT, () => `new-${++n}`);
-    expect(input).toMatchObject({ title: "Neon Static", venueName: "The Tote", start: { date: "2027-03-06", time: "20:00" } });
+    expect(input).toMatchObject({ title: "Neon Static", venueName: "The Tote", start: { date: `${SHOW_YEAR}-03-06`, time: "20:00" } });
     expect(input.ticketTypes).toEqual([expect.objectContaining({ id: "new-1", name: "General admission", priceCents: 3000 })]);
     expect(input).not.toHaveProperty("location");
   });

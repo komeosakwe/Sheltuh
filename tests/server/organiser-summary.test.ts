@@ -26,6 +26,7 @@ import { embeddedSession, sessionAmount, SITE_URL, stripeWebhookRequest, TestApi
 import { application, approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { testPng } from "./helpers/images";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /**
  * GET /organisers/me/overview and GET /organisers/me/events/summary
@@ -181,22 +182,22 @@ const titles = (items: { title: string }[]) => items.map((e) => e.title);
 async function eventOfEachStage() {
   const external = await publishedEvent(api, organiser, admin, {
     title: "External",
-    ...when("2027-02-01"),
+    ...when(`${SHOW_YEAR}-02-01`),
     ticketingMode: "external",
     externalTicketUrl: HUMANITIX,
     ticketTypes: [],
   });
   const soldOut = await publishedEvent(api, organiser, admin, {
     title: "Sold out",
-    ...when("2027-02-15"),
+    ...when(`${SHOW_YEAR}-02-15`),
     ticketTypes: [{ ...PAID[0], quantityAvailable: 2 }],
   });
   await paidOrder(soldOut.eventId, 2);
-  const live = await publishedEvent(api, organiser, admin, { title: "Live", ...when("2027-03-06"), ticketTypes: PAID });
-  const draft = await draftEvent(api, organiser, { title: "Draft", ...when("2027-04-01") });
-  const inReview = await draftEvent(api, organiser, { title: "In review", ...when("2027-04-02") });
+  const live = await publishedEvent(api, organiser, admin, { title: "Live", ...when(`${SHOW_YEAR}-03-06`), ticketTypes: PAID });
+  const draft = await draftEvent(api, organiser, { title: "Draft", ...when(`${SHOW_YEAR}-04-01`) });
+  const inReview = await draftEvent(api, organiser, { title: "In review", ...when(`${SHOW_YEAR}-04-02`) });
   await api.call(submitEventForReview, { token: organiser.token, params: { eventId: inReview.eventId }, method: "POST" });
-  const rejected = await draftEvent(api, organiser, { title: "Changes needed", ...when("2027-04-03") });
+  const rejected = await draftEvent(api, organiser, { title: "Changes needed", ...when(`${SHOW_YEAR}-04-03`) });
   await api.call(submitEventForReview, { token: organiser.token, params: { eventId: rejected.eventId }, method: "POST" });
   const rejectRes = await api.call(adminRejectEvent, {
     token: admin.token,
@@ -204,7 +205,7 @@ async function eventOfEachStage() {
     body: { reason: "Add a photo." },
   });
   expect(rejectRes.status).toBe(200);
-  const unpublished = await publishedEvent(api, organiser, admin, { title: "Unpublished", ...when("2027-04-04") });
+  const unpublished = await publishedEvent(api, organiser, admin, { title: "Unpublished", ...when(`${SHOW_YEAR}-04-04`) });
   const unpublishRes = await api.call(adminUnpublishEvent, {
     token: admin.token,
     params: { eventId: unpublished.eventId },
@@ -412,15 +413,15 @@ describe("GET /organisers/me/events/summary", () => {
   });
 
   it("pages with a cursor and refuses an unknown filter or a bad cursor", async () => {
-    for (const date of ["2027-03-01", "2027-03-02", "2027-03-03"]) {
+    for (const date of [`${SHOW_YEAR}-03-01`, `${SHOW_YEAR}-03-02`, `${SHOW_YEAR}-03-03`]) {
       await draftEvent(api, organiser, { title: date, ...when(date) });
     }
     const first = await summary(organiser.token, { limit: "2" });
-    expect(titles(first.body.items)).toEqual(["2027-03-01", "2027-03-02"]);
+    expect(titles(first.body.items)).toEqual([`${SHOW_YEAR}-03-01`, `${SHOW_YEAR}-03-02`]);
     expect(first.body.nextCursor).toEqual(expect.any(String));
     expect(first.body.counts.all).toBe(3);
     const second = await summary(organiser.token, { limit: "2", cursor: first.body.nextCursor });
-    expect(titles(second.body.items)).toEqual(["2027-03-03"]);
+    expect(titles(second.body.items)).toEqual([`${SHOW_YEAR}-03-03`]);
     expect(second.body.nextCursor).toBeUndefined();
 
     const badFilter = await summary(organiser.token, { filter: "sold_out" });
@@ -432,7 +433,7 @@ describe("GET /organisers/me/events/summary", () => {
   it("counts free events as free and leaves refunded, pending and failed orders out of the gross", async () => {
     const free = await publishedEvent(api, organiser, admin, { title: "Free", ticketTypes: FREE });
     await freeBooking(free.eventId, 3);
-    const paid = await publishedEvent(api, organiser, admin, { title: "Paid", ...when("2027-03-07"), ticketTypes: PAID });
+    const paid = await publishedEvent(api, organiser, admin, { title: "Paid", ...when(`${SHOW_YEAR}-03-07`), ticketTypes: PAID });
     await paidOrder(paid.eventId, 1);
     await refundInFull(await paidOrder(paid.eventId, 2));
     // A checkout that was never paid.
@@ -477,14 +478,14 @@ describe("GET /organisers/me/overview", () => {
   it("adds up this week, picks the banner and the next events, and compares each event's week with the one before", async () => {
     const external = await publishedEvent(api, organiser, admin, {
       title: "External",
-      ...when("2027-01-10"),
+      ...when(`${SHOW_YEAR}-01-10`),
       ticketingMode: "external",
       externalTicketUrl: HUMANITIX,
       ticketTypes: [],
     });
-    const noSales = await publishedEvent(api, organiser, admin, { title: "No sales yet", ...when("2027-01-20"), ticketTypes: PAID });
-    const free = await publishedEvent(api, organiser, admin, { title: "Free", ...when("2027-02-10"), ticketTypes: FREE });
-    const paid = await publishedEvent(api, organiser, admin, { title: "Paid", ...when("2027-03-06"), ticketTypes: PAID });
+    const noSales = await publishedEvent(api, organiser, admin, { title: "No sales yet", ...when(`${SHOW_YEAR}-01-20`), ticketTypes: PAID });
+    const free = await publishedEvent(api, organiser, admin, { title: "Free", ...when(`${SHOW_YEAR}-02-10`), ticketTypes: FREE });
+    const paid = await publishedEvent(api, organiser, admin, { title: "Paid", ...when(`${SHOW_YEAR}-03-06`), ticketTypes: PAID });
     await draftEvent(api, organiser, { title: "A draft" });
 
     // Paid: 2 this week, 1 the week before, 1 long ago, and a refunded one this week (left out).
@@ -587,7 +588,7 @@ describe("GET /organisers/me/overview", () => {
   it("shows no banner for a sold-out, started or ended event, and lists sold-out events as upcoming", async () => {
     const soldOut = await publishedEvent(api, organiser, admin, {
       title: "Sold out",
-      ...when("2027-02-15"),
+      ...when(`${SHOW_YEAR}-02-15`),
       ticketTypes: [{ ...PAID[0], quantityAvailable: 2 }],
     });
     await paidOrder(soldOut.eventId, 2);

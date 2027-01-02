@@ -37,6 +37,7 @@ import { approvedOrganiser, publishedEvent, signUpAdmin } from "./helpers/fixtur
 import { goingMember, member, optIn, suspend, type Member } from "./helpers/members";
 import { createTestDb } from "./helpers/test-db";
 import { CAMERA_MAKE, GPS_SECONDS, jpegWithGps, webpChunks } from "./helpers/images";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 // Member profiles and photos: docs/architecture.md, "Member profiles";
 // supabase/migrations/20261024000100_member_profiles.sql.
@@ -314,8 +315,8 @@ describe("GET /profiles/{profileId}", () => {
     await makeVisible(target);
     const later = await publishedEvent(api, organiser, admin, {
       title: "Later",
-      start: { date: "2027-05-01", time: "20:00" },
-      end: { date: "2027-05-01", time: "23:00" },
+      start: { date: `${SHOW_YEAR}-05-01`, time: "20:00" },
+      end: { date: `${SHOW_YEAR}-05-01`, time: "23:00" },
     });
     await optIn(api, target, later);
     const ended = await publishedEvent(api, organiser, admin, { title: "Ended" });

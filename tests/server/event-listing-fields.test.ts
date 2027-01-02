@@ -9,6 +9,7 @@ import type { Coordinates } from "@/lib/types";
 import { TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, eventInput, insertOrder, LISTING_COMPLETE, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /**
  * Event listing fields: supabase/migrations/20270105000000_event_listing_fields.sql (the generated
@@ -83,8 +84,8 @@ const FIELDS = {
   venueName: "The Tote",
   venueAddress: "71 Johnston St",
   suburb: "Collingwood",
-  startsAt: "2027-03-06T09:00:00.000Z",
-  endsAt: "2027-03-06T12:30:00.000Z",
+  startsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
+  endsAt: `${SHOW_YEAR}-03-06T12:30:00.000Z`,
 };
 
 async function createDraft(fields: Record<string, unknown>): Promise<string> {

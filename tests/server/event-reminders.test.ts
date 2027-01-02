@@ -8,6 +8,7 @@ import { drainEmailOutbox } from "@/lib/server/email-outbox";
 import { ticketPageLink } from "@/lib/server/ticket-email";
 import { approvedOrganiser, insertOrder, publishedEvent, selfPublishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 // Event reminders: docs/architecture.md, "Event reminders";
 // supabase/migrations/20261118000000_event_reminders.sql;
@@ -124,29 +125,29 @@ async function publish(overrides: Record<string, unknown> = {}) {
 describe("who is reminded, and when (by the event's own zone)", () => {
   // [zone, state, event starts (local), now (local), reminded?]
   const cases: [string, string, string, string, string, boolean][] = [
-    ["Melbourne: tomorrow, from local midnight", "Australia/Melbourne", "VIC", "2027-03-06 20:00", "2027-03-05 00:00", true],
-    ["Melbourne: the day after tomorrow, a minute before midnight", "Australia/Melbourne", "VIC", "2027-03-06 20:00", "2027-03-04 23:59", false],
-    ["Melbourne: today, more than 3 hours away", "Australia/Melbourne", "VIC", "2027-03-06 08:00", "2027-03-06 04:30", true],
-    ["Melbourne: today, less than 3 hours away", "Australia/Melbourne", "VIC", "2027-03-06 08:00", "2027-03-06 05:30", false],
-    ["Melbourne: tomorrow's last minute", "Australia/Melbourne", "VIC", "2027-03-07 23:59", "2027-03-06 12:00", true],
-    ["Melbourne: local midnight after tomorrow", "Australia/Melbourne", "VIC", "2027-03-08 00:00", "2027-03-06 12:00", false],
+    ["Melbourne: tomorrow, from local midnight", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-03-06 20:00`, `${SHOW_YEAR}-03-05 00:00`, true],
+    ["Melbourne: the day after tomorrow, a minute before midnight", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-03-06 20:00`, `${SHOW_YEAR}-03-04 23:59`, false],
+    ["Melbourne: today, more than 3 hours away", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-03-06 08:00`, `${SHOW_YEAR}-03-06 04:30`, true],
+    ["Melbourne: today, less than 3 hours away", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-03-06 08:00`, `${SHOW_YEAR}-03-06 05:30`, false],
+    ["Melbourne: tomorrow's last minute", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-03-07 23:59`, `${SHOW_YEAR}-03-06 12:00`, true],
+    ["Melbourne: local midnight after tomorrow", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-03-08 00:00`, `${SHOW_YEAR}-03-06 12:00`, false],
     // Daylight saving ends Sunday 4 April 2027 at 3 am: a 25-hour day.
-    ["April changeover: Sunday evening, from Saturday midnight", "Australia/Melbourne", "VIC", "2027-04-04 20:00", "2027-04-03 00:00", true],
-    ["April changeover: Sunday evening, Friday 11:59 pm", "Australia/Melbourne", "VIC", "2027-04-04 20:00", "2027-04-02 23:59", false],
-    ["April changeover: Sunday's last minute, from Saturday midnight (49 hours on)", "Australia/Melbourne", "VIC", "2027-04-04 23:59", "2027-04-03 00:00", true],
-    ["April changeover: Monday midnight is not tomorrow", "Australia/Melbourne", "VIC", "2027-04-05 00:00", "2027-04-03 00:00", false],
+    ["April changeover: Sunday evening, from Saturday midnight", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-04-04 20:00`, `${SHOW_YEAR}-04-03 00:00`, true],
+    ["April changeover: Sunday evening, Friday 11:59 pm", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-04-04 20:00`, `${SHOW_YEAR}-04-02 23:59`, false],
+    ["April changeover: Sunday's last minute, from Saturday midnight (49 hours on)", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-04-04 23:59`, `${SHOW_YEAR}-04-03 00:00`, true],
+    ["April changeover: Monday midnight is not tomorrow", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-04-05 00:00`, `${SHOW_YEAR}-04-03 00:00`, false],
     // Daylight saving starts Sunday 3 October 2027 at 2 am: a 23-hour day.
-    ["October changeover: Sunday evening, from Saturday midnight", "Australia/Melbourne", "VIC", "2027-10-03 20:00", "2027-10-02 00:00", true],
-    ["October changeover: Sunday's last minute, from Saturday midnight", "Australia/Melbourne", "VIC", "2027-10-03 23:59", "2027-10-02 00:00", true],
-    ["October changeover: Monday midnight is not tomorrow", "Australia/Melbourne", "VIC", "2027-10-04 00:00", "2027-10-02 00:00", false],
+    ["October changeover: Sunday evening, from Saturday midnight", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-10-03 20:00`, `${SHOW_YEAR}-10-02 00:00`, true],
+    ["October changeover: Sunday's last minute, from Saturday midnight", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-10-03 23:59`, `${SHOW_YEAR}-10-02 00:00`, true],
+    ["October changeover: Monday midnight is not tomorrow", "Australia/Melbourne", "VIC", `${SHOW_YEAR}-10-04 00:00`, `${SHOW_YEAR}-10-02 00:00`, false],
     // Perth is UTC+8 all year: 23:30 on Thursday there is already Friday in Melbourne.
-    ["Perth: tomorrow, from local midnight", "Australia/Perth", "WA", "2027-03-06 07:00", "2027-03-05 00:30", true],
-    ["Perth: Thursday 11:30 pm is not yet Friday there, though it is in Melbourne", "Australia/Perth", "WA", "2027-03-06 07:00", "2027-03-04 23:30", false],
+    ["Perth: tomorrow, from local midnight", "Australia/Perth", "WA", `${SHOW_YEAR}-03-06 07:00`, `${SHOW_YEAR}-03-05 00:30`, true],
+    ["Perth: Thursday 11:30 pm is not yet Friday there, though it is in Melbourne", "Australia/Perth", "WA", `${SHOW_YEAR}-03-06 07:00`, `${SHOW_YEAR}-03-04 23:30`, false],
     // Lord Howe is UTC+11 in summer, +10:30 in winter, and moves by 30 minutes.
-    ["Lord Howe: tomorrow, from local midnight", "Australia/Lord_Howe", "NSW", "2027-03-06 09:00", "2027-03-05 00:10", true],
-    ["Lord Howe: ten to midnight the day before that", "Australia/Lord_Howe", "NSW", "2027-03-06 09:00", "2027-03-04 23:50", false],
-    ["Lord Howe, April changeover: Sunday evening, from Saturday midnight", "Australia/Lord_Howe", "NSW", "2027-04-04 20:00", "2027-04-03 00:00", true],
-    ["Lord Howe, April changeover: Friday 11:59 pm", "Australia/Lord_Howe", "NSW", "2027-04-04 20:00", "2027-04-02 23:59", false],
+    ["Lord Howe: tomorrow, from local midnight", "Australia/Lord_Howe", "NSW", `${SHOW_YEAR}-03-06 09:00`, `${SHOW_YEAR}-03-05 00:10`, true],
+    ["Lord Howe: ten to midnight the day before that", "Australia/Lord_Howe", "NSW", `${SHOW_YEAR}-03-06 09:00`, `${SHOW_YEAR}-03-04 23:50`, false],
+    ["Lord Howe, April changeover: Sunday evening, from Saturday midnight", "Australia/Lord_Howe", "NSW", `${SHOW_YEAR}-04-04 20:00`, `${SHOW_YEAR}-04-03 00:00`, true],
+    ["Lord Howe, April changeover: Friday 11:59 pm", "Australia/Lord_Howe", "NSW", `${SHOW_YEAR}-04-04 20:00`, `${SHOW_YEAR}-04-02 23:59`, false],
   ];
 
   it.each(cases)("%s", async (_name, zone, state, start, now, reminded) => {
@@ -160,26 +161,26 @@ describe("who is reminded, and when (by the event's own zone)", () => {
 
   it("p_from_hour holds tomorrow's events until the event's local clock reaches it, never today's", async () => {
     await eventWith(["tomorrow@example.com"], {
-      start: await at("2027-03-06 20:00", "Australia/Perth"),
-      end: await at("2027-03-06 23:00", "Australia/Perth"),
+      start: await at(`${SHOW_YEAR}-03-06 20:00`, "Australia/Perth"),
+      end: await at(`${SHOW_YEAR}-03-06 23:00`, "Australia/Perth"),
       zone: "Australia/Perth",
       state: "WA",
     });
-    const sixAm = await at("2027-03-05 06:00", "Australia/Perth");
-    const eightAm = await at("2027-03-05 08:00", "Australia/Perth");
+    const sixAm = await at(`${SHOW_YEAR}-03-05 06:00`, "Australia/Perth");
+    const eightAm = await at(`${SHOW_YEAR}-03-05 08:00`, "Australia/Perth");
     expect(await queue(sixAm, 8)).toBe(0);
     expect(await queue(eightAm, 8)).toBe(1);
 
     await reset();
     organiser = await approvedOrganiser(api, (admin = await signUpAdmin(api)));
     await eventWith(["today@example.com"], {
-      start: await at("2027-03-06 20:00", "Australia/Perth"),
-      end: await at("2027-03-06 23:00", "Australia/Perth"),
+      start: await at(`${SHOW_YEAR}-03-06 20:00`, "Australia/Perth"),
+      end: await at(`${SHOW_YEAR}-03-06 23:00`, "Australia/Perth"),
       zone: "Australia/Perth",
       state: "WA",
     });
     // The morning of the event, before the hour: today's events don't wait.
-    expect(await queue(await at("2027-03-06 06:00", "Australia/Perth"), 8)).toBe(1);
+    expect(await queue(await at(`${SHOW_YEAR}-03-06 06:00`, "Australia/Perth"), 8)).toBe(1);
   });
 
   it("rejects an hour outside 0 to 23", async () => {

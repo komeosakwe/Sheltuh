@@ -12,6 +12,7 @@ import { runHandler } from "@/lib/server/route";
 import { SITE_URL, TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, publishedEvent, signUpAdmin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /** Demo or live, as the route decides it (lib/api/client's isApiConfigured), and the live route's deps. */
 const mode = vi.hoisted(() => ({ configured: false, deps: undefined as Deps | undefined }));
@@ -74,9 +75,9 @@ describe("GET /events/{slug}/calendar.ics (live)", () => {
     expect(lines).toContain("BEGIN:VEVENT");
     // The same UID the page would give it (the event id), so adding it twice updates the entry.
     expect(lines).toContain(`UID:${event.eventId}@sheltuh.com.au`);
-    // Sat 6 Mar 2027, 8 pm to 11:30 pm in Melbourne (AEDT, UTC+11).
-    expect(lines).toContain("DTSTART:20270306T090000Z");
-    expect(lines).toContain("DTEND:20270306T123000Z");
+    // Sat 6 Mar (SHOW_YEAR), 8 pm to 11:30 pm in Melbourne (AEDT, UTC+11).
+    expect(lines).toContain(`DTSTART:${SHOW_YEAR}0306T090000Z`);
+    expect(lines).toContain(`DTEND:${SHOW_YEAR}0306T123000Z`);
     expect(lines).toContain("SUMMARY:Dub\\; Roots\\, Late");
     expect(lines).toContain("LOCATION:The Tote\\, 71 Johnston St");
     // The configured site's public page, never the request's own host.

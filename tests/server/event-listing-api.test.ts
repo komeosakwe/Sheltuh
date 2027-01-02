@@ -9,6 +9,7 @@ import type { AdminEventRecord, EventRecord } from "@/lib/server/types";
 import { TestApi } from "./helpers/api";
 import { approvedOrganiser, draftEvent, eventInput, LISTING_COMPLETE, publishedEvent, signUpAdmin, suburbPin } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /**
  * The event listing fields through the API (docs/architecture.md, "Event
@@ -253,8 +254,8 @@ describe("GET /api/events?city=", () => {
     await publishedEvent(api, organiser, admin, { title: "Melbourne one" });
     await publishedEvent(api, organiser, admin, {
       title: "Melbourne two",
-      start: { date: "2027-03-07", time: "20:00" },
-      end: { date: "2027-03-07", time: "23:30" },
+      start: { date: `${SHOW_YEAR}-03-07`, time: "20:00" },
+      end: { date: `${SHOW_YEAR}-03-07`, time: "23:30" },
     });
     await publishedEvent(api, organiser, admin, { title: "Sydney", ...SYDNEY });
     await publishedEvent(api, organiser, admin, { title: "Geelong", suburb: "Geelong", location: suburbPin("Geelong") });
@@ -290,18 +291,18 @@ describe("GET /api/events?city=", () => {
 });
 
 describe("readable slugs", () => {
-  const event = { title: "THREAD IV", suburb: "Brunswick", startsAt: "2027-01-23T08:00:00.000Z", timeZone: "Australia/Melbourne" as const };
+  const event = { title: "THREAD IV", suburb: "Brunswick", startsAt: `${SHOW_YEAR}-01-23T08:00:00.000Z`, timeZone: "Australia/Melbourne" as const };
 
   it("tries the title, then with the suburb, then the date in the event's zone, then both", () => {
-    expect(slugCandidates(event)).toEqual(["thread-iv", "thread-iv-brunswick", "thread-iv-23-jan-2027", "thread-iv-brunswick-23-jan-2027"]);
+    expect(slugCandidates(event)).toEqual(["thread-iv", "thread-iv-brunswick", `thread-iv-23-jan-${SHOW_YEAR}`, `thread-iv-brunswick-23-jan-${SHOW_YEAR}`]);
     // 11:30 pm in Perth on the 22nd is the 23rd in Melbourne: the event's own date.
-    expect(slugCandidates({ ...event, startsAt: "2027-01-22T15:30:00.000Z", timeZone: "Australia/Perth" })[2]).toBe("thread-iv-22-jan-2027");
+    expect(slugCandidates({ ...event, startsAt: `${SHOW_YEAR}-01-22T15:30:00.000Z`, timeZone: "Australia/Perth" })[2]).toBe(`thread-iv-22-jan-${SHOW_YEAR}`);
   });
 
   it("leaves out the suburb when the title names it, and anything longer than a slug may be", () => {
     expect(slugCandidates({ ...event, title: "Brunswick Night Market" })).toEqual([
       "brunswick-night-market",
-      "brunswick-night-market-23-jan-2027",
+      `brunswick-night-market-23-jan-${SHOW_YEAR}`,
     ]);
     const long = "a".repeat(80);
     expect(slugCandidates({ ...event, title: long })).toEqual([long]);

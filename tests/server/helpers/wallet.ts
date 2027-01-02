@@ -3,6 +3,7 @@ import { crc32, inflateRawSync } from "node:zlib";
 import forge from "node-forge";
 import { expect } from "vitest";
 import { passTimeZone, walletQrPayload, type WalletTicket } from "@/lib/server/wallet/pass-content";
+import { SHOW_YEAR } from "../../test-utils/show-year";
 
 /**
  * Wallet test credentials, made fresh in each test run (never committed, and
@@ -256,8 +257,8 @@ export function sampleTicket(overrides: Partial<WalletTicket> = {}): WalletTicke
   return {
     eventId: TEST_EVENT_ID,
     eventTitle: "Neon Static",
-    startsAt: "2027-03-06T09:00:00.000Z",
-    endsAt: "2027-03-06T12:30:00.000Z",
+    startsAt: `${SHOW_YEAR}-03-06T09:00:00.000Z`,
+    endsAt: `${SHOW_YEAR}-03-06T12:30:00.000Z`,
     timeZone: passTimeZone(),
     venueName: "The Tote",
     venueAddress: "71 Johnston St",

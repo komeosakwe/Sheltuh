@@ -22,6 +22,7 @@ import {
 } from "./helpers/fixtures";
 import { createTestDb } from "./helpers/test-db";
 import { accept, mintToken, OFFER, paidOrder, send } from "./helpers/ticket-transfers";
+import { SHOW_YEAR } from "../test-utils/show-year";
 
 /**
  * The line on the ticket (`ticketNote`) and last entry (`lastEntry` in,
@@ -33,10 +34,10 @@ import { accept, mintToken, OFFER, paidOrder, send } from "./helpers/ticket-tran
 
 const NOTE = "Be here. Be now. Phones stay in the pouch.";
 // eventInput's times: Sat 6 Mar 2027, 8 pm to 11:30 pm in Melbourne (AEDT, UTC+11).
-const STARTS_AT = "2027-03-06T09:00:00.000Z";
-const ENDS_AT = "2027-03-06T12:30:00.000Z";
-const LAST_ENTRY = { date: "2027-03-06", time: "22:30" };
-const LAST_ENTRY_AT = "2027-03-06T11:30:00.000Z";
+const STARTS_AT = `${SHOW_YEAR}-03-06T09:00:00.000Z`;
+const ENDS_AT = `${SHOW_YEAR}-03-06T12:30:00.000Z`;
+const LAST_ENTRY = { date: `${SHOW_YEAR}-03-06`, time: "22:30" };
+const LAST_ENTRY_AT = `${SHOW_YEAR}-03-06T11:30:00.000Z`;
 
 let api: TestApi;
 let reset: () => Promise<void>;
@@ -147,45 +148,45 @@ describe("the organiser's create and edit", () => {
       lastEntry: LAST_ENTRY,
     });
     // 10:30 pm in Perth (UTC+8).
-    expect(perth.lastEntryAt).toBe("2027-03-06T14:30:00.000Z");
+    expect(perth.lastEntryAt).toBe(`${SHOW_YEAR}-03-06T14:30:00.000Z`);
 
     const overnight = await draftEvent(api, organiser, {
       title: "Overnight",
-      end: { date: "2027-03-07", time: "03:00" },
-      lastEntry: { date: "2027-03-07", time: "01:00" },
+      end: { date: `${SHOW_YEAR}-03-07`, time: "03:00" },
+      lastEntry: { date: `${SHOW_YEAR}-03-07`, time: "01:00" },
     });
-    expect(overnight.lastEntryAt).toBe("2027-03-06T14:00:00.000Z");
+    expect(overnight.lastEntryAt).toBe(`${SHOW_YEAR}-03-06T14:00:00.000Z`);
   });
 
   it("takes last entry from the start up to before the end, and refuses it outside", async () => {
-    expect((await draftEvent(api, organiser, { title: "At start", lastEntry: { date: "2027-03-06", time: "20:00" } })).lastEntryAt).toBe(STARTS_AT);
-    expect((await draftEvent(api, organiser, { title: "Last minute", lastEntry: { date: "2027-03-06", time: "23:29" } })).lastEntryAt).toBe(
-      "2027-03-06T12:29:00.000Z",
+    expect((await draftEvent(api, organiser, { title: "At start", lastEntry: { date: `${SHOW_YEAR}-03-06`, time: "20:00" } })).lastEntryAt).toBe(STARTS_AT);
+    expect((await draftEvent(api, organiser, { title: "Last minute", lastEntry: { date: `${SHOW_YEAR}-03-06`, time: "23:29" } })).lastEntryAt).toBe(
+      `${SHOW_YEAR}-03-06T12:29:00.000Z`,
     );
     for (const time of ["19:59", "23:30", "23:45"]) {
-      expect(await refused({ lastEntry: { date: "2027-03-06", time } }), time).toEqual({ lastEntry: LAST_ENTRY_RANGE_MESSAGE });
+      expect(await refused({ lastEntry: { date: `${SHOW_YEAR}-03-06`, time } }), time).toEqual({ lastEntry: LAST_ENTRY_RANGE_MESSAGE });
     }
-    expect(await refused({ lastEntry: { date: "2027-03-07", time: "22:30" } })).toEqual({ lastEntry: LAST_ENTRY_RANGE_MESSAGE });
+    expect(await refused({ lastEntry: { date: `${SHOW_YEAR}-03-07`, time: "22:30" } })).toEqual({ lastEntry: LAST_ENTRY_RANGE_MESSAGE });
   });
 
   it("refuses a last entry that isn't a date and time, and one the zone skips (DST)", async () => {
     expect(await refused({ lastEntry: "22:30" })).toEqual({ lastEntry: "Enter a date and time." });
-    expect(await refused({ lastEntry: { date: "6/3/2027", time: "22:30" } })).toEqual({ lastEntry: "Enter a valid date." });
-    expect(await refused({ lastEntry: { date: "2027-03-06", time: "10:30 pm" } })).toEqual({ lastEntry: "Enter a valid time." });
+    expect(await refused({ lastEntry: { date: `6/3/${SHOW_YEAR}`, time: "22:30" } })).toEqual({ lastEntry: "Enter a valid date." });
+    expect(await refused({ lastEntry: { date: `${SHOW_YEAR}-03-06`, time: "10:30 pm" } })).toEqual({ lastEntry: "Enter a valid time." });
     // Melbourne skips 2:00-2:59 am on Sun 3 Oct 2027.
     const errors = await refused({
-      start: { date: "2027-10-03", time: "00:30" },
-      end: { date: "2027-10-03", time: "05:00" },
-      lastEntry: { date: "2027-10-03", time: "02:30" },
+      start: { date: `${SHOW_YEAR}-10-03`, time: "00:30" },
+      end: { date: `${SHOW_YEAR}-10-03`, time: "05:00" },
+      lastEntry: { date: `${SHOW_YEAR}-10-03`, time: "02:30" },
     });
     expect(Object.keys(errors)).toEqual(["lastEntry"]);
     expect(errors.lastEntry).toMatch(/clocks/i);
   });
 
   it("reports its errors with the other fields' at once; an end before the start has only its own", async () => {
-    const both = await refused({ title: "", ticketNote: "venue.com", lastEntry: { date: "2027-03-06", time: "19:00" } });
+    const both = await refused({ title: "", ticketNote: "venue.com", lastEntry: { date: `${SHOW_YEAR}-03-06`, time: "19:00" } });
     expect(Object.keys(both).sort()).toEqual(["lastEntry", "ticketNote", "title"]);
-    const backwards = await refused({ end: { date: "2027-03-06", time: "19:00" }, lastEntry: LAST_ENTRY });
+    const backwards = await refused({ end: { date: `${SHOW_YEAR}-03-06`, time: "19:00" }, lastEntry: LAST_ENTRY });
     expect(backwards).toEqual({ end: "End time must be after the start time." });
   });
 
@@ -195,8 +196,8 @@ describe("the organiser's create and edit", () => {
     expect(kept.status).toBe(200);
     expect(kept.body).toMatchObject({ title: "Renamed", ticketNote: NOTE, lastEntryAt: LAST_ENTRY_AT });
 
-    const replaced = await patch(event.eventId, { ticketNote: "Phones in the pouch", lastEntry: { date: "2027-03-06", time: "21:00" } });
-    expect(replaced.body).toMatchObject({ ticketNote: "Phones in the pouch", lastEntryAt: "2027-03-06T10:00:00.000Z" });
+    const replaced = await patch(event.eventId, { ticketNote: "Phones in the pouch", lastEntry: { date: `${SHOW_YEAR}-03-06`, time: "21:00" } });
+    expect(replaced.body).toMatchObject({ ticketNote: "Phones in the pouch", lastEntryAt: `${SHOW_YEAR}-03-06T10:00:00.000Z` });
 
     const cleared = await patch(event.eventId, { ticketNote: null, lastEntry: null });
     expect(cleared.status).toBe(200);
@@ -210,11 +211,11 @@ describe("the organiser's create and edit", () => {
 
   it("moving the times without the key keeps a last entry they still hold and clears one they don't (no 500)", async () => {
     const event = await draftEvent(api, organiser, { lastEntry: LAST_ENTRY });
-    const later = await patch(event.eventId, { end: { date: "2027-03-07", time: "01:00" } });
+    const later = await patch(event.eventId, { end: { date: `${SHOW_YEAR}-03-07`, time: "01:00" } });
     expect(later.status).toBe(200);
     expect(later.body.lastEntryAt).toBe(LAST_ENTRY_AT);
 
-    const moved = await patch(event.eventId, { start: { date: "2027-03-13", time: "20:00" }, end: { date: "2027-03-13", time: "23:30" } });
+    const moved = await patch(event.eventId, { start: { date: `${SHOW_YEAR}-03-13`, time: "20:00" }, end: { date: `${SHOW_YEAR}-03-13`, time: "23:30" } });
     expect(moved.status).toBe(200);
     expect(moved.body).not.toHaveProperty("lastEntryAt");
     expect(await stored(event.eventId)).toEqual({ note: null, lastEntryAt: null });
@@ -222,9 +223,9 @@ describe("the organiser's create and edit", () => {
 
   it("an invalid edit writes nothing", async () => {
     const event = await draftEvent(api, organiser, { ticketNote: NOTE, lastEntry: LAST_ENTRY });
-    const badNote = await patch(event.eventId, { title: "Changed", ticketNote: "venue.com", lastEntry: { date: "2027-03-06", time: "21:00" } });
+    const badNote = await patch(event.eventId, { title: "Changed", ticketNote: "venue.com", lastEntry: { date: `${SHOW_YEAR}-03-06`, time: "21:00" } });
     expect(badNote.status).toBe(400);
-    const badEntry = await patch(event.eventId, { title: "Changed", ticketNote: "Other", lastEntry: { date: "2027-03-06", time: "23:30" } });
+    const badEntry = await patch(event.eventId, { title: "Changed", ticketNote: "Other", lastEntry: { date: `${SHOW_YEAR}-03-06`, time: "23:30" } });
     expect(badEntry.status).toBe(400);
     const [r] = await api.db.query<{ title: string }>(`select title from public.events where id = $1`, [event.eventId]);
     expect(r.title).toBe("Neon Static");
@@ -316,25 +317,25 @@ describe("an admin's create and edit", () => {
     const event = created.body as AdminEventRecord;
     expect(event).toMatchObject({ ticketNote: NOTE, lastEntryAt: LAST_ENTRY_AT });
 
-    const edited = await adminEdit(event.eventId, editBody(event, { ticketNote: "Phones off", lastEntry: { date: "2027-03-06", time: "21:00" } }));
+    const edited = await adminEdit(event.eventId, editBody(event, { ticketNote: "Phones off", lastEntry: { date: `${SHOW_YEAR}-03-06`, time: "21:00" } }));
     expect(edited.status).toBe(200);
     const entry = edited.body.moderationLog.at(-1);
     expect(entry.action).toBe("edited");
     expect(entry.changes.ticketNote).toEqual({ old: NOTE, new: "Phones off" });
     expect(Date.parse(entry.changes.lastEntryAt.old)).toBe(Date.parse(LAST_ENTRY_AT));
-    expect(Date.parse(entry.changes.lastEntryAt.new)).toBe(Date.parse("2027-03-06T10:00:00.000Z"));
+    expect(Date.parse(entry.changes.lastEntryAt.new)).toBe(Date.parse(`${SHOW_YEAR}-03-06T10:00:00.000Z`));
     expect(Object.keys(entry.changes).sort()).toEqual(["lastEntryAt", "ticketNote"]);
 
     // Not sent: kept, nothing else changed, so nothing is written or logged.
     const logLength = edited.body.moderationLog.length;
     const unchanged = await adminEdit(event.eventId, editBody(edited.body));
     expect(unchanged.status).toBe(200);
-    expect(unchanged.body).toMatchObject({ ticketNote: "Phones off", lastEntryAt: "2027-03-06T10:00:00.000Z" });
+    expect(unchanged.body).toMatchObject({ ticketNote: "Phones off", lastEntryAt: `${SHOW_YEAR}-03-06T10:00:00.000Z` });
     expect(unchanged.body.moderationLog).toHaveLength(logLength);
     // The same values sent again (the note before cleaning): no change either.
     const same = await adminEdit(
       event.eventId,
-      editBody(unchanged.body, { ticketNote: "  Phones   off ", lastEntry: { date: "2027-03-06", time: "21:00" } }),
+      editBody(unchanged.body, { ticketNote: "  Phones   off ", lastEntry: { date: `${SHOW_YEAR}-03-06`, time: "21:00" } }),
     );
     expect(same.body.moderationLog).toHaveLength(logLength);
 
@@ -353,7 +354,7 @@ describe("an admin's create and edit", () => {
     const current = (await api.call(adminGetEvent, { token: admin.token, params: { eventId: event.eventId } })).body as AdminEventRecord;
     const res = await adminEdit(
       event.eventId,
-      editBody(current, { start: { date: "2027-03-13", time: "20:00" }, end: { date: "2027-03-13", time: "23:30" } }),
+      editBody(current, { start: { date: `${SHOW_YEAR}-03-13`, time: "20:00" }, end: { date: `${SHOW_YEAR}-03-13`, time: "23:30" } }),
     );
     expect(res.status).toBe(200);
     expect(res.body).not.toHaveProperty("lastEntryAt");
@@ -365,7 +366,7 @@ describe("an admin's create and edit", () => {
   it("validates like the organiser's form", async () => {
     const res = await api.call(adminCreateEvent, {
       token: admin.token,
-      body: { ...eventInput({ ticketNote: "venue.com", lastEntry: { date: "2027-03-06", time: "23:30" } }), organiserId: organiser.organiserId },
+      body: { ...eventInput({ ticketNote: "venue.com", lastEntry: { date: `${SHOW_YEAR}-03-06`, time: "23:30" } }), organiserId: organiser.organiserId },
     });
     expect(res.status).toBe(400);
     expect(res.body.fieldErrors).toEqual({ ticketNote: TICKET_NOTE_NO_LINKS, lastEntry: LAST_ENTRY_RANGE_MESSAGE });
@@ -516,11 +517,11 @@ describe("the database", () => {
       );
       expect(r.result).toBe("updated");
     };
-    await edit(STARTS_AT, "2027-03-06T13:00:00.000Z");
+    await edit(STARTS_AT, `${SHOW_YEAR}-03-06T13:00:00.000Z`);
     expect(await stored(event.eventId)).toEqual({ note: NOTE, lastEntryAt: LAST_ENTRY_AT });
-    await edit("2027-03-06T11:30:00.000Z", "2027-03-06T13:00:00.000Z");
+    await edit(`${SHOW_YEAR}-03-06T11:30:00.000Z`, `${SHOW_YEAR}-03-06T13:00:00.000Z`);
     expect(await stored(event.eventId)).toEqual({ note: NOTE, lastEntryAt: LAST_ENTRY_AT });
-    await edit("2027-03-06T11:31:00.000Z", "2027-03-06T13:00:00.000Z");
+    await edit(`${SHOW_YEAR}-03-06T11:31:00.000Z`, `${SHOW_YEAR}-03-06T13:00:00.000Z`);
     expect(await stored(event.eventId)).toEqual({ note: NOTE, lastEntryAt: null });
   });
 
