@@ -445,7 +445,8 @@ describe("the reminder email", () => {
     expect(message.text).not.toMatch(/unsubscribe/i);
     // The Front page layout: the wordmark is the one inline image (the headline and artwork are hosted).
     expect((message.inlineImages ?? []).map((i) => i.cid)).toEqual(["sheltuh-wordmark@sheltuh.com.au"]);
-    expect(message.html).toMatch(/>(Today|Tomorrow) · [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}<\/td>/);
+    // en-AU writes June, July and Sept in full or four letters, and the event is a day from the real today.
+    expect(message.html).toMatch(/>(Today|Tomorrow) · (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} (Jan|Feb|Mar|Apr|May|June|July|Aug|Sept|Oct|Nov|Dec)<\/td>/);
     expect(message.html).toMatch(/<a class="kbp" href="[^"]*" style="[^"]*">Open your ticket</);
   });
 

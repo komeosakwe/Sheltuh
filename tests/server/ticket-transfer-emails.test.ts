@@ -295,7 +295,8 @@ describe("declined and expired (to the sender)", () => {
     // Figma "Transfer expired" (769:12435): the heading, then how long they had.
     expect(message.html).toContain('alt="Your ticket is back."');
     expect(message.html).toContain(">Sam didn’t accept in time. Your ticket is back.</p>");
-    expect(message.html).toMatch(/Sam had 72 hours to accept Ticket 1 of 2 for Neon Static on [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\./);
+    // The event is an hour from the real today; en-AU writes June, July and Sept in full or four letters.
+    expect(message.html).toMatch(/Sam had 72 hours to accept Ticket 1 of 2 for Neon Static on (Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} (Jan|Feb|Mar|Apr|May|June|July|Aug|Sept|Oct|Nov|Dec)\./);
     expect(message.html).toContain("Your QR code still works. Tickets can be sent until 2 hours before the event starts.");
     expect(message.html).not.toContain("Send it again");
     expect(message.html).not.toContain("Send to a friend");
