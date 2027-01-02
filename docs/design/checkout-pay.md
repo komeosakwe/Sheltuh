@@ -138,7 +138,7 @@ Card `p-4 sm:p-5`, `flex flex-col gap-4`:
 ### 5.4 `components/checkout/EmbeddedPaymentForm.tsx`
 - Wait for `getStripe()` before mounting `EmbeddedCheckoutProvider` (keyed by order id) and `EmbeddedCheckout` inside the slot.
 - Don't put `tabIndex`, `aria-hidden` or `inert` on the slot or its ancestors. Stripe's iframe gets its own title; keep it in natural tab order after the summary toggle and before the legal links.
-- Stripe draws its own compact order summary at the top of the iframe. Its total must match ours exactly; visual-qa checks this. Don't try to hide it.
+- Stripe draws its own compact order summary at the top of the iframe. Its total must match ours exactly; the design review checks this. Don't try to hide it.
 
 ### 5.5 `components/CheckoutConfirmation.tsx` (return page): new and changed states
 

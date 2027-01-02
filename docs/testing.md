@@ -130,6 +130,12 @@ the event page and buy bar, discovery, the home page, pagination, the PWA
 shell, and member profiles with Message/Block/Report (`social`). It proves
 nothing about the API, the database, Stripe, email or auth.
 
+On Windows, Playwright's `webServer` command (POSIX `VAR=value` syntax)
+doesn't run. Start the server yourself from Git Bash and Playwright reuses it:
+`NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3177/supabase-mock
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=e2e-placeholder npx next dev -p 3177`.
+CI (Linux) runs it as configured.
+
 ## (d) External integration checks (the owner runs these)
 
 None of these has been run. Do them in **Stripe test mode** and a staging

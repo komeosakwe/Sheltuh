@@ -2,7 +2,7 @@
 
 > **Superseded for the hero, section order and cards by [`mobile-redesign.md`](mobile-redesign.md)** (22 Oct 2026).
 
-Status: proposed · Owner: ui-design-director · Scope: `/` below Tailwind `sm` (320–639px). At ≥640px the home page renders and behaves exactly as today.
+Status: proposed · Owner: design · Scope: `/` below Tailwind `sm` (320–639px). At ≥640px the home page renders and behaves exactly as today.
 
 **Reference:** the owner's phone mockup (`images/17.webp`).
 
@@ -430,6 +430,6 @@ Wide-card copy is `description` up to its first `". "`, clamped by CSS.
 2. `/events` params (§5.13).
 3. Static phone sections and the `app/page.tsx` switch.
 4. Event sections, `GoingStack` and states.
-5. `ux-accessibility-reviewer`, then `visual-qa` against this spec.
+5. `code-reviewer`: accessibility, and screenshots against this spec.
 
 **Gates:** `npx tsc --noEmit`, `npm run lint`, `npm test`, `npm run build`. Also run `npm run test:e2e` after step 2, since e2e covers `/events`.

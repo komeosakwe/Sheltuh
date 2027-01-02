@@ -4,7 +4,7 @@
 > small row by the ticket panel shows from `lg` only: below that it would repeat the section straight after it.
 
 Status: built (Sept 2026); consent and /privacy copy still need product/legal sign-off ·
-Owner: ui-design-director · Scope: the "Who's Going" panel on the event page
+Owner: design · Scope: the "Who's Going" panel on the event page
 (`components/EventDetailsView.tsx` aside, above Tickets), a new `/account` page (edit display
 name, delete social profile, sign out), and the small knock-on changes listed in §0.
 Desktop and phone.

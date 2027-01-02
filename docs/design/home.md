@@ -17,7 +17,7 @@
 >
 > Earlier: superseded for the hero, section order and cards by [`mobile-redesign.md`](mobile-redesign.md) (22 Oct 2026).
 
-Status: proposed · Owner: ui-design-director · Scope: `/` from 320px up.
+Status: proposed · Owner: design · Scope: `/` from 320px up.
 
 > **Visual layer updated 21 Oct 2026 for `docs/design/brand-direction-one.md` (Brand Direction One).** The tokens, type, radii, colours and motion in §1.4, §2, §4, §5 and §8 below follow that spec, and it wins on any visual conflict. Structure, order, de-duplication (§6), the weekend window, Trending, external-ticketing cards, accessibility (§7, plus quick buy) and owner decisions 2–6 are unchanged. Decision 1 (soft cards with pink accents) is superseded: pink is replaced by Signal Orange, and cards follow the brand's rounded-square, image-first card.
 
@@ -562,7 +562,7 @@ All in Australia/Melbourne wall-clock time, DST-safe. Build it with the `Intl` a
 2. Folder move and renames, folding the token test into `brand-tokens.test.ts`, the `useIsPhone` move.
 3. The provider, `UpNext`, the hero lg grid, and `HomeRail` grids.
 4. Event sections and states, quick buy; delete the old desktop components.
-5. Hand-offs: `ux-accessibility-reviewer`, then `visual-qa` at 320, 375, 430, 640, 768, 1024 and 1280, in both demo and live mode.
+5. Hand-offs: `code-reviewer` for accessibility and screenshots at 320, 375, 430, 640, 768, 1024 and 1280, in both demo and live mode.
 
 **Gates:** `npx next typegen`, `npx tsc --noEmit`, `npm run lint`, `npm test`, `npm run build`. No e2e covers `/` today. Add one Playwright smoke test for the home at 1280 and 390: one h1, Up next present, and no duplicate event links across sections.
 

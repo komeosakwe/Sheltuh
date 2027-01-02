@@ -1,6 +1,6 @@
 # Favourites and organiser analytics: design spec
 
-Status: built (see §8 for where the build differs) · Owner: ui-design-director · Scope: Part 1 the heart, its placements, `/saved` and the
+Status: built (see §8 for where the build differs) · Owner: design · Scope: Part 1 the heart, its placements, `/saved` and the
 nav entry. Part 2 `/dashboard/analytics` and `/dashboard/events/[id]/analytics`, including tracking links.
 Desktop and phone (320+).
 

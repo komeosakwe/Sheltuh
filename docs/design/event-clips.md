@@ -1,6 +1,6 @@
 # Event clips: a still on the card, a short silent clip on tap
 
-Status: proposed · Owner: ui-design-director · Date: 24 Oct 2026 · Builds on [`brand-direction-one.md`](brand-direction-one.md) and [`theme-white-dark.md`](theme-white-dark.md), which win on colour, type, radius and focus. Behaviour, API and limits come from the architect's plan for event clips: the clip is optional, one per event, MP4/H.264, at most 15 s, **no audio track**, and has a required description.
+Status: proposed · Owner: design · Date: 24 Oct 2026 · Builds on [`brand-direction-one.md`](brand-direction-one.md) and [`theme-white-dark.md`](theme-white-dark.md), which win on colour, type, radius and focus. Behaviour, API and limits come from the architect's plan for event clips: the clip is optional, one per event, MP4/H.264, at most 15 s, **no audio track**, and has a required description.
 
 **Code read:** `app/globals.css`, `components/ui/EventCard.tsx`, `components/favourites/SaveButton.tsx`, `components/seating/SeatDialog.tsx`, `components/home/{useRailAutoScroll.ts,RailItem.tsx}`, `components/EventArt.tsx`, `components/EventDetailsView.tsx`, `components/dashboard/{EventEditor,EventImageField}.tsx`, `components/admin/EventQueueItem.tsx`, `components/brand/DotsMark.tsx`, `lib/use-reduced-motion.ts`.
 

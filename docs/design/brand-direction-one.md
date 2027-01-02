@@ -1,6 +1,6 @@
 # Sheltüh Brand Direction One: "Structured Expression" (web design system)
 
-Status: proposed · Owner: ui-design-director · Scope: the whole site, from 320px up. **This file is the visual source of truth.** If an older spec (`mobile-home.md`, `home.md` §2 before this date, `mobile.md`, `favourites-analytics.md`, `whos-going.md`, `messaging.md`) conflicts with it on colour, type, radius, shadow or motion, this file wins. Their structure, behaviour, data and accessibility rules still stand. The one exception is `check-in.md`: the door scanner keeps its own functional palette (§2.6).
+Status: proposed · Owner: design · Scope: the whole site, from 320px up. **This file is the visual source of truth.** If an older spec (`mobile-home.md`, `home.md` §2 before this date, `mobile.md`, `favourites-analytics.md`, `whos-going.md`, `messaging.md`) conflicts with it on colour, type, radius, shadow or motion, this file wins. Their structure, behaviour, data and accessibility rules still stand. The one exception is `check-in.md`: the door scanner keeps its own functional palette (§2.6).
 
 **Source:** the owner's PDF "SHELTÜH BRAND DIRECTION ONE", pp. 1–27. Vectors are in `public/brand/`: `sheltuh-wordmark.svg` (uppercase), `sheltuh-wordmark-lowercase.svg`, `sheltuh-u.svg` (secondary ü) and `sheltuh-dots.svg` (two-dot mark), all `fill="currentColor"`.
 
@@ -814,7 +814,7 @@ The initial letter keeps 8% opacity in `var(--face-display)`.
 | 12 | **Waitlist UI** (after the B-WL contract) | `TicketSelector`, cards, buy bar | New component tests for each §6.11 state |
 | — | **Transactional emails** (done 22 Oct 2026): one shared layout, `lib/server/email-layout.ts` (`EMAIL_COLOURS` cream `#fffae7`, white card `#ffffff` with a 1px black hairline and 12px radius, ink `#000000`, muted `#6b675e`, divider `#ddd5ba`, Signal Orange `#ff4800`; `page()`, `heading()`, `eventTitle()`, `eventBlock()`, `button()`, `supportFooter`). Signal Orange is only the fill of the one button per email, with a black label and a black hairline; event titles are black. Light only (`color-scheme: light only`), tables, inline styles and `bgcolor`. | `ticket-email.ts`, `free-confirmation-email.ts`, `waitlist-email.ts`, `follower-email.ts` | `tests/server/email-brand.test.ts`: every builder uses only the shared colours (none of `#2b3cff`, `#f3f0e8`, `#0b0b0b`), orange only on its one button, black text on it, the shared card, heading and support line |
 
-**Gates for every increment:** `npx next typegen`, `npx tsc --noEmit`, `npm run lint`, `npm test`, and `npm run build` for increments 1, 5 and 7 (fonts, routes, OG). Run `npm run test:e2e` after increments 1 and 8. Hand off to `visual-qa` at 320, 375, 430, 640, 768, 1024 and 1280, in demo and live mode, after increments 2, 5, 7 and 10.
+**Gates for every increment:** `npx next typegen`, `npx tsc --noEmit`, `npm run lint`, `npm test`, and `npm run build` for increments 1, 5 and 7 (fonts, routes, OG). Run `npm run test:e2e` after increments 1 and 8. Hand off to `code-reviewer` with screenshots at 320, 375, 430, 640, 768, 1024 and 1280, in demo and live mode, after increments 2, 5, 7 and 10.
 
 ## 10. Dependencies and out of scope
 

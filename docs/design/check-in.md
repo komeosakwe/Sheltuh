@@ -1,6 +1,6 @@
 # Door check-in and the QR ticket: design spec
 
-Status: built (components/check-in/, components/tickets/); this spec tracks the shipped copy and behaviour · Owner: ui-design-director · Scope: (A) the organiser's door scanner at
+Status: built (components/check-in/, components/tickets/); this spec tracks the shipped copy and behaviour · Owner: design · Scope: (A) the organiser's door scanner at
 `/dashboard/[eventId]/check-in`, used on a phone at a loud, dark venue entrance; (B) the QR code on
 `/checkout/success`, which replaces the Code 128 barcode in `components/tickets/TicketStub.tsx`. Phones from 320px,
 plus tablet.
@@ -770,7 +770,7 @@ door.", is the only lever. It's deliberately next to the code rather than in a b
   - `tests/TicketStub.test.tsx` currently expects two `aria-hidden` SVGs. After this change it has one
     (`UBarcode`) plus one `role="img"` QR.
   - New guard test for the door tokens (§2.1).
-- **Real-device checks (visual-qa):** iPhone Safari, which uses the WASM path. Android Chrome torch and vibration.
+- **Real-device checks (design review):** iPhone Safari, which uses the WASM path. Android Chrome torch and vibration.
   Auto Dark Mode and Samsung dark mode against the QR plate. 320×568 fit with the camera live.
 
 **Proposals (behaviour decisions for the manager; recommended default in brackets):**

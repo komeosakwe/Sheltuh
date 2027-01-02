@@ -1,6 +1,6 @@
 # Mobile (320–430px) design spec
 
-Status: proposed · Owner: ui-design-director · Scope: phone experience of the public
+Status: proposed · Owner: design · Scope: phone experience of the public
 surfaces (header, Discover, event page + ticket selector, search, map, footer, content
 pages). Desktop (≥1024px) must look and behave exactly as it does today unless a line
 below says otherwise.
@@ -661,8 +661,8 @@ For every step, verify at **320, 375, 390, 430** (DevTools device mode) and
 12. **Docs.** Update `docs/design-system.md` (header, `btn-lg`, buy bar, list layout,
     phone type scale).
 
-After step 12, run `ux-accessibility-reviewer` (menu, disclosure, buy bar) and then
-`visual-qa` against this spec.
+After step 12, run `code-reviewer` for accessibility (menu, disclosure, buy bar) and
+screenshots against this spec.
 
 ---
 
@@ -696,7 +696,7 @@ After step 12, run `ux-accessibility-reviewer` (menu, disclosure, buy bar) and t
   meaning. It's a product decision, and it would need e2e selector review
   (`getByLabel("Category")`).
 - **Map list/map toggle semantics:** it uses `role="tablist"` without tab panels. Route
-  it to `ux-accessibility-reviewer`.
+  it to `code-reviewer`.
 - **Legacy `ORANGE`/inline-style constants** in the map components (all `#0b0b0b`)
   should become tokens. That's cleanup, not part of this pass.
 - **Sticky order summary inside the ticket selector:** not needed for 1–3 ticket types.

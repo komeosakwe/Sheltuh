@@ -1,6 +1,6 @@
 # Mobile UI/UX redesign: implementation spec
 
-Status: P0 and P1 shipped (e16f18c); P2, the review fixes and the Refinement of 22 Oct 2026 implemented · Owner: ui-design-director · Date: 22 Oct 2026 · Branch `claude/wizardly-darwin-v2c9n2`
+Status: P0 and P1 shipped (e16f18c); P2, the review fixes and the Refinement of 22 Oct 2026 implemented · Owner: design · Date: 22 Oct 2026 · Branch `claude/wizardly-darwin-v2c9n2`
 
 **P1 decisions (manager, 22 Oct 2026):** the §10.3 behaviour changes are accepted; "Only in the city" moves to the end of `/events`; the free label stays "Get free tickets"; "WHERE IS ÜR SHELTÜH?" is the footer's campaign line. Three fixes from the P0 screenshots are folded in: phone rail cards are smaller (§2.3, §5), a section's mono eyebrow never repeats its h2 and the h2 is one step smaller (§3.2.1, §6.3.3, now P1), and an ended event's buy bar shows no price (§6.5).
 
@@ -55,7 +55,7 @@ Status: P0 and P1 shipped (e16f18c); P2, the review fixes and the Refinement of 
 - **Resolved (same day):** the first cut made the copies `inert`, so a click on one did nothing (it went to the rail behind it). With six cards (one set barely wider than the screen) a copy is on screen most of the time, so that's been replaced by `aria-hidden` plus `tabindex="-1"` as above: dead cards were a worse bug than duplicate links hidden from assistive tech.
 - Tests: `tests/HomeRailAutoScroll.test.tsx` (driven frames: speed at 60Hz and ~144Hz with a rounding engine, the copies' markup and count, every focusable in a copy out of the tab order including ones rendered later, the seamless wrap at one set with no backwards step, never stopping, holds, Pause freezing and Play resuming across the seam, takeover with copies out of view and in view, reduced motion, pairs and rails that fit without copies, nothing left after unmount), `e2e/home-autoscroll.spec.ts` (390 and 1440: scrollLeft keeps moving forward across the wrap and the card at the left edge only ever gives way to the next one in order, edge to edge; the copies hidden, not inert, with every focusable at `tabindex="-1"`; a click on a copy opens its event; Tab reaches only the real cards; Pause freezes and Play resumes; takeover by a wheel; reduced motion; no page overflow), `tests/RailCopiesSave.test.tsx` (Save on a copy fills the real card's heart and the other way round), the motion gate in `tests/brand-tokens.test.ts` (no end hold; copies `aria-hidden`, `tabindex="-1"`, never `inert`). `e2e/home.spec.ts` and `e2e/home-polish.spec.ts`: "each event once" ignores the copies, and a test that clicks a card in a rail points at it first (a marquee never holds still by itself, and the pointer over the rail holds it, as for a person).
 
-> **Owner decision, 27 Nov 2026: the event page's Option A, "each action on its object"** (the ui-design-director's
+> **Owner decision, 27 Nov 2026: the event page's Option A, "each action on its object"** (the design spec's
 > declutter proposal, Option A, with its shared moves S1–S3; the owner chose it on 27 Nov 2026). It supersedes the
 > one-Save placement in the Event page row above, the 13 Nov 2026 event reference's row of three Secondary buttons
 > (Save, Share, Calendar) and its separate "Get directions", and "Back to all events" on phones (§3.2):
@@ -885,7 +885,7 @@ Gates per batch: `npx next typegen`, `npx tsc --noEmit`, `npm run lint`, `npm te
 | Footer, install offer | `components/Footer.tsx`, `components/pwa/InstallPrompt.tsx` |
 | Tests | `tests/EventCard.test.tsx` (foot, placeholders, sizes), `tests/HomeStatic.test.tsx` (hero action, demo label, social copy), `tests/Home.test.tsx` (order, categories before This weekend, no orange outside cards), `tests/InstallPrompt.test.tsx` (text buttons, iOS "Show me how"), `tests/brand-components.test.tsx` (compact footer, install line placement); `e2e/home.spec.ts` (order, band copy), `e2e/responsive.spec.ts` (hero action, rails at 320–430, first screen at 390×844) |
 
-Hand-offs: `ux-accessibility-reviewer` after P0 and P1 (the card's stretched link and the Who's Going disclosure), then `visual-qa` at every width in §8 after each batch.
+Hand-offs: `code-reviewer` (accessibility: the card's stretched link and the Who's Going disclosure, after P0 and P1; design: screenshots at every width in §8 after each batch).
 
 ---
 

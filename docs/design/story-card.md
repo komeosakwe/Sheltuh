@@ -1,6 +1,6 @@
 # Story card ("I’m going."): render spec and share UI
 
-Status: approved design (owner, 24 Nov 2026: the full-bleed card, with four changes) · Owner: ui-design-director ·
+Status: approved design (owner, 24 Nov 2026: the full-bleed card, with four changes) · Owner: design ·
 Scope: the 1080×1920 story card and the 1080×1080 post card made on the server, and the "Share to your story"
 section on the ticket pages, the share page and the ticket email.
 

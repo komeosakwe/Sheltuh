@@ -1,6 +1,6 @@
 # Event editor: steps, section cards, sticky bar and live preview
 
-Status: proposed · Owner: ui-design-director · Date: 27 Oct 2026 · Builds on [`brand-direction-one.md`](brand-direction-one.md), [`theme-white-dark.md`](theme-white-dark.md) and [`event-clips.md`](event-clips.md), which win on colour, type, radius, focus and the clip field's behaviour.
+Status: proposed · Owner: design · Date: 27 Oct 2026 · Builds on [`brand-direction-one.md`](brand-direction-one.md), [`theme-white-dark.md`](theme-white-dark.md) and [`event-clips.md`](event-clips.md), which win on colour, type, radius, focus and the clip field's behaviour.
 
 **Reference:** the owner's screenshot of a ticketing tool's "Build event page" screen. What we borrow is structure and polish: a left step rail with an event summary card and a status, stacked section cards, one decision per card, and a live phone preview on the right. We don't borrow its colours, type, iconography, copy, upsell cards or "New" badges.
 
@@ -428,7 +428,7 @@ Each is a feature the reference tool has that Sheltüh's API and data model don'
 
 ### 7.3 Security and reviews
 
-No new endpoint, no header change, no new storage. The preview renders only the user's own draft data and blob URLs already in their browser, and the `srcdoc` iframe inherits the page's origin and CSP, so the framing policy (`DENY`) is untouched. If the fallback route is ever chosen (5.10), `security-reviewer` must sign off on a one-path `frame-ancestors 'self'` exception. Hand-offs: `frontend-engineer` to build; `ux-accessibility-reviewer` (step switching and focus-on-error, the error summary, the sheet); `test-engineer`; `visual-qa` at 320, 375, 768 and 1280, Light and Dark.
+No new endpoint, no header change, no new storage. The preview renders only the user's own draft data and blob URLs already in their browser, and the `srcdoc` iframe inherits the page's origin and CSP, so the framing policy (`DENY`) is untouched. If the fallback route is ever chosen (5.10), `security-reviewer` must sign off on a one-path `frame-ancestors 'self'` exception. Hand-offs: `frontend-engineer` to build; `code-reviewer` (accessibility: step switching and focus-on-error, the error summary, the sheet; design: screenshots at 320, 375, 768 and 1280, Light and Dark); `test-engineer`.
 
 ### 7.4 Test impact and open questions
 
@@ -448,7 +448,7 @@ No new endpoint, no header change, no new storage. The preview renders only the 
 
 The dashboard list, the seat-map editor, check-in, analytics, payouts, the organiser profile form, the event page's own design, and any change to `lib/fees.ts`, `lib/api/*`, validation text, or the `EventInput` payload.
 
-## 8. Review checklist (for `visual-qa`)
+## 8. Review checklist (for `code-reviewer`)
 
 1. At 320px there is no horizontal scroll on any step; the date inputs still show a usable date field; the stepper's three labels fit on one line; the bar's two buttons fit (Save draft plus Next).
 2. At 375px the stepper, compact summary and Preview button don't wrap awkwardly; the media frames are 3:2.
